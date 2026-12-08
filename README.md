@@ -30,6 +30,13 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
   proxy and loaded lazily. Tap one for a full-screen pinch-zoom viewer. The
   image memory cache is capped at 1/8 of the heap (at most 16 MB), with a
   16 MB disk cache.
+- Profile pictures in DMs and group DMs (DM list and chat), with a toggle in
+  Settings ("Show profile pictures in DMs"). Server channels stay text-only.
+- Image upload: tap the photo button next to the input and pick an image.
+  Big photos are scaled down to 2048 px and EXIF rotation is applied, then the
+  image is re-encoded as JPEG at quality 85. GIFs and small images are sent
+  unchanged. The 10 MB limit is checked before sending. You can add text and
+  reply while attaching.
 - Unread markers and mention badges per channel, server and DM, synced with
   Discord's read state (acks are sent only for channels you actually open).
 - Optional foreground service that keeps the gateway alive and notifies you of

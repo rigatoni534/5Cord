@@ -257,12 +257,18 @@ public final class MainActivity extends Activity {
             name.setAlpha(c.muted ? 0.5f : 1f);
             if (c.isPrivate()) {
                 name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
-                avatar.setVisibility(View.VISIBLE);
-                String url = null;
-                if (c.type == Channel.DM && !c.recipients.isEmpty()) url = c.recipients.get(0).avatarUrl(64);
-                else if (c.icon != null) url = "https://cdn.discordapp.com/channel-icons/" + c.id + "/" + c.icon + ".png?size=64";
-                if (url != null) app.images.load(avatar, url, (int) (36 * density), (int) (36 * density), true);
-                else { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
+                if (app.prefs.dmAvatars()) {
+                    avatar.setVisibility(View.VISIBLE);
+                    String url = null;
+                    if (c.type == Channel.DM && !c.recipients.isEmpty()) url = c.recipients.get(0).avatarOrDefault(128);
+                    else if (c.icon != null) url = User.cdn + "/channel-icons/" + c.id + "/" + c.icon + ".png?size=128";
+                    int px = (int) (36 * density);
+                    if (url != null) app.images.load(avatar, url, px, px, true);
+                    else { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
+                } else {
+                    avatar.setTag(R.id.tag_image_url, null);
+                    avatar.setVisibility(View.GONE);
+                }
                 if (c.type == Channel.GROUP_DM) {
                     sub.setVisibility(View.VISIBLE);
                     sub.setText((c.recipients.size() + 1) + " members");

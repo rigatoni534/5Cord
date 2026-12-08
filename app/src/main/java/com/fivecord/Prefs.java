@@ -33,6 +33,10 @@ public final class Prefs {
     public String lastGuild() { return sp.getString("last_guild", null); }
     public void setLastGuild(String id) { sp.edit().putString("last_guild", id).apply(); }
 
+    /** Profile pictures in the DM list and in DM / group DM chats. */
+    public boolean dmAvatars() { return sp.getBoolean("dm_avatars", true); }
+    public void setDmAvatars(boolean b) { sp.edit().putBoolean("dm_avatars", b).apply(); }
+
     public boolean compactImages() { return sp.getBoolean("load_images", true); }
     public void setLoadImages(boolean b) { sp.edit().putBoolean("load_images", b).apply(); }
 

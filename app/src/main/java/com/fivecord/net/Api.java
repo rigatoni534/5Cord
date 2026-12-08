@@ -13,10 +13,12 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.MediaType;
+import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -93,15 +95,46 @@ public final class Api {
     }
 
     public String execute(String method, String path, String jsonBody, String tok) throws ApiException {
+        RequestBody rbody = null;
+        if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
+        else if (method.equals("POST") || method.equals("PATCH") || method.equals("PUT")) rbody = RequestBody.create(JSON, "{}");
+        return execute(method, path, rbody, tok, false);
+    }
+
+    /**
+     * Send a message with one file attached (multipart/form-data, as Discord expects:
+     * "payload_json" + "files[0]"). Same rate-limit handling as every other call.
+     */
+    public void upload(final String path, final JSONObject payload, final String fileName, final String mime,
+                       final byte[] data, final Callback cb) {
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    RequestBody body = new MultipartBody.Builder()
+                            .setType(MultipartBody.FORM)
+                            .addFormDataPart("payload_json", payload.toString())
+                            .addFormDataPart("files[0]", fileName, RequestBody.create(MediaType.parse(mime), data))
+                            .build();
+                    final String r = execute("POST", path, body, token, true);
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
+                } catch (final ApiException e) {
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
+                }
+            }
+        });
+    }
+
+    private String execute(String method, String path, RequestBody rbody, String tok, boolean slow) throws ApiException {
         OkHttpClient client = Http.client(ctx);
+        if (slow) {
+            // uploads over a slow 3G link: allow long stalls between chunks
+            client = client.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build();
+        }
         String route = routeKey(method, path);
         for (int attempt = 0; ; attempt++) {
             waitForBucket(route);
             Request.Builder rb = new Request.Builder().url((testBaseUrl != null ? testBaseUrl : BASE) + path);
             if (tok != null) rb.header("Authorization", tok);
-            RequestBody rbody = null;
-            if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
-            else if (method.equals("POST") || method.equals("PATCH") || method.equals("PUT")) rbody = RequestBody.create(JSON, "{}");
             rb.method(method, rbody);
             Response resp;
             String text;
@@ -140,6 +173,7 @@ public final class Api {
                 if (l != null && tok != null && tok.equals(token)) l.onUnauthorized();
             }
             if (code >= 200 && code < 300) return text;
+            if (code == 413) throw new ApiException(413, 40005, "File is too large for Discord");
             int dcode = 0;
             String msg = "HTTP " + code;
             try {

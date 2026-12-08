@@ -5,15 +5,18 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.net.Uri;
 import android.test.InstrumentationTestCase;
 import android.text.Spanned;
 import android.text.style.StyleSpan;
 import android.text.style.URLSpan;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ListView;
 
 import com.fivecord.model.Channel;
@@ -74,12 +77,14 @@ public class ScreensTest extends InstrumentationTestCase {
         server = new Mock();
         server.start();
         Api.testBaseUrl = "http://127.0.0.1:" + server.port + "/api/v9";
+        User.cdn = "http://127.0.0.1:" + server.port;
         shots = new File(app.getFilesDir(), "shots");
         shots.mkdirs();
     }
 
     @Override protected void tearDown() throws Exception {
         server.stop();
+        User.cdn = "https://cdn.discordapp.com";
         super.tearDown();
     }
 
@@ -202,6 +207,92 @@ public class ScreensTest extends InstrumentationTestCase {
         assertTrue("ack sent", server.acked);
     }
 
+    // ---- DM avatars + image upload --------------------------------------------------
+
+    public void testDmAvatarsAndUpload() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setDmAvatars(true);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // a big "camera photo" (3000x2000) that must be downscaled to 2048px before upload
+        File pick = new File(app.getFilesDir(), "camera photo.jpg");
+        Bitmap big = Bitmap.createBitmap(3000, 2000, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(big);
+        c.drawColor(Color.rgb(35, 120, 70));
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        p.setTextSize(400);
+        c.drawText("UPLOAD", 300, 1200, p);
+        FileOutputStream fo = new FileOutputStream(pick);
+        big.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+        fo.close();
+        big.recycle();
+
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
+        waitFor(new Check() { @Override public boolean ok() { return server.avatarHits.get() >= 2; } }, 60000);
+        settle(4000);
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelectionFromTop(10, 0); } });
+        settle(2500);
+        shot(chat, "8_dm_avatars");
+        // the first visible row with a header shows a loaded avatar
+        boolean sawAvatar = false;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            ImageView av = (ImageView) list.getChildAt(i).findViewById(R.id.avatar);
+            if (av != null && av.getVisibility() == View.VISIBLE && av.getDrawable() != null) sawAvatar = true;
+        }
+        assertTrue("avatar shown in DM", sawAvatar);
+        assertTrue("custom avatar fetched", server.customAvatar);
+
+        final Uri uri = Uri.fromFile(pick);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.attachImage(uri); } });
+        waitFor(new Check() { @Override public boolean ok() { return chat.hasPendingImage(); } }, 60000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            list.setSelection(list.getCount() - 1);
+            ((EditText) chat.findViewById(R.id.input)).setText("photo from my S4");
+        }});
+        settle(1500);
+        shot(chat, "9_attach_ready");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.send).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.uploadedFile != null; } }, 120000);
+        assertTrue(server.uploadPayload, server.uploadPayload.contains("photo from my S4"));
+        assertTrue(server.uploadPayload, server.uploadPayload.contains("\"filename\":\"camera_photo.jpg\""));
+        assertEquals("camera_photo.jpg", server.uploadName);
+        assertEquals("image/jpeg", server.uploadType);
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(server.uploadedFile, 0, server.uploadedFile.length, o);
+        assertEquals(2048, o.outWidth);
+        assertEquals(1365, o.outHeight);
+        settle(4000);
+        shot(chat, "10_uploaded");
+        assertFalse(chat.hasPendingImage());
+        assertEquals(View.GONE, chat.findViewById(R.id.attach_bar).getVisibility());
+
+        // toggle off: no avatar column
+        app.prefs.setDmAvatars(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        final Activity chat2 = inst.startActivitySync(
+                ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(5000);
+        ListView l2 = (ListView) chat2.findViewById(R.id.messages);
+        assertTrue(l2.getChildCount() > 1);
+        for (int i = 0; i < l2.getChildCount(); i++) {
+            View av = l2.getChildAt(i).findViewById(R.id.avatar);
+            if (av != null) assertEquals(View.GONE, av.getVisibility());
+        }
+        shot(chat2, "11_dm_no_avatars");
+        app.prefs.setDmAvatars(true);
+    }
+
     // ---- helpers ------------------------------------------------------------------
 
     interface Check { boolean ok(); }
@@ -247,6 +338,7 @@ public class ScreensTest extends InstrumentationTestCase {
     static JSONObject user(String id, String name, String global) throws Exception {
         JSONObject u = new JSONObject().put("id", id).put("username", name).put("discriminator", "0");
         if (global != null) u.put("global_name", global);
+        if (id.equals(ALICE)) u.put("avatar", "a1b2c3d4");
         return u;
     }
 
@@ -312,7 +404,10 @@ public class ScreensTest extends InstrumentationTestCase {
         final int port;
         final AtomicInteger hits = new AtomicInteger();
         volatile boolean olderRequested, acked;
-        volatile String posted;
+        volatile String posted, uploadPayload, uploadName, uploadType;
+        volatile byte[] uploadedFile;
+        final AtomicInteger avatarHits = new AtomicInteger();
+        volatile boolean customAvatar;
         volatile boolean stopped;
         byte[] png;
 
@@ -353,17 +448,47 @@ public class ScreensTest extends InstrumentationTestCase {
                     if (line == null || line.length() == 0) break;
                     String[] req = line.split(" ");
                     int len = 0;
-                    String h;
+                    String h, ctype = "";
                     while ((h = readLine(in)) != null && h.length() > 0) {
                         if (h.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(h.substring(15).trim());
+                        if (h.toLowerCase().startsWith("content-type:")) ctype = h.substring(13).trim();
                     }
                     byte[] body = new byte[len];
                     int got = 0;
                     while (got < len) { int n = in.read(body, got, len - got); if (n < 0) break; got += n; }
+                    if (ctype.startsWith("multipart/form-data")) multipart(ctype, body);
                     respond(out, req[0], req[1], new String(body, "UTF-8"));
                 }
                 s.close();
             } catch (Exception e) { android.util.Log.e("5Cord/Mock", "handler failed", e); }
+        }
+
+        /** Pull payload_json and files[0] out of a multipart body (ISO-8859-1 keeps byte offsets). */
+        private void multipart(String ctype, byte[] body) throws Exception {
+            String boundary = "--" + ctype.substring(ctype.indexOf("boundary=") + 9).replace("\"", "");
+            String s = new String(body, "ISO-8859-1");
+            String payload = null, name = null, type = null;
+            byte[] file = null;
+            for (String part : s.split(java.util.regex.Pattern.quote(boundary))) {
+                int sep = part.indexOf("\r\n\r\n");
+                if (sep < 0) continue;
+                String head = part.substring(0, sep);
+                String data = part.substring(sep + 4, part.endsWith("\r\n") ? part.length() - 2 : part.length());
+                if (head.contains("name=\"payload_json\"")) payload = new String(data.getBytes("ISO-8859-1"), "UTF-8");
+                else if (head.contains("name=\"files[0]\"")) {
+                    int f = head.indexOf("filename=\"") + 10;
+                    name = head.substring(f, head.indexOf('"', f));
+                    int t = head.toLowerCase().indexOf("content-type:");
+                    type = head.substring(t + 13).trim();
+                    int nl = type.indexOf('\r');
+                    if (nl >= 0) type = type.substring(0, nl);
+                    file = data.getBytes("ISO-8859-1");
+                }
+            }
+            uploadPayload = payload;
+            uploadName = name;
+            uploadType = type;
+            uploadedFile = file;
         }
 
         private static String readLine(InputStream in) throws Exception {
@@ -382,6 +507,11 @@ public class ScreensTest extends InstrumentationTestCase {
             String type = "application/json";
             int code = 200;
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
+            else if (path.startsWith("/avatars/") || path.startsWith("/embed/avatars/")) {
+                avatarHits.incrementAndGet();
+                if (path.startsWith("/avatars/" + ALICE + "/a1b2c3d4.png")) customAvatar = true;
+                data = png; type = "image/png";
+            }
             else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }
             else if (method.equals("GET") && path.contains("/messages")) {
                 hits.incrementAndGet();
@@ -395,9 +525,20 @@ public class ScreensTest extends InstrumentationTestCase {
                 }
                 data = arr.toString().replace("PORT", String.valueOf(port)).getBytes("UTF-8");
             } else if (method.equals("POST") && path.endsWith("/messages")) {
-                posted = body;
-                JSONObject b = new JSONObject(body);
-                JSONObject m = msg("400000000000009000", ME, b.getString("content"), null);
+                JSONObject b;
+                JSONObject m;
+                if (uploadPayload != null && body.contains("payload_json")) {
+                    b = new JSONObject(uploadPayload);
+                    m = msg("400000000000009001", ME, b.getString("content"), null);
+                    JSONObject att = new JSONObject().put("id", "500000000000000009").put("filename", uploadName)
+                            .put("url", "http://127.0.0.1:" + port + "/img.png").put("proxy_url", "http://127.0.0.1:" + port + "/img.png")
+                            .put("content_type", uploadType).put("width", 600).put("height", 400).put("size", uploadedFile.length);
+                    m.put("attachments", new JSONArray().put(att));
+                } else {
+                    posted = body;
+                    b = new JSONObject(body);
+                    m = msg("400000000000009000", ME, b.getString("content"), null);
+                }
                 m.put("nonce", b.optString("nonce"));
                 data = m.toString().getBytes("UTF-8");
             } else { code = 404; data = "{\"message\":\"404\",\"code\":0}".getBytes("UTF-8"); }

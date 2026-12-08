@@ -26,10 +26,30 @@ public final class User {
         return globalName != null && globalName.length() > 0 ? globalName : username;
     }
 
-    /** 64px avatar URL or null if the user has no custom avatar. */
+    /** CDN host; instrumentation tests point it at a local mock. */
+    public static volatile String cdn = "https://cdn.discordapp.com";
+
+    /** Custom avatar URL (static PNG even for animated ones) or null if none. */
     public String avatarUrl(int size) {
         if (avatar == null) return null;
-        return "https://cdn.discordapp.com/avatars/" + id + "/" + avatar + ".png?size=" + size;
+        return cdn + "/avatars/" + id + "/" + avatar + ".png?size=" + size;
+    }
+
+    /** Custom avatar, or Discord's default coloured avatar for this user. */
+    public String avatarOrDefault(int size) {
+        String u = avatarUrl(size);
+        if (u != null) return u;
+        int index;
+        try {
+            if (discriminator != null && !discriminator.equals("0") && !discriminator.equals("0000")) {
+                index = Integer.parseInt(discriminator) % 5;           // legacy username#1234
+            } else {
+                index = (int) ((Long.parseLong(id) >>> 22) % 6);       // new usernames
+            }
+        } catch (Exception e) {
+            index = 0;
+        }
+        return cdn + "/embed/avatars/" + index + ".png";
     }
 
     public static String str(JSONObject o, String k) {

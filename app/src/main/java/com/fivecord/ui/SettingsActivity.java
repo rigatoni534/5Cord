@@ -38,6 +38,11 @@ public final class SettingsActivity extends Activity {
                 app.syncService();
             }
         });
+        Switch avatars = (Switch) findViewById(R.id.dm_avatars);
+        avatars.setChecked(app.prefs.dmAvatars());
+        avatars.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton c, boolean on) { app.prefs.setDmAvatars(on); }
+        });
         Switch images = (Switch) findViewById(R.id.images);
         images.setChecked(app.prefs.compactImages());
         images.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {

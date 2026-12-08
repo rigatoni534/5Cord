@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -42,6 +43,7 @@ import com.fivecord.model.Guild;
 import com.fivecord.model.Message;
 import com.fivecord.net.Api;
 import com.fivecord.net.ApiException;
+import com.fivecord.util.ImagePrep;
 import com.fivecord.util.LinkTouch;
 import com.fivecord.util.Markdown;
 import com.fivecord.util.Perms;
@@ -63,6 +65,7 @@ public final class ChatActivity extends Activity {
     private static final int MAX_KEEP = 400;
     private static final long GROUP_MS = 7 * 60 * 1000;
     private static final long ACK_MIN_INTERVAL = 3000;
+    private static final int REQ_PICK_IMAGE = 41;
 
     private App app;
     private Store store;
@@ -73,7 +76,15 @@ public final class ChatActivity extends Activity {
     private TextView header, status, empty, modeText;
     private View progress, modeBar;
     private EditText input;
-    private ImageButton send;
+    private ImageButton send, attach;
+    private View attachBar;
+    private ImageView attachThumb;
+    private TextView attachText;
+    /** Image picked and prepared, waiting for Send. */
+    private ImagePrep.Result pendingImage;
+    private int preparing; // generation counter: a newer pick or remove cancels an older one
+    private boolean canAttach, showAvatars;
+    private int avatarPx;
     private Markdown md;
     private final Handler handler = new Handler();
     private boolean loadingOlder, reachedTop, loaded, resumed, wasDisconnected;
@@ -109,7 +120,9 @@ public final class ChatActivity extends Activity {
         guildId = getIntent().getStringExtra(EXTRA_GUILD);
         density = getResources().getDisplayMetrics().density;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        thumbMaxW = Math.min(screenW - (int) (40 * density), (int) (300 * density));
+        showAvatars = guildId == null && app.prefs.dmAvatars();
+        avatarPx = (int) (40 * density);
+        thumbMaxW = Math.min(screenW - (int) ((showAvatars ? 90 : 40) * density), (int) (300 * density));
         thumbMaxH = (int) (240 * density);
 
         setContentView(R.layout.activity_chat);
@@ -126,6 +139,10 @@ public final class ChatActivity extends Activity {
         modeText = (TextView) findViewById(R.id.mode_text);
         input = (EditText) findViewById(R.id.input);
         send = (ImageButton) findViewById(R.id.send);
+        attach = (ImageButton) findViewById(R.id.attach);
+        attachBar = findViewById(R.id.attach_bar);
+        attachThumb = (ImageView) findViewById(R.id.attach_thumb);
+        attachText = (TextView) findViewById(R.id.attach_text);
 
         header = new TextView(this);
         header.setGravity(Gravity.CENTER);
@@ -150,6 +167,12 @@ public final class ChatActivity extends Activity {
         });
         empty.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (!loaded) loadInitial(); }
+        });
+        attach.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickImage(); }
+        });
+        findViewById(R.id.attach_remove).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { clearAttachment(); }
         });
         updatePermissions();
         loadInitial();
@@ -381,9 +404,12 @@ public final class ChatActivity extends Activity {
     private void updatePermissions() {
         Channel c = store.channel(channelId);
         boolean canSend = c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.SEND_MESSAGES);
+        canAttach = canSend && (c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.ATTACH_FILES));
         input.setEnabled(canSend);
         send.setEnabled(canSend);
         send.setAlpha(canSend ? 1f : 0.4f);
+        if (!canAttach) clearAttachment();
+        updateAttachButton();
         input.setHint(canSend ? getString(R.string.message_hint) + " " + getIntent().getStringExtra(EXTRA_TITLE) : getString(R.string.no_send_perm));
     }
 
@@ -420,6 +446,8 @@ public final class ChatActivity extends Activity {
     private void setMode(Message reply, Message edit) {
         replyTo = reply;
         editing = edit;
+        if (edit != null) clearAttachment(); // edits can't add files
+        updateAttachButton();
         if (reply == null && edit == null) { modeBar.setVisibility(View.GONE); return; }
         modeBar.setVisibility(View.VISIBLE);
         if (edit != null) modeText.setText("Editing message");
@@ -428,7 +456,11 @@ public final class ChatActivity extends Activity {
 
     private void send() {
         final String text = input.getText().toString().trim();
-        if (text.length() == 0) return;
+        if (preparing > 0 && pendingImage == null && attachBar.getVisibility() == View.VISIBLE) {
+            Toast.makeText(this, "Still preparing the image…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (text.length() == 0 && (pendingImage == null || editing != null)) return;
         if (text.length() > 2000) {
             Toast.makeText(this, "Message too long (" + text.length() + "/2000)", Toast.LENGTH_SHORT).show();
             return;
@@ -458,6 +490,7 @@ public final class ChatActivity extends Activity {
                 Toast.makeText(this, "Still connecting, try again in a moment", Toast.LENGTH_SHORT).show();
                 return;
             }
+            final ImagePrep.Result img = pendingImage;
             final Message local = new Message();
             local.id = local.nonce = Snowflake.now();
             local.channelId = channelId;
@@ -466,10 +499,24 @@ public final class ChatActivity extends Activity {
             local.content = text;
             local.pending = true;
             local.referenced = replyTo;
+            final Message replyFor = replyTo;
             JSONObject body = new JSONObject();
             body.put("content", text);
             body.put("nonce", local.nonce);
             body.put("tts", false);
+            if (img != null) {
+                Attachment ph = new Attachment();
+                ph.filename = "Uploading " + img.fileName + "…";
+                ph.contentType = "application/x-5cord-uploading";
+                ph.size = img.data.length;
+                local.attachments.add(ph);
+                JSONArray atts = new JSONArray();
+                JSONObject a0 = new JSONObject();
+                a0.put("id", 0);
+                a0.put("filename", img.fileName);
+                atts.put(a0);
+                body.put("attachments", atts);
+            }
             if (replyTo != null) {
                 JSONObject ref = new JSONObject();
                 ref.put("message_id", replyTo.id);
@@ -484,7 +531,8 @@ public final class ChatActivity extends Activity {
             empty.setVisibility(View.GONE);
             input.setText("");
             setMode(null, null);
-            app.api.post("/channels/" + channelId + "/messages", body, new Api.Callback() {
+            if (img != null) hideAttachment(); // keep img itself until the upload succeeds
+            Api.Callback cb = new Api.Callback() {
                 @Override public void onResult(String r) {
                     try {
                         Message m = Message.parse(new JSONObject(r));
@@ -499,13 +547,104 @@ public final class ChatActivity extends Activity {
                     messages.remove(local);
                     adapter.notifyDataSetChanged();
                     if (input.length() == 0) input.setText(text);
+                    if (img != null && pendingImage == null && attachBar.getVisibility() == View.GONE && editing == null) {
+                        showAttachment(img); // give the picture back so Send can retry
+                        if (replyFor != null && replyTo == null) setMode(replyFor, null);
+                    }
                     Toast.makeText(ChatActivity.this, "Not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
                 }
-            });
+            };
+            if (img != null) app.api.upload("/channels/" + channelId + "/messages", body, img.fileName, img.mime, img.data, cb);
+            else app.api.post("/channels/" + channelId + "/messages", body, cb);
         } catch (Exception e) {
             Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
+
+    // ---- image attachments ---------------------------------------------------------
+
+    private void updateAttachButton() {
+        boolean on = canAttach && editing == null;
+        attach.setEnabled(on);
+        attach.setAlpha(on ? 1f : 0.35f);
+    }
+
+    private void pickImage() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(i, "Attach image"), REQ_PICK_IMAGE);
+        } catch (Exception e) {
+            Toast.makeText(this, "No gallery or file app found", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_PICK_IMAGE && res == RESULT_OK && data != null && data.getData() != null) attachImage(data.getData());
+    }
+
+    /** Prepare (resize/rotate) the picked image off the main thread, then show it above the input. */
+    public void attachImage(final Uri uri) {
+        if (!canAttach || editing != null) {
+            Toast.makeText(this, "You can't attach files here", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final int gen = ++preparing;
+        pendingImage = null;
+        attachBar.setVisibility(View.VISIBLE);
+        attachThumb.setImageDrawable(null);
+        attachText.setText("Preparing image…");
+        final Context ctx = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {
+            ImagePrep.Result r = null;
+            String err = null;
+            try {
+                r = ImagePrep.prepare(ctx, uri);
+            } catch (OutOfMemoryError e) {
+                err = "Not enough memory to prepare this image";
+            } catch (SecurityException e) {
+                err = "No permission to read this file";
+            } catch (Exception e) {
+                err = e.getMessage() != null ? e.getMessage() : "Couldn't read this image";
+            }
+            final ImagePrep.Result fr = r;
+            final String ferr = err;
+            handler.post(new Runnable() { @Override public void run() {
+                if (gen != preparing || isFinishing()) return; // superseded or removed
+                if (fr == null) {
+                    clearAttachment();
+                    Toast.makeText(ChatActivity.this, ferr, Toast.LENGTH_LONG).show();
+                } else showAttachment(fr);
+            }});
+        }}, "image-prep").start();
+    }
+
+    private void showAttachment(ImagePrep.Result r) {
+        pendingImage = r;
+        attachBar.setVisibility(View.VISIBLE);
+        attachThumb.setImageBitmap(r.thumb);
+        String info = r.fileName + "\n" + ImagePrep.humanSize(r.data.length);
+        if (r.width > 0) info += " · " + r.width + "×" + r.height;
+        if (r.resized) info += " (resized)";
+        attachText.setText(info);
+    }
+
+    private void hideAttachment() {
+        preparing++;
+        pendingImage = null;
+        attachThumb.setImageDrawable(null);
+        attachBar.setVisibility(View.GONE);
+    }
+
+    private void clearAttachment() {
+        if (attachBar == null) return;
+        hideAttachment();
+    }
+
+    /** For tests: whether a prepared image is waiting to be sent. */
+    public boolean hasPendingImage() { return pendingImage != null; }
 
     private void showMenu(final Message m) {
         if (m.pending) return;
@@ -652,6 +791,7 @@ public final class ChatActivity extends Activity {
             TextView time = (TextView) v.findViewById(R.id.time);
             TextView content = (TextView) v.findViewById(R.id.content);
             LinearLayout atts = (LinearLayout) v.findViewById(R.id.attachments);
+            ImageView avatar = (ImageView) v.findViewById(R.id.avatar);
 
             boolean grouped = prev != null && m.referenced == null && m.type != 19 && !m.isSystem() && !prev.isSystem()
                     && prev.author != null && m.author != null && prev.author.id.equals(m.author.id)
@@ -667,6 +807,16 @@ public final class ChatActivity extends Activity {
                 } else reply.setText("↪ Original message was deleted");
             } else reply.setVisibility(View.GONE);
 
+            if (!showAvatars) {
+                avatar.setVisibility(View.GONE);
+            } else if (grouped || m.isSystem() || m.author == null) {
+                avatar.setVisibility(View.INVISIBLE); // keep text aligned under the first row
+                avatar.setTag(R.id.tag_image_url, null);
+                avatar.setImageDrawable(null);
+            } else {
+                avatar.setVisibility(View.VISIBLE);
+                app.images.load(avatar, m.author.avatarOrDefault(128), avatarPx, avatarPx, true);
+            }
             if (grouped) headerRow.setVisibility(View.GONE);
             else {
                 headerRow.setVisibility(View.VISIBLE);
