@@ -13,39 +13,67 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 
 ## What it does
 
-- Log in by pasting your user token. It's stored in private SharedPreferences.
-  **Settings → Log out** wipes the token and all cached data.
+**Logging in and accounts**
+- Log in with your email or phone and password. Two-factor works with an
+  authenticator app, SMS or a backup code. The password goes only to Discord
+  and is never saved; 5Cord keeps the token Discord returns in private
+  SharedPreferences. If Discord asks for a captcha (5Cord has no WebView to
+  show one), or your account only allows security keys, use the **Token** tab
+  and paste a user token instead.
+- Several accounts: add more and switch between them from the status menu
+  (profile icon) or Settings. **Log out** forgets that account's token and
+  saved data, then switches to your next account if you have one.
+
+**Servers, DMs and chat**
 - Gateway v9 with zlib-stream compression: identify, heartbeat, zombie
-  detection, resume, reconnect with backoff, minimal intents
-  (GUILDS, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT).
-- Server list → text channels grouped by category. Channels you can't view are
-  hidden (permission overwrites are computed locally).
-- DMs and group DMs, sorted by most recent activity.
-- Message history with infinite scroll: REST `before` pagination, 50 per page.
-- Send messages, reply, and edit or delete your own (long-press a message).
-- Nicknames and role colours, timestamps, and markdown: **bold**, *italic*,
-  __underline__, ~~strike~~, `code`, code blocks, quotes, headers, links,
-  spoilers, mentions, custom emoji names, and `<t:…>` timestamps.
-- Image attachments as small thumbnails, resized server-side by Discord's media
-  proxy and loaded lazily. Tap one for a full-screen pinch-zoom viewer. The
-  image memory cache is capped at 1/8 of the heap (at most 16 MB), with a
-  16 MB disk cache.
-- Profile pictures in DMs and group DMs (DM list and chat), with a toggle in
-  Settings ("Show profile pictures in DMs"). Server channels stay text-only.
-- Image upload: tap the photo button next to the input and pick an image.
-  Big photos are scaled down to 2048 px and EXIF rotation is applied, then the
-  image is re-encoded as JPEG at quality 85. GIFs and small images are sent
-  unchanged. The 10 MB limit is checked before sending. You can add text and
-  reply while attaching.
-- Unread markers and mention badges per channel, server and DM, synced with
-  Discord's read state (acks are sent only for channels you actually open).
-- Optional foreground service that keeps the gateway alive and notifies you of
-  DMs and mentions. Turn it off in Settings to save battery.
+  detection, resume, and reconnect with backoff. Minimal intents are optional.
+- Server list with profile pictures, and text channels, forums and joined
+  threads grouped by category. Channels you can't view are hidden (permission
+  overwrites are computed locally).
+- DMs and group DMs sorted by recent activity, with profile pictures, online
+  dots and what people are playing. Group DMs without an icon get a collage of
+  their members' pictures.
+- Message history with infinite scroll, jump to a reply's original message,
+  and "jump to present".
+- Send messages, reply, edit and delete. Typing indicator. Autocomplete for
+  @mentions, #channels, :emoji: and roles.
+- Markdown, embeds (GIF links play as GIFs), reactions, built-in and custom
+  emoji and stickers (with Nitro rules), and a searchable emoji picker.
+- Pins (view, pin and unpin if you're allowed) and message search (this
+  channel or the whole server).
+- Threads and forums: browse posts and tags, open, join or leave threads,
+  start a thread from a message, and create forum posts.
+- Attach up to 10 files: photos (downscaled to 2048 px with EXIF rotation
+  applied), camera shots or any file, within Discord's size limit. *Share to
+  5Cord* from other apps.
+- Member lists for servers (Discord's lazy member list) and group DMs. Tap
+  anyone for their profile. You can edit your own profile.
+
+**Friends and status**
+- Friends: Online, All, Pending and Blocked tabs. Accept, ignore or cancel
+  requests, remove or block, add someone by username, and message them.
+- Set yourself Online, Idle, Do Not Disturb or Invisible, plus a custom
+  status with an emoji and an expiry time. Do Not Disturb also silences 5Cord's
+  notifications.
+
+**Offline and look & feel**
+- Offline cache: your servers, channels, DMs and the latest messages of
+  recently opened channels are saved, gzipped, in the app's private cache. 5Cord
+  opens instantly and still shows them without a connection.
+- Material Design (Android 5 style) with Google's Material Icons. Optional
+  AMOLED black theme, text size, and a compact chat layout.
+
+**Under the hood**
+- Unread markers and mention badges synced with Discord's read state. Acks
+  are sent only for channels you actually open.
+- Optional foreground service that keeps the gateway alive for DM and mention
+  notifications.
 - In-app auto-updater from this repo's GitHub Releases. It checks the SHA-256,
   package name, version and signing key before installing.
 - REST rate limits: per-route buckets from the `X-RateLimit-*` headers, the
-  global limit, and `429 retry_after`. Nothing runs automatically except
-  read acks for what's on screen.
+  global limit, and `429 retry_after`. Every request comes from something you
+  tap. The only exceptions are read acks and member lookups for what's on
+  screen. No self-bot features.
 
 No voice or video.
 
@@ -112,12 +140,15 @@ Install: enable *Settings → Security → Unknown sources*, then open the APK, 
 
 ```
 app/src/main/java/com/fivecord/
-  App.java            app wiring, lifecycle, logout
+  App.java            app wiring, lifecycle, accounts, logout
   Store.java          in-memory state (main thread only)
+  OfflineCache.java   saved READY + latest messages per channel (gzip, per account)
   net/  Tls, CompositeTrustManager, Http, Api (rate limits), Gateway
   model/ User, Guild, Channel, Role, Overwrite, Message, Attachment
-  ui/   Login, Main (servers/channels/DMs), Chat, Image viewer, Settings
+  ui/   Login (password/2FA/token), Main, Chat, Threads, Search, Members,
+        Friends, StatusSheet, ProfileSheet, EmojiPicker, BottomSheet, Settings
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
-  util/ Markdown, ImageLoader, Perms, Snowflake, TimeFmt, LinkTouch
+  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look
+tools/make_icons.py   fetches Google Material Icons into res/drawable/mi_*.xml
 ```
