@@ -292,6 +292,9 @@ public class ScreensTest extends InstrumentationTestCase {
         }
         shot(chat2, "11_dm_no_avatars");
         app.prefs.setDmAvatars(true);
+        // leave no activity behind: a later startActivitySync into the same task would never return
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat2.finish(); } });
+        settle(1500);
     }
 
     // ---- helpers ------------------------------------------------------------------
