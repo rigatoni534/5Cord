@@ -26,6 +26,9 @@ ICONS = [
     "folder", "visibility_off", "mic", "pause", "save_alt", "image", "flash_on", "manage_accounts",
     "keyboard_arrow_down", "playlist_add_check", "crop_free", "add_link", "badge", "smartphone",
     "dashboard", "radio_button_unchecked", "check_circle", "drag_handle", "notifications_active",
+    # 3.3
+    "mic_off", "headset_off", "timer", "terminal", "videocam", "folder_open",
+    "graphic_eq", "smart_button", "history", "favorite", "favorite_border", "expand_more",
 ]
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "drawable")

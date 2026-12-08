@@ -14,6 +14,7 @@ public final class Perms {
     public static final long VIEW_CHANNEL = 1L << 10;
     public static final long SEND_MESSAGES = 1L << 11;
     public static final long MANAGE_MESSAGES = 1L << 13;
+    public static final long MANAGE_CHANNELS = 1L << 4;
     public static final long ATTACH_FILES = 1L << 15;
     public static final long READ_MESSAGE_HISTORY = 1L << 16;
     public static final long ADD_REACTIONS = 1L << 6;

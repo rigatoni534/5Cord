@@ -132,6 +132,7 @@ public final class Bookmarks {
             }
             if (st.length() > 0) o.put("sticker_items", st);
             if (m.poll != null) o.put("x_poll", m.poll.question);
+            if (m.components != null) o.put("components", m.components).put("flags", m.flags & Message.FLAG_COMPONENTS_V2);
         } catch (Exception ignored) {}
         return o;
     }

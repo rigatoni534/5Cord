@@ -84,21 +84,23 @@ public final class MainActivity extends Activity {
         guildList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 if (pos >= guildAdapter.getCount()) return; // footer
-                Guild g = pos == 0 ? null : guildAdapter.getItem(pos);
-                selectGuild(g == null ? null : g.id);
+                GRow r = guildAdapter.getItem(pos);
+                if (r.folder != null) { toggleFolder(r.folder); return; }
+                selectGuild(r.guild == null ? null : r.guild.id);
             }
         });
         guildList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
                 if (pos <= 0 || pos >= guildAdapter.getCount()) return false;
-                guildMenu(guildAdapter.getItem(pos));
+                GRow r = guildAdapter.getItem(pos);
+                if (r.folder != null) folderMenu(r.folder); else guildMenu(r.guild);
                 return true;
             }
         });
         channelList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
                 Channel c = channelAdapter.getItem(pos);
-                if (c == null || c == FRIENDS_ROW || c.type == Channel.GUILD_CATEGORY) return false;
+                if (c == null || c == FRIENDS_ROW || c.type == Channel.GUILD_CATEGORY || c.type == VOICE_USER) return false;
                 channelMenu(c);
                 return true;
             }
@@ -109,6 +111,12 @@ public final class MainActivity extends Activity {
                 if (c != null && c.type == Channel.GUILD_CATEGORY) { toggleCategory(c); return; }
                 if (c == null) return;
                 if (c == FRIENDS_ROW) { startActivity(new Intent(MainActivity.this, FriendsActivity.class)); return; }
+                if (c.type == VOICE_USER) {
+                    User u = store.knownUser(c.id);
+                    if (u != null) ProfileSheet.show(MainActivity.this, u, c.guildId);
+                    return;
+                }
+                if (c.isVoice()) android.widget.Toast.makeText(MainActivity.this, "5Cord can't join voice. Here's the channel's text chat.", android.widget.Toast.LENGTH_SHORT).show();
                 if (c.isForum()) ThreadsActivity.open(MainActivity.this, c);
                 else ChatActivity.open(MainActivity.this, c);
             }
@@ -186,6 +194,41 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void toggleFolder(Store.Folder f) {
+        java.util.Set<String> s = app.prefs.openFolders();
+        if (!s.remove(f.id)) s.add(f.id);
+        app.prefs.setOpenFolders(s);
+        guildAdapter.notifyDataSetChanged();
+    }
+
+    private void folderMenu(final Store.Folder f) {
+        BottomSheet sh = new BottomSheet(this).title(folderName(f));
+        sh.add(R.drawable.mi_mark_chat_read, "Mark folder as read");
+        sh.add(app.prefs.openFolders().contains(f.id) ? R.drawable.mi_folder : R.drawable.mi_folder_open,
+                app.prefs.openFolders().contains(f.id) ? "Close folder" : "Open folder");
+        sh.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String a) {
+                if (a.equals("Mark folder as read")) {
+                    for (String id : f.guildIds) { Guild g = store.guild(id); if (g != null) Actions.markGuildRead(MainActivity.this, g); }
+                } else toggleFolder(f);
+            }
+        });
+    }
+
+    /** "Gaming" or, for a folder without a name, its first servers' names (as Discord does). */
+    String folderName(Store.Folder f) {
+        if (f.name != null && !f.name.trim().isEmpty()) return f.name;
+        StringBuilder sb = new StringBuilder();
+        for (String id : f.guildIds) {
+            Guild g = store.guild(id);
+            if (g == null) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(g.name);
+            if (sb.length() > 40) break;
+        }
+        return sb.length() == 0 ? "Folder" : sb.toString();
+    }
+
     /** Tap a category to fold it away (remembered on this phone). */
     private void toggleCategory(Channel cat) {
         java.util.Set<String> s = app.prefs.collapsed();
@@ -261,10 +304,12 @@ public final class MainActivity extends Activity {
                 boolean inFolded = false;
                 for (Channel c : rows) {
                     if (c.type == Channel.GUILD_CATEGORY) { inFolded = folded.contains(c.id); kept.add(c); continue; }
-                    if (!inFolded || (!c.muted && c.isUnread()) || c.mentionCount > 0) kept.add(c);
+                    if (!inFolded || (!c.muted && c.isUnread()) || c.mentionCount > 0
+                            || (c.isVoice() && !g.voiceIn(c.id).isEmpty())) kept.add(c);
                 }
                 rows = kept;
             }
+            rows = withVoiceUsers(g, rows);
         }
         channelAdapter.set(rows);
         if (rows.size() > (g == null && store.ready ? 1 : 0)) empty.setVisibility(View.GONE);
@@ -274,6 +319,37 @@ public final class MainActivity extends Activity {
             else if (g != null && g.unavailable) empty.setText("This server is temporarily unavailable.");
             else empty.setText(g == null ? "No direct messages yet." : "No text channels you can see.");
         }
+    }
+
+    /** Row type for someone sitting in a voice channel (shown under the channel). */
+    static final int VOICE_USER = -2;
+
+    /** Adds a row per person under each voice channel. Unknown names are looked up once. */
+    private List<Channel> withVoiceUsers(Guild g, List<Channel> rows) {
+        if (g.voice.isEmpty()) return rows;
+        List<Channel> out = new ArrayList<>();
+        List<String> unknown = new ArrayList<>();
+        for (Channel c : rows) {
+            out.add(c);
+            if (!c.isVoice()) continue;
+            for (Guild.Voice v : g.voiceIn(c.id)) {
+                Channel r = new Channel();
+                r.type = VOICE_USER;
+                r.id = v.userId;
+                r.guildId = g.id;
+                r.parentId = c.id;
+                User u = v.user != null ? v.user : store.knownUser(v.userId);
+                Store.Member mem = store.member(g.id, v.userId);
+                String nick = mem != null && mem.nick != null ? mem.nick : v.nick;
+                r.name = nick != null ? nick : u != null ? u.displayName() : "Someone";
+                if (u == null && mem == null) unknown.add(v.userId);
+                r.icon = u != null ? u.avatarOrDefault(64) : null;
+                r.topic = (v.deaf ? "d" : "") + (v.mute ? "m" : "") + (v.video ? "v" : "") + (v.stream ? "s" : "");
+                out.add(r);
+            }
+        }
+        if (!unknown.isEmpty()) app.gateway.requestMembers(g.id, unknown);
+        return out;
     }
 
     private void updateStatus() {
@@ -324,9 +400,54 @@ public final class MainActivity extends Activity {
 
     // ---- adapters ----------------------------------------------------------
 
+    /** A row in the server strip: Direct Messages (both null), a server, or a folder header. */
+    static final class GRow {
+        Guild guild;
+        Store.Folder folder;
+        /** Folder this server is shown inside (open folder), or null. */
+        Store.Folder in;
+    }
+
     private final class GuildAdapter extends BaseAdapter {
-        @Override public int getCount() { return 1 + store.guilds.size(); }
-        @Override public Guild getItem(int p) { return p == 0 ? null : store.guilds.get(p - 1); }
+        private final List<GRow> rows = new ArrayList<>();
+
+        private void build() {
+            rows.clear();
+            rows.add(new GRow());
+            java.util.Set<String> open = app.prefs.openFolders();
+            java.util.Set<String> placed = new java.util.HashSet<>();
+            java.util.Set<String> foldered = new java.util.HashSet<>();
+            for (Store.Folder f : store.folders) if (f.isFolder()) foldered.addAll(f.guildIds);
+            for (Guild g : store.guilds) {
+                if (placed.contains(g.id)) continue;
+                Store.Folder f = foldered.contains(g.id) ? store.folderOf(g.id) : null;
+                if (f == null) {
+                    GRow r = new GRow();
+                    r.guild = g;
+                    rows.add(r);
+                    placed.add(g.id);
+                    continue;
+                }
+                GRow fr = new GRow();
+                fr.folder = f;
+                rows.add(fr);
+                boolean isOpen = open.contains(f.id);
+                for (String id : f.guildIds) {
+                    Guild x = store.guild(id);
+                    if (x == null || placed.contains(id)) continue;
+                    placed.add(id);
+                    if (!isOpen) continue;
+                    GRow r = new GRow();
+                    r.guild = x;
+                    r.in = f;
+                    rows.add(r);
+                }
+            }
+        }
+
+        @Override public void notifyDataSetChanged() { build(); super.notifyDataSetChanged(); }
+        @Override public int getCount() { if (rows.isEmpty()) build(); return rows.size(); }
+        @Override public GRow getItem(int p) { return rows.get(p); }
         @Override public long getItemId(int p) { return p; }
 
         @Override public View getView(int pos, View v, ViewGroup parent) {
@@ -336,14 +457,58 @@ public final class MainActivity extends Activity {
             View frame = v.findViewById(R.id.icon_frame);
             View pill = v.findViewById(R.id.pill);
             TextView badge = (TextView) v.findViewById(R.id.badge);
-            Guild g = getItem(pos);
+            GRow row = getItem(pos);
+            Guild g = row.guild;
             boolean selected;
             int mentions;
             boolean unread;
+            frame.setAlpha(1f);
+            initials.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            Store.Folder band = row.folder != null && app.prefs.openFolders().contains(row.folder.id) ? row.folder : row.in;
+            v.setBackgroundColor(band != null ? com.fivecord.util.Palette.alpha(folderColor(band), 0x30) : 0);
+            v.setTag(row.folder != null ? "folder_" + row.folder.id : g != null ? "guild_" + g.id : "guild_dms");
+            if (row.folder != null) {
+                Store.Folder f = row.folder;
+                boolean isOpen = app.prefs.openFolders().contains(f.id);
+                selected = false;
+                mentions = 0;
+                unread = false;
+                List<String> urls = new ArrayList<>(), labels = new ArrayList<>();
+                for (String id : f.guildIds) {
+                    Guild x = store.guild(id);
+                    if (x == null) continue;
+                    mentions += store.guildMentions(x);
+                    unread |= store.guildUnread(x);
+                    if (urls.size() < 4) { urls.add(x.iconUrl(64)); labels.add(x.initials()); }
+                }
+                initials.setText("");
+                int fc = folderColor(f);
+                if (isOpen) {
+                    icon.setTag(R.id.tag_image_url, null);
+                    icon.setScaleType(ImageView.ScaleType.CENTER);
+                    icon.setImageDrawable(Icons.get(MainActivity.this, R.drawable.mi_folder, fc, 26));
+                    frame.setBackground(com.fivecord.util.Palette.drawable(R.drawable.guild_bg));
+                } else {
+                    icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    app.images.loadGrid(icon, urls, labels, (int) (52 * density));
+                    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                    gd.setCornerRadius(16 * density);
+                    gd.setColor(com.fivecord.util.Palette.alpha(fc, 0x66));
+                    frame.setBackground(gd);
+                }
+                v.setContentDescription("Folder " + folderName(f));
+                boolean holdsSel = !isOpen && selectedGuild != null && f.guildIds.contains(selectedGuild);
+                pill.setVisibility(!isOpen && (unread || holdsSel) ? View.VISIBLE : View.GONE);
+                ViewGroup.LayoutParams lp = pill.getLayoutParams();
+                lp.height = (int) ((holdsSel ? 36 : 10) * density);
+                pill.setLayoutParams(lp);
+                badge.setVisibility(!isOpen && mentions > 0 ? View.VISIBLE : View.GONE);
+                badge.setText(mentions > 99 ? "99+" : String.valueOf(mentions));
+                return v;
+            }
             if (g == null) {
                 selected = selectedGuild == null;
                 initials.setText("");
-                initials.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
                 icon.setTag(R.id.tag_image_url, null);
                 icon.setImageResource(R.drawable.mi_chat);
                 icon.setScaleType(ImageView.ScaleType.CENTER);
@@ -371,6 +536,20 @@ public final class MainActivity extends Activity {
             badge.setText(mentions > 99 ? "99+" : String.valueOf(mentions));
             return v;
         }
+    }
+
+    private static void sizeAvatar(View frame, View img, int f, int i) {
+        ViewGroup.LayoutParams a = frame.getLayoutParams(), b = img.getLayoutParams();
+        if (a.width == f && b.width == i) return;
+        a.width = a.height = f;
+        b.width = b.height = i;
+        frame.setLayoutParams(a);
+        img.setLayoutParams(b);
+    }
+
+    /** The folder's color, or Discord's default blurple-ish folder color in the theme's accent. */
+    private static int folderColor(Store.Folder f) {
+        return f.color != 0 ? f.color : com.fivecord.util.Palette.get().accent;
     }
 
     private final class ChannelAdapter extends BaseAdapter {
@@ -428,6 +607,33 @@ public final class MainActivity extends Activity {
                 avatarFrame.setVisibility(View.GONE);
                 return v;
             }
+            if (c.type == VOICE_USER) {
+                v.setMinimumHeight((int) (36 * density));
+                v.setPadding((int) (40 * density), 0, (int) (12 * density), 0);
+                name.setTextSize(15);
+                name.setAlpha(1f);
+                name.setTypeface(null, Typeface.NORMAL);
+                name.setTextColor(com.fivecord.util.Palette.c(R.color.text));
+                name.setText(c.name);
+                String f = c.topic == null ? "" : c.topic;
+                int ic = f.contains("d") ? R.drawable.mi_headset_off : f.contains("m") ? R.drawable.mi_mic_off : 0;
+                if (ic != 0) {
+                    name.setCompoundDrawablesWithIntrinsicBounds(null, null, Icons.get(MainActivity.this, ic, com.fivecord.util.Palette.get().textMuted, 16), null);
+                    name.setCompoundDrawablePadding((int) (6 * density));
+                }
+                sub.setVisibility(f.contains("s") ? View.VISIBLE : View.GONE);
+                sub.setText("LIVE");
+                badge.setVisibility(View.GONE);
+                avatarFrame.setVisibility(View.VISIBLE);
+                int px = (int) (24 * density);
+                sizeAvatar(avatarFrame, avatar, px + (int) (2 * density), px);
+                if (c.icon != null) app.images.load(avatar, c.icon, px, px, true);
+                else { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
+                v.setTag("voice_user_" + c.id);
+                return v;
+            }
+            v.setTag(null);
+            sizeAvatar(avatarFrame, avatar, (int) (40 * density), (int) (36 * density));
             v.setMinimumHeight((int) (52 * density));
             v.setPadding((int) (12 * density), 0, (int) (12 * density), 0);
             boolean unread = c.isUnread() && !c.muted;
@@ -484,7 +690,8 @@ public final class MainActivity extends Activity {
                     name.setText(c.name == null ? "thread" : c.name);
                     Icons.left(name, R.drawable.mi_subdirectory_arrow_right, iconColor, 18);
                 } else {
-                    int icon = c.isForum() ? R.drawable.mi_forum : c.type == Channel.GUILD_ANNOUNCEMENT ? R.drawable.mi_campaign : R.drawable.mi_tag;
+                    int icon = c.isForum() ? R.drawable.mi_forum : c.type == Channel.GUILD_ANNOUNCEMENT ? R.drawable.mi_campaign
+                            : c.type == Channel.GUILD_VOICE ? R.drawable.mi_volume_up : c.type == Channel.GUILD_STAGE ? R.drawable.mi_mic : R.drawable.mi_tag;
                     name.setText(c.name == null ? "" : c.name);
                     Icons.left(name, icon, iconColor, 20);
                 }

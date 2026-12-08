@@ -298,7 +298,8 @@ public final class ChatActivity extends Activity {
         if (jump != null) jumpTo(jump); else loadInitial();
         if (b == null) {
             String shared = getIntent().getStringExtra(EXTRA_SHARE_TEXT);
-            if (shared != null) { input.setText(shared); input.setSelection(input.length()); }
+            if (shared == null) shared = app.prefs.draft(channelId); // what you were writing here last time
+            if (shared != null && input.isEnabled()) { input.setText(shared); input.setSelection(input.length()); }
             List<Uri> files = getIntent().getParcelableArrayListExtra(EXTRA_SHARE_FILES);
             if (files != null && !files.isEmpty()) attach(files);
         }
@@ -321,10 +322,49 @@ public final class ChatActivity extends Activity {
         updateStatus();
         scheduleAck();
         updateTyping();
+        updateSlowmode();
+    }
+
+    // ---- slowmode ------------------------------------------------------------------------
+
+    /** When each slowmode channel lets me send again (elapsedRealtime), for this app run. */
+    private static final Map<String, Long> slowUntil = new HashMap<>();
+
+    private int slowmode() {
+        Channel c = store.channel(channelId);
+        if (c == null || c.slowmode <= 0 || c.isPrivate()) return 0;
+        if (c.myPerms != -1 && (Perms.has(c.myPerms, Perms.MANAGE_MESSAGES) || Perms.has(c.myPerms, Perms.MANAGE_CHANNELS))) return 0;
+        return c.slowmode;
+    }
+
+    private long slowLeft() {
+        Long u = slowUntil.get(channelId);
+        return u == null ? 0 : Math.max(0, u - SystemClock.elapsedRealtime());
+    }
+
+    private final Runnable slowTick = new Runnable() { @Override public void run() { updateSlowmode(); } };
+
+    /** "Slowmode: 0:12" in the message box while I have to wait; the normal hint otherwise. */
+    private void updateSlowmode() {
+        handler.removeCallbacks(slowTick);
+        if (!input.isEnabled()) return;
+        long left = slowLeft();
+        int sm = slowmode();
+        if (left > 0 && sm > 0) {
+            long sec = (left + 999) / 1000;
+            input.setHint("Slowmode: " + (sec / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", sec % 60));
+            send.setAlpha(0.4f);
+            handler.postDelayed(slowTick, 500);
+        } else {
+            input.setHint(getString(R.string.message_hint) + " " + getIntent().getStringExtra(EXTRA_TITLE));
+            send.setAlpha(1f);
+        }
     }
 
     @Override protected void onPause() {
         super.onPause();
+        if (editing == null && input != null) app.prefs.setDraft(channelId, input.getText().toString());
+        handler.removeCallbacks(slowTick);
         resumed = false;
         store.removeListener(listener);
         if (channelId.equals(store.openChannelId)) store.openChannelId = null;
@@ -373,6 +413,7 @@ public final class ChatActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) clearAttachment(); // drop copies of files that were never sent
+        if (isFinishing()) AudioPlayer.stopAll();
     }
 
     @Override public void onTrimMemory(int level) {
@@ -709,11 +750,15 @@ public final class ChatActivity extends Activity {
             requestMembers(one);
             scheduleAck();
         }
+        @Override public void onInteraction(String event, org.json.JSONObject d) {
+            Components.onEvent(ChatActivity.this, event, d);
+        }
         @Override public void onMessageUpdate(Message m, boolean hasContent) {
             if (!channelId.equals(m.channelId)) return;
             int i = indexOf(m.id);
             if (i < 0) return;
             Message old = messages.get(i);
+            if (hasContent || m.components != null) { old.components = m.components; old.flags = m.flags; }
             List<Attachment> merged = new ArrayList<>();
             if (hasContent) {
                 old.content = m.content;
@@ -801,6 +846,7 @@ public final class ChatActivity extends Activity {
         if (!canAttach) clearAttachment();
         updateAttachButton();
         input.setHint(lockedThread ? "This thread is locked" : canSend ? getString(R.string.message_hint) + " " + getIntent().getStringExtra(EXTRA_TITLE) : getString(R.string.no_send_perm));
+        if (canSend) updateSlowmode();
     }
 
     // ---- read acks (only for what the user actually looked at) -----------------
@@ -904,6 +950,12 @@ public final class ChatActivity extends Activity {
                 Toast.makeText(this, "Still connecting, try again in a moment", Toast.LENGTH_SHORT).show();
                 return;
             }
+            if (slowmode() > 0 && slowLeft() > 0) {
+                Toast.makeText(this, "Slowmode is on. Wait " + ((slowLeft() + 999) / 1000) + " s", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (slowmode() > 0) { slowUntil.put(channelId, SystemClock.elapsedRealtime() + slowmode() * 1000L); updateSlowmode(); }
+            app.prefs.setDraft(channelId, null);
             if (!atLatest) loadInitial(); // sending returns to the newest messages
             final List<ImagePrep.Result> files = new ArrayList<>(pending);
             final Message local = new Message();
@@ -963,6 +1015,8 @@ public final class ChatActivity extends Activity {
                     for (ImagePrep.Result f : files) f.discard();
                 }
                 @Override public void onError(ApiException e) {
+                    slowUntil.remove(channelId);
+                    updateSlowmode();
                     messages.remove(local);
                     adapter.notifyDataSetChanged();
                     if (input.length() == 0) input.setText(text);
@@ -1016,7 +1070,8 @@ public final class ChatActivity extends Activity {
     }
 
     private void openPicker() {
-        new EmojiPicker(this, guildId, input.isEnabled() && editing == null, new EmojiPicker.Listener() {
+        boolean canSend = input.isEnabled() && editing == null;
+        EmojiPicker p = new EmojiPicker(this, guildId, canSend, new EmojiPicker.Listener() {
             @Override public void onEmoji(Emoji e) {
                 String ins;
                 if (e.isCustom()) { pickedEmoji.put(e.name, e); ins = ":" + e.name + ":"; }
@@ -1026,7 +1081,17 @@ public final class ChatActivity extends Activity {
                 input.requestFocus();
             }
             @Override public void onSticker(Sticker sk) { sendSticker(sk); }
-        }).show();
+        });
+        if (canSend) p.onGif = new EmojiPicker.GifListener() {
+            @Override public void onGif(String url) {
+                // a GIF goes out as its own message (the link, which Discord turns into the GIF), like on Discord
+                String keep = input.getText().toString();
+                input.setText(url);
+                send();
+                if (input.length() == 0 && keep.length() > 0) { input.setText(keep); input.setSelection(input.length()); }
+            }
+        };
+        p.show();
     }
 
     private void sendSticker(Sticker sk) {
@@ -1058,6 +1123,8 @@ public final class ChatActivity extends Activity {
                     } catch (Exception ignored) {}
                 }
                 @Override public void onError(ApiException e) {
+                    slowUntil.remove(channelId);
+                    updateSlowmode();
                     messages.remove(local);
                     adapter.notifyDataSetChanged();
                     Toast.makeText(ChatActivity.this, "Sticker not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
@@ -1741,6 +1808,12 @@ public final class ChatActivity extends Activity {
                     reply.setOnClickListener(null);
                     reply.setClickable(false);
                 }
+            } else if (m.interactionName != null && m.interactionUser != null) {
+                // a bot's answer to a slash command: "↪ Name used /command"
+                reply.setVisibility(View.VISIBLE);
+                reply.setText("↪ " + m.interactionUser + " used /" + m.interactionName);
+                reply.setOnClickListener(null);
+                reply.setClickable(false);
             } else reply.setVisibility(View.GONE);
 
             if (!showAvatars) {
@@ -1790,8 +1863,45 @@ public final class ChatActivity extends Activity {
             v.setPadding((int) ((compact ? 10 : 14) * density), (int) ((compact ? 1 : 2) * density), (int) ((compact ? 10 : 14) * density),
                     (int) ((grouped || compact ? 1 : 4) * density) + (compact && !grouped ? (int) density : 0));
 
+            if (hiddenBlocked(m)) {
+                // messages from people I blocked fold into "N blocked messages · Show", as on Discord
+                headerRow.setVisibility(View.GONE);
+                content.setVisibility(View.GONE);
+                atts.setVisibility(View.GONE);
+                v.findViewById(R.id.reactions).setVisibility(View.GONE);
+                if (showAvatars) {
+                    avatar.setVisibility(View.GONE);
+                }
+                if (!shotMode && pos > 0 && hiddenBlocked(prev)) {
+                    reply.setVisibility(View.GONE);
+                    v.setPadding(0, 0, 0, 0);
+                    return v;
+                }
+                final List<String> run = new ArrayList<>();
+                for (int j = pos; j < messages.size() && hiddenBlocked(messages.get(j)); j++) run.add(messages.get(j).id);
+                reply.setVisibility(View.VISIBLE);
+                reply.setText(run.size() + (run.size() == 1 ? " blocked message" : " blocked messages") + " · Show");
+                com.fivecord.util.Icons.left(reply, R.drawable.mi_block, com.fivecord.util.Palette.get().textMuted, 14);
+                reply.setTag("blocked_" + m.id);
+                reply.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View x) { shownBlocked.addAll(run); adapter.notifyDataSetChanged(); }
+                });
+                return v;
+            }
+            reply.setTag(null);
+            reply.setCompoundDrawables(null, null, null, null);
+            if (showAvatars && avatar.getVisibility() == View.GONE) avatar.setVisibility(View.INVISIBLE);
             extras.bind(m, atts, (FlowLayout) v.findViewById(R.id.reactions));
             return v;
         }
+    }
+
+    /** Blocked people's messages I've chosen to see (this app run). */
+    private static final java.util.Set<String> shownBlocked = new java.util.HashSet<>();
+
+    private boolean hiddenBlocked(Message m) {
+        if (m == null || m.author == null || m.pending || shownBlocked.contains(m.id)) return false;
+        Store.Relationship r = store.relationship(m.author.id);
+        return r != null && r.type == Store.Relationship.BLOCKED;
     }
 }

@@ -79,6 +79,12 @@ public class ScreensTest extends InstrumentationTestCase {
         System.setProperty("http.nonProxyHosts", "127.0.0.1|localhost");
         Http.allowCleartextForTests = true;
         server = new Mock();
+        InputStream og = inst.getContext().getAssets().open("voice.ogg");
+        ByteArrayOutputStream ob = new ByteArrayOutputStream();
+        byte[] obuf = new byte[8192];
+        for (int n; (n = og.read(obuf)) > 0; ) ob.write(obuf, 0, n);
+        og.close();
+        server.ogg = ob.toByteArray();
         server.start();
         Api.testBaseUrl = "http://127.0.0.1:" + server.port + "/api/v9";
         User.cdn = "http://127.0.0.1:" + server.port;
@@ -468,6 +474,180 @@ public class ScreensTest extends InstrumentationTestCase {
     }
 
     // ---- v3 ----------------------------------------------------------------------------
+
+    /** 3.3: folders, voice channels, bot components, modals, slash commands, GIFs, voice messages, drafts, slowmode, blocked. */
+    public void testParity33() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setDraft(GENERAL, null);
+        app.prefs.setOpenFolders(new java.util.HashSet<String>());
+        server.parityPage = true;
+        final Store.ReadyData r = ready();
+        Store.Folder f = new Store.Folder();
+        f.id = "5"; f.name = "Phones"; f.color = 0xFFE67E22;
+        f.guildIds.add(GUILD); f.guildIds.add("200000000000000002");
+        r.folders.add(f);
+        Guild g = r.guilds.get(0);
+        Channel voice = ch("300000000000000040", Channel.GUILD_VOICE, "Hangout", 5, CAT);
+        g.channels.add(voice);
+        Guild.Voice v1 = new Guild.Voice(); v1.userId = ALICE; v1.channelId = voice.id; v1.mute = true;
+        v1.user = new User(); v1.user.id = ALICE; v1.user.username = "alice"; v1.user.globalName = "Alice";
+        g.voice.put(ALICE, v1);
+        for (Channel c : g.channels) if (c.id.equals(GENERAL)) c.slowmode = 30;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(r);
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // server folder, closed then open; voice channel with who's in it
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_GUILD, GUILD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2000);
+        final View mainRoot = main.getWindow().getDecorView();
+        final View folder = mainRoot.findViewWithTag("folder_5");
+        assertNotNull("folder row", folder);
+        assertNull("closed folder hides its servers", mainRoot.findViewWithTag("guild_" + GUILD));
+        assertNotNull("voice user", mainRoot.findViewWithTag("voice_user_" + ALICE));
+        assertNotNull(findText(mainRoot, "Hangout"));
+        shot(main, "80_folder_closed_voice");
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ListView gl = (ListView) main.findViewById(R.id.guilds);
+            int pos = gl.getPositionForView(folder);
+            gl.performItemClick(folder, pos, pos);
+        }});
+        settle(1500);
+        assertNotNull("open folder shows its servers", mainRoot.findViewWithTag("guild_" + GUILD));
+        shot(main, "81_folder_open");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
+
+        // chat with bot components
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final View root = chat.getWindow().getDecorView();
+        waitFor(new Check() { @Override public boolean ok() {
+            for (Message m : chat.loadedMessages()) if ("400000000000000052".equals(m.id)) return true;
+            return false;
+        }}, 60000);
+        settle(1500);
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        scrollTo(chat, list, "400000000000000052");
+        assertNotNull("bot button", root.findViewWithTag("button_roll"));
+        shot(chat, "82_bot_buttons");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { root.findViewWithTag("button_roll").performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"custom_id\":\"roll\"") != null; } }, 20000);
+        String ia = server.interaction("\"custom_id\":\"roll\"");
+        assertTrue(ia, ia.contains("\"type\":3") && ia.contains("\"application_id\":\"700000000000000001\"") && ia.contains("\"session_id\""));
+        // select menu → dialog → pick the second option
+        inst.runOnMainSync(new Runnable() { @Override public void run() { root.findViewWithTag("select_size").performClick(); } });
+        settle(1000);
+        final android.app.AlertDialog sel = com.fivecord.ui.Components.lastDialog;
+        assertNotNull(sel);
+        shotView(sel.getWindow().getDecorView(), "83_select_menu");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sel.getListView().performItemClick(null, 1, 1); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"values\":[\"m\"]") != null; } }, 20000);
+        // the bot answers with a form (modal)
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            try {
+                JSONObject d = new JSONObject("{\"id\":\"900000000000000001\",\"nonce\":\"1\",\"channel_id\":\"" + GENERAL + "\",\"title\":\"Feedback\",\"custom_id\":\"fb\","
+                        + "\"application\":{\"id\":\"700000000000000001\"},\"components\":[{\"type\":1,\"components\":[{\"type\":4,\"custom_id\":\"name\",\"label\":\"Your name\",\"style\":1,\"required\":true}]},"
+                        + "{\"type\":18,\"label\":\"Thoughts\",\"component\":{\"type\":4,\"custom_id\":\"text\",\"style\":2,\"required\":false}}]}");
+                app.store.interaction("INTERACTION_MODAL_CREATE", d);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }});
+        settle(1000);
+        final android.app.AlertDialog modal = com.fivecord.ui.Components.lastDialog;
+        assertNotSame(sel, modal);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ((EditText) modal.getWindow().getDecorView().findViewWithTag("modal_name")).setText("Sam");
+        }});
+        settle(500);
+        shotView(modal.getWindow().getDecorView(), "84_modal");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { modal.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"value\":\"Sam\"") != null; } }, 20000);
+        assertTrue(server.interaction("\"value\":\"Sam\"").contains("\"type\":5"));
+
+        // Components V2, ephemeral note, blocked messages, subtext
+        scrollTo(chat, list, "400000000000000055");
+        assertNotNull("V2 text", findTextContaining(root, "Server stats"));
+        shot(chat, "85_components_v2");
+        scrollTo(chat, list, "400000000000000058");
+        assertNotNull("ephemeral", root.findViewWithTag("dismiss_400000000000000056"));
+        View blocked = root.findViewWithTag("blocked_400000000000000057");
+        assertNotNull("blocked notice", blocked);
+        assertTrue(((TextView) blocked).getText().toString().contains("2 blocked messages"));
+        shot(chat, "86_ephemeral_blocked");
+
+        // voice message plays (Ogg Opus through MediaCodec)
+        scrollTo(chat, list, "400000000000000060");
+        final View play = root.findViewWithTag("audio_play");
+        assertNotNull("voice message", play);
+        com.fivecord.ui.AudioPlayer.testPosMs = 0;
+        com.fivecord.ui.AudioPlayer.testFail = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { play.performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            return com.fivecord.ui.AudioPlayer.testPosMs > 500 || com.fivecord.ui.AudioPlayer.testFail != null; } }, 30000);
+        assertNull("audio: " + com.fivecord.ui.AudioPlayer.testFail, com.fivecord.ui.AudioPlayer.testFail);
+        shot(chat, "87_voice_message");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { play.performClick(); } }); // pause
+
+        // slash command: "/" lists the server's commands; the form sends an interaction
+        final EditText input = (EditText) chat.findViewById(R.id.input);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { input.requestFocus(); input.setText("/ro"); input.setSelection(3); } });
+        final ListView ac = (ListView) chat.findViewById(R.id.autocomplete);
+        waitFor(new Check() { @Override public boolean ok() { return ac.getVisibility() == View.VISIBLE && findText(ac, "roll") != null; } }, 20000);
+        shot(chat, "88_slash_autocomplete");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ac.performItemClick(ac.getChildAt(0), 0, 0); } });
+        settle(1000);
+        final android.app.AlertDialog form = com.fivecord.ui.Components.lastDialog;
+        assertNotSame(modal, form);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ((EditText) form.getWindow().getDecorView().findViewWithTag("opt_sides")).setText("20");
+        }});
+        settle(500);
+        shotView(form.getWindow().getDecorView(), "89_slash_form");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { form.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"name\":\"sides\"") != null; } }, 20000);
+        String sc = server.interaction("\"name\":\"sides\"");
+        assertTrue(sc, sc.contains("\"type\":2") && sc.contains("\"value\":20") && sc.contains("\"id\":\"710000000000000001\""));
+
+        // GIF tab: trending, tap one → its link is sent; then slowmode kicks in
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.emoji).performClick(); } });
+        settle(1500);
+        final com.fivecord.ui.EmojiPicker picker = com.fivecord.ui.EmojiPicker.lastShown;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            picker.dialog().getWindow().getDecorView().findViewWithTag("tab_GIFs").performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return picker.itemCount() > 0; } }, 20000);
+        settle(1500);
+        shotView(picker.dialog().getWindow().getDecorView(), "90_gif_picker");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { picker.pickForTests(0); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.posted != null && server.posted.contains("cat-0"); } }, 20000);
+        settle(1000);
+        assertTrue("slowmode hint: " + input.getHint(), input.getHint().toString().startsWith("Slowmode"));
+        shot(chat, "91_slowmode");
+
+        // drafts survive leaving the chat
+        inst.runOnMainSync(new Runnable() { @Override public void run() { input.setText("half-written thought"); chat.finish(); } });
+        settle(1500);
+        final ChatActivity again = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        assertEquals("half-written thought", ((EditText) again.findViewById(R.id.input)).getText().toString());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ((EditText) again.findViewById(R.id.input)).setText(""); again.finish(); } });
+        settle(800);
+        app.prefs.setDraft(GENERAL, null);
+        server.parityPage = false;
+    }
+
+    private void scrollTo(final ChatActivity chat, final ListView list, final String id) throws InterruptedException {
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            List<Message> ms = chat.loadedMessages();
+            for (int i = 0; i < ms.size(); i++) if (id.equals(ms.get(i).id)) list.setSelection(i + list.getHeaderViewsCount());
+        }});
+        settle(1500);
+    }
 
     public void testV3Features() throws Exception {
         app.prefs.setToken("test-token");
@@ -1601,6 +1781,11 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean customAvatar;
         /** v3: the channel page ends with a poll, an invite link and a spoiler picture. */
         volatile boolean v3Page;
+        /** 3.3: bot components, V2 layout, ephemeral, blocked, voice message. */
+        volatile boolean parityPage;
+        final List<String> interactions = new java.util.concurrent.CopyOnWriteArrayList<>();
+        String interaction(String needle) { for (String x : interactions) if (x.contains(needle)) return x; return null; }
+        byte[] ogg;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
         final ThreadLocal<String> curAuth = new ThreadLocal<>();
         final ThreadLocal<Socket> curSock = new ThreadLocal<>();
@@ -1718,6 +1903,22 @@ public class ScreensTest extends InstrumentationTestCase {
             int code = 200;
             if (dropMessages && method.equals("GET") && path.contains("/messages")) { curSock.get().close(); return; }
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
+            else if (path.startsWith("/voice.ogg")) { data = ogg; type = "audio/ogg"; }
+            else if (path.endsWith("/interactions")) { interactions.add(uploadPayload); code = 204; data = new byte[0]; }
+            else if (path.contains("/application-command-index")) {
+                if (path.contains("/guilds/")) {
+                    data = ("{\"applications\":[{\"id\":\"700000000000000001\",\"name\":\"DiceBot\"}],\"application_commands\":["
+                            + "{\"id\":\"710000000000000001\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000001\",\"type\":1,"
+                            + "\"name\":\"roll\",\"description\":\"Roll a die\",\"options\":[{\"type\":4,\"name\":\"sides\",\"description\":\"How many sides\",\"required\":true},"
+                            + "{\"type\":5,\"name\":\"secret\",\"description\":\"Only you see it\"}]}]}").getBytes("UTF-8");
+                } else data = "{\"applications\":[],\"application_commands\":[]}".getBytes("UTF-8");
+            }
+            else if (path.startsWith("/api/v9/gifs/")) {
+                JSONArray gs = new JSONArray();
+                for (int i = 0; i < 6; i++) gs.put(new JSONObject().put("url", "https://tenor.com/view/cat-" + i).put("src", "http://127.0.0.1:" + port + "/img.png")
+                        .put("preview", "http://127.0.0.1:" + port + "/img.png").put("width", 300).put("height", 200 + i * 20));
+                data = gs.toString().getBytes("UTF-8");
+            }
             else if (path.contains("/auth/")) {
                 authCalls.add(method + " " + path + " " + body);
                 if (path.endsWith("/auth/login") && body.contains("bad@")) {
@@ -1838,6 +2039,48 @@ public class ScreensTest extends InstrumentationTestCase {
                     for (int i = 9; i >= 0; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Older message #" + i, null));
                 } else {
                     List<JSONObject> l = page();
+                    if (parityPage) {
+                        for (int k = 0; k < 9; k++) l.remove(l.size() - 1);
+                        JSONObject bot = new JSONObject().put("id", "700000000000000001").put("username", "DiceBot").put("discriminator", "0").put("bot", true);
+                        JSONArray rows = new JSONArray()
+                                .put(new JSONObject().put("type", 1).put("components", new JSONArray()
+                                        .put(new JSONObject().put("type", 2).put("style", 1).put("label", "Roll").put("custom_id", "roll")
+                                                .put("emoji", new JSONObject().put("name", "🎲")))
+                                        .put(new JSONObject().put("type", 2).put("style", 4).put("label", "Reset").put("custom_id", "reset"))
+                                        .put(new JSONObject().put("type", 2).put("style", 5).put("label", "Docs").put("url", "https://example.com"))))
+                                .put(new JSONObject().put("type", 1).put("components", new JSONArray()
+                                        .put(new JSONObject().put("type", 3).put("custom_id", "size").put("placeholder", "Pick a size")
+                                                .put("options", new JSONArray()
+                                                        .put(new JSONObject().put("label", "Small").put("value", "s"))
+                                                        .put(new JSONObject().put("label", "Medium").put("value", "m").put("description", "The usual"))
+                                                        .put(new JSONObject().put("label", "Large").put("value", "l"))))));
+                        l.add(msg("400000000000000052", BOB, "Pick something:", new JSONObject().put("author", bot)
+                                .put("application_id", "700000000000000001").put("components", rows)
+                                .put("interaction", new JSONObject().put("name", "menu").put("user", user(ME, "me", "Me")))));
+                        l.add(msg("400000000000000053", ALICE, "-# this line is small print\n- first point\n- second point\n  - nested\n1. numbered", null));
+                        l.add(msg("400000000000000054", ALICE, "ok", null));
+                        JSONArray v2 = new JSONArray().put(new JSONObject().put("type", 17).put("accent_color", 0x5865F2).put("components", new JSONArray()
+                                .put(new JSONObject().put("type", 10).put("content", "## Server stats\n-# updated just now"))
+                                .put(new JSONObject().put("type", 14).put("divider", true))
+                                .put(new JSONObject().put("type", 9).put("components", new JSONArray()
+                                        .put(new JSONObject().put("type", 10).put("content", "**42** members online")))
+                                        .put("accessory", new JSONObject().put("type", 2).put("style", 2).put("label", "Refresh").put("custom_id", "refresh")))
+                                .put(new JSONObject().put("type", 12).put("items", new JSONArray()
+                                        .put(new JSONObject().put("media", new JSONObject().put("url", "http://127.0.0.1:" + port + "/img.png")))))));
+                        l.add(msg("400000000000000055", BOB, "", new JSONObject().put("author", bot).put("application_id", "700000000000000001")
+                                .put("flags", 1 << 15).put("components", v2)));
+                        l.add(msg("400000000000000056", BOB, "You rolled a **4**", new JSONObject().put("author", bot).put("flags", 64)
+                                .put("application_id", "700000000000000001")
+                                .put("interaction_metadata", new JSONObject().put("type", 2).put("user", user(ME, "me", "Me")))
+                                .put("interaction", new JSONObject().put("name", "roll").put("user", user(ME, "me", "Me")))));
+                        l.add(msg("400000000000000057", BOB, "you can't see me", new JSONObject().put("author", user(EVE, "eve", null))));
+                        l.add(msg("400000000000000058", BOB, "still blocked", new JSONObject().put("author", user(EVE, "eve", null))));
+                        l.add(msg("400000000000000059", ALICE, "listen to this", null));
+                        JSONObject vm = new JSONObject().put("id", "500000000000000088").put("filename", "voice-message.ogg")
+                                .put("url", "http://127.0.0.1:PORT/voice.ogg").put("content_type", "audio/ogg").put("size", 11952)
+                                .put("duration_secs", 3.0).put("waveform", "AAgQGCAoMDg/R09XX2dvd3+Hj5efp6+3v8fP19/n7/f/9+/n39fPx7+3r6efl4+Hf3dvZ19XT0c/ODAoIBgQCAA=");
+                        l.add(msg("400000000000000060", ALICE, "", new JSONObject().put("flags", 1 << 13).put("attachments", new JSONArray().put(vm))));
+                    }
                     if (v3Page) {
                         for (int k = 0; k < 3; k++) l.remove(l.size() - 1);
                         long exp = System.currentTimeMillis() + 20 * 3600000L;

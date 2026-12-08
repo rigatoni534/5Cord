@@ -31,6 +31,14 @@ public final class Message {
     public String nonce;
     public boolean pending;        // local echo while sending
     public Poll poll;
+    /** Bot buttons, select menus and (Components V2) layout blocks, as sent. */
+    public JSONArray components;
+    public int flags;
+    public String applicationId;
+    /** "name used /command" for a bot's reply to a slash command. */
+    public String interactionUser, interactionName;
+    public static final int FLAG_EPHEMERAL = 1 << 6, FLAG_LOADING = 1 << 7, FLAG_COMPONENTS_V2 = 1 << 15;
+    public boolean isEphemeral() { return (flags & FLAG_EPHEMERAL) != 0; }
     /** Cached rendered content, built lazily by the adapter. */
     public CharSequence rendered;
 
@@ -53,6 +61,19 @@ public final class Message {
         }
         m.content = o.optString("content", "");
         m.poll = Poll.parse(o.optJSONObject("poll"));
+        JSONArray comps = o.optJSONArray("components");
+        if (comps != null && comps.length() > 0) m.components = comps;
+        m.flags = o.optInt("flags", 0);
+        m.applicationId = User.str(o, "application_id");
+        JSONObject im = o.optJSONObject("interaction_metadata");
+        JSONObject in = o.optJSONObject("interaction");
+        JSONObject iu = im != null ? im.optJSONObject("user") : in != null ? in.optJSONObject("user") : null;
+        if (iu != null) {
+            User u = User.parse(iu);
+            m.interactionUser = u != null ? u.displayName() : null;
+            String n = in != null ? User.str(in, "name") : im != null ? User.str(im, "name") : null;
+            if (n != null && (im == null || im.optInt("type", 2) == 2)) m.interactionName = n;
+        }
         m.editedTimestamp = User.str(o, "edited_timestamp");
         m.mentionEveryone = o.optBoolean("mention_everyone", false);
         m.nonce = User.str(o, "nonce");

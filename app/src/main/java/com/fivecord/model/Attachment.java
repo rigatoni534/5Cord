@@ -12,6 +12,10 @@ public final class Attachment {
     public long size;
     public String videoUrl;  // GIF embeds (Tenor/Giphy): looping MP4
     public String linkUrl;   // page the embed came from
+    /** Voice messages: length and Discord's loudness bars (base64, one byte each). */
+    public float durationSecs;
+    public String waveform;
+    public boolean voice;
 
     public static Attachment parse(JSONObject o) {
         Attachment a = new Attachment();
@@ -23,6 +27,9 @@ public final class Attachment {
         a.width = o.optInt("width", 0);
         a.height = o.optInt("height", 0);
         a.size = o.optLong("size", 0);
+        a.durationSecs = (float) o.optDouble("duration_secs", 0);
+        a.waveform = User.str(o, "waveform");
+        a.voice = a.waveform != null;
         return a;
     }
 

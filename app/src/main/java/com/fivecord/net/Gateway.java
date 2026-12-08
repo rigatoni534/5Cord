@@ -746,6 +746,18 @@ public final class Gateway {
                 if (!st.isEmpty()) main.post(new Runnable() { @Override public void run() { store.presencesLoaded(st, acts); } });
                 break;
             }
+            case "INTERACTION_SUCCESS": case "INTERACTION_FAILURE": case "INTERACTION_MODAL_CREATE": {
+                final String ev = t;
+                final JSONObject dd = d;
+                main.post(new Runnable() { @Override public void run() { store.interaction(ev, dd); } });
+                break;
+            }
+            case "VOICE_STATE_UPDATE": {
+                final String gid = User.str(d, "guild_id");
+                final com.fivecord.model.Guild.Voice v = com.fivecord.model.Guild.Voice.parse(d);
+                if (gid != null && v != null) main.post(new Runnable() { @Override public void run() { store.voiceState(gid, v); } });
+                break;
+            }
             case "RELATIONSHIP_ADD": {
                 final Store.Relationship r = relationship(d, null);
                 if (r != null) main.post(new Runnable() { @Override public void run() { store.relationshipAdd(r); } });
@@ -1051,14 +1063,27 @@ public final class Gateway {
             r.customEmoji = cs[1];
         }
         if (us != null) {
-            JSONArray folders = us.optJSONArray("guild_folders");
-            if (folders != null) for (int i = 0; i < folders.length(); i++) {
-                JSONObject f = folders.optJSONObject(i);
-                if (f != null) r.guildOrder.addAll(strings(f.optJSONArray("guild_ids")));
-            }
+            r.folders.addAll(folders(us.optJSONArray("guild_folders")));
+            for (Store.Folder f : r.folders) r.guildOrder.addAll(f.guildIds);
             if (r.guildOrder.isEmpty()) r.guildOrder.addAll(strings(us.optJSONArray("guild_positions")));
         }
         return r;
+    }
+
+    /** Server folders from user settings; a "folder" without an id is a lone server. */
+    public static List<Store.Folder> folders(JSONArray a) {
+        List<Store.Folder> out = new ArrayList<>();
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            JSONObject f = a.optJSONObject(i);
+            if (f == null) continue;
+            Store.Folder x = new Store.Folder();
+            x.id = f.isNull("id") ? null : f.optString("id", null);
+            x.name = User.str(f, "name");
+            x.color = f.isNull("color") || !f.has("color") ? 0 : (0xFF000000 | f.optInt("color"));
+            x.guildIds.addAll(strings(f.optJSONArray("guild_ids")));
+            out.add(x);
+        }
+        return out;
     }
 
     private static Store.ListItem listItem(JSONObject o) {

@@ -68,6 +68,26 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
   Appearance, Chat, Notifications, Data & Storage, Advanced and About. Privacy
   covers who can DM you and who can send friend requests.
 
+**New in 3.3**
+- Server folders from your Discord settings: closed folders show a mini grid of
+  their servers, tap to open them.
+- Voice channels in the channel list with who's in them (and whether they're
+  muted or deafened). 5Cord can't join voice; tapping one opens its text chat.
+- Bot buttons and select menus (including user, role and channel pickers), the
+  newer Components V2 layouts (containers, sections, galleries), bot forms
+  (modals), "Only you can see this" messages with Dismiss, and "used /command".
+- Slash commands: type `/` to see the server's (and your own apps') commands,
+  then fill in the options in a form.
+- A GIFs tab in the emoji picker (Tenor, through Discord like the official app).
+- Voice messages and audio files play in the chat with Discord's waveform.
+  Voice messages are Ogg Opus, which Android 5's player can't open, so 5Cord
+  decodes them itself with the phone's Opus decoder.
+- Drafts: what you were typing in a channel is still there when you come back.
+- Slowmode: the message box shows the channel's slowmode and counts down after
+  you send.
+- Messages from people you blocked fold into "N blocked messages · Show".
+- More Markdown: `-#` subtext and bulleted or numbered lists.
+
 **Only in 5Cord**
 - Screenshots: pick messages and get a clean picture of just those (with an
   option to hide names and profile pictures), or capture the raw screen. Save
@@ -114,7 +134,7 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
   tap. The only exceptions are read acks and member lookups for what's on
   screen. No self-bot features.
 
-No voice or video.
+No voice or video calls.
 
 ## TLS on Android 5
 
@@ -188,7 +208,8 @@ app/src/main/java/com/fivecord/
   ui/   Login (password/2FA/token), Main, Chat, Threads, Search, Members,
         Friends, StatusSheet, ProfileSheet, EmojiPicker, BottomSheet, Settings,
         Actions (server/channel/DM actions), Switcher, Mentions, Bookmarks,
-        Polls, InviteCard, Screenshot, SwipeListView
+        Polls, InviteCard, Screenshot, SwipeListView, Components (bot buttons, menus,
+        modals, V2 layouts), SlashCommands, AudioPlayer (voice messages, Ogg Opus)
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
   util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net,

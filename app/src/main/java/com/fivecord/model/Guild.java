@@ -25,6 +25,40 @@ public final class Guild {
     /** Current user's member info in this guild (null until known). */
     public List<String> myRoles;
     public String myNick;
+    /** Who is in which voice channel, by user id (read-only: 5Cord has no voice). */
+    public final Map<String, Voice> voice = new java.util.LinkedHashMap<>();
+
+    public static final class Voice {
+        public String userId, channelId;
+        public boolean mute, deaf, video, stream;
+        public User user;   // when the event carries the member
+        public String nick;
+
+        public static Voice parse(JSONObject o) {
+            if (o == null) return null;
+            Voice v = new Voice();
+            v.userId = User.str(o, "user_id");
+            v.channelId = User.str(o, "channel_id");
+            v.mute = o.optBoolean("self_mute", false) || o.optBoolean("mute", false);
+            v.deaf = o.optBoolean("self_deaf", false) || o.optBoolean("deaf", false);
+            v.video = o.optBoolean("self_video", false);
+            v.stream = o.optBoolean("self_stream", false);
+            JSONObject m = o.optJSONObject("member");
+            if (m != null) {
+                v.user = User.parse(m.optJSONObject("user"));
+                v.nick = User.str(m, "nick");
+            }
+            if (v.userId == null && v.user != null) v.userId = v.user.id;
+            return v.userId == null ? null : v;
+        }
+    }
+
+    /** People in a voice channel, in the order they joined. */
+    public List<Voice> voiceIn(String channelId) {
+        List<Voice> out = new ArrayList<>();
+        for (Voice v : voice.values()) if (channelId.equals(v.channelId)) out.add(v);
+        return out;
+    }
 
     public static Guild parse(JSONObject o) {
         Guild g = new Guild();
@@ -53,6 +87,11 @@ public final class Guild {
         if (th != null) for (int i = 0; i < th.length(); i++) {
             JSONObject t = th.optJSONObject(i);
             if (t != null) g.threads.add(Channel.parse(t, g.id));
+        }
+        JSONArray vs = o.optJSONArray("voice_states");
+        if (vs != null) for (int i = 0; i < vs.length(); i++) {
+            Voice v = Voice.parse(vs.optJSONObject(i));
+            if (v != null && v.channelId != null) g.voice.put(v.userId, v);
         }
         return g;
     }

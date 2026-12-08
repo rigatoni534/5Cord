@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 public final class Markdown {
     private static final int MAX_DEPTH = 8;
 
+    private static final Pattern LIST = Pattern.compile("( *)([-*]|\\d{1,3}\\.) (?=\\S)");
     private static final Pattern ANGLE = Pattern.compile(
             "<(@!?|@&|#)(\\d{15,21})>|<a?:(\\w{1,32}):(\\d{15,21})>|<t:(-?\\d{1,13})(?::([tTdDfFR]))?>|<(https?://[^\\s>]+)>");
     private static final Pattern MASKED = Pattern.compile("\\[([^\\[\\]\\n]{1,256})\\]\\((https?://[^\\s)]+)\\)");
@@ -169,6 +170,28 @@ public final class Markdown {
                         i = eol;
                         continue;
                     }
+                }
+                // subtext: "-# small grey line"
+                if (s.startsWith("-# ", i)) {
+                    int eol = s.indexOf('\n', i);
+                    if (eol < 0 || eol > end) eol = end;
+                    int st = out.length();
+                    parse(s, i + 3, eol, out, depth + 1, false);
+                    span(out, st, new RelativeSizeSpan(0.8f), new ForegroundColorSpan(Palette.get().textMuted));
+                    i = eol;
+                    continue;
+                }
+                // lists: "- item", "* item", "1. item" (two spaces deeper per level)
+                Matcher li = LIST.matcher(s);
+                li.region(i, end);
+                if (li.lookingAt()) {
+                    int indent = li.group(1).length() / 2;
+                    String mark = li.group(2);
+                    StringBuilder pad = new StringBuilder();
+                    for (int k = 0; k < indent; k++) pad.append("    ");
+                    out.append(pad).append(mark.matches("\\d+\\.") ? mark + " " : indent > 0 ? "◦ " : "• ");
+                    i = li.end();
+                    continue;
                 }
             }
             if (depth < MAX_DEPTH) {

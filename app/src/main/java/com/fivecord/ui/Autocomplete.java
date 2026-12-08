@@ -110,6 +110,18 @@ final class Autocomplete implements TextWatcher {
         String text = input.getText().toString();
         if (cur < 0 || cur > text.length()) cur = text.length();
         tokenStart = -1;
+        if (text.startsWith("/") && cur > 0 && !text.substring(0, cur).matches("(?s).*\\s.*")) {
+            // slash commands: "/name" at the very start of the message
+            items.clear();
+            List<SlashCommands.Cmd> cmds = SlashCommands.get(act, guildId, channelId, deferred);
+            if (cmds == null) { items.add(new Special("Loading commands…", "")); }
+            else items.addAll(SlashCommands.match(cmds, text.substring(1, cur), MAX));
+            if (items.isEmpty()) { hide(); return; }
+            tokenStart = 0;
+            trigger = '/';
+            show();
+            return;
+        }
         for (int i = cur - 1; i >= 0 && cur - i <= 33; i--) {
             char c = text.charAt(i);
             if (c == '@' || c == '#' || c == ':') {
@@ -129,6 +141,10 @@ final class Autocomplete implements TextWatcher {
         else if (trigger == '#') channelsFor(query.toLowerCase(Locale.ROOT));
         else emojiFor(query.toLowerCase(Locale.ROOT));
         if (items.isEmpty()) { hide(); return; }
+        show();
+    }
+
+    private void show() {
         adapter.notifyDataSetChanged();
         ViewGroup.LayoutParams lp = list.getLayoutParams();
         lp.height = (int) (Math.min(items.size(), 4) * 44 * density + Math.min(items.size(), 4));
@@ -249,6 +265,15 @@ final class Autocomplete implements TextWatcher {
     // ---- picking -------------------------------------------------------------------
 
     private void pick(Object o) {
+        if (o instanceof SlashCommands.Cmd) {
+            inserting = true;
+            input.setText("");
+            inserting = false;
+            hide();
+            SlashCommands.open(act, (SlashCommands.Cmd) o, guildId, channelId);
+            return;
+        }
+        if (trigger == '/') return; // "Loading commands…"
         String ins;
         if (o instanceof User) {
             User u = (User) o;
@@ -335,6 +360,12 @@ final class Autocomplete implements TextWatcher {
                 glyph.setVisibility(View.VISIBLE);
                 glyph.setText("#");
                 name.setText(((Channel) o).name);
+            } else if (o instanceof SlashCommands.Cmd) {
+                SlashCommands.Cmd c = (SlashCommands.Cmd) o;
+                glyph.setVisibility(View.VISIBLE);
+                glyph.setText("/");
+                name.setText(c.name);
+                hint.setText(c.description != null && !c.description.isEmpty() ? c.description : c.appName != null ? c.appName : "");
             } else if (o instanceof Emoji) {
                 Emoji e = (Emoji) o;
                 icon.setVisibility(View.VISIBLE);

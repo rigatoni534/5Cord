@@ -160,6 +160,57 @@ public final class ImageLoader {
         }});
     }
 
+    /**
+     * A closed server folder: up to four small round server icons in a 2x2 grid on a transparent
+     * background. Servers without a picture (null url) get their initials.
+     */
+    public void loadGrid(final ImageView iv, final java.util.List<String> urls, final java.util.List<String> labels, final int size) {
+        final int n = Math.min(4, urls.size());
+        final String key = "grid:" + android.text.TextUtils.join("|", urls.subList(0, n)) + "|" + android.text.TextUtils.join("|", labels.subList(0, n)) + "#" + size;
+        iv.setTag(R.id.tag_image_url, key);
+        Bitmap cached = mem.get(key);
+        if (cached != null) { iv.setImageBitmap(cached); return; }
+        iv.setImageDrawable(null);
+        final WeakReference<ImageView> ref = new WeakReference<>(iv);
+        final int bg = Palette.get().bgDarker, fg = Palette.get().textBright;
+        pool.execute(new Runnable() { @Override public void run() {
+            ImageView v = ref.get();
+            if (v == null || !key.equals(v.getTag(R.id.tag_image_url))) return;
+            Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            int gap = Math.max(2, size / 14), cell = (size - gap * 3) / 2;
+            for (int i = 0; i < n; i++) {
+                int x = gap + (i % 2) * (cell + gap), y = gap + (i / 2) * (cell + gap);
+                android.graphics.Rect d = new android.graphics.Rect(x, y, x + cell, y + cell);
+                String u = urls.get(i);
+                Bitmap b = null;
+                if (u != null) {
+                    b = mem.get(u);
+                    if (b == null) { b = fetch(u, cell * 2, cell * 2, true); if (b != null) mem.put(u, b); }
+                }
+                if (b != null) { c.drawBitmap(b, null, d, p); continue; }
+                p.setColor(bg);
+                c.drawCircle(d.exactCenterX(), d.exactCenterY(), cell / 2f, p);
+                String l = labels.get(i);
+                if (l != null && l.length() > 0) {
+                    Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    t.setColor(fg);
+                    t.setTextSize(cell * 0.42f);
+                    t.setTextAlign(Paint.Align.CENTER);
+                    String s1 = l.substring(0, Math.min(l.length(), l.offsetByCodePoints(0, Math.min(1, l.codePointCount(0, l.length())))));
+                    c.drawText(s1, d.exactCenterX(), d.exactCenterY() - (t.ascent() + t.descent()) / 2, t);
+                }
+            }
+            final Bitmap bm = out;
+            mem.put(key, bm);
+            main.post(new Runnable() { @Override public void run() {
+                ImageView v2 = ref.get();
+                if (v2 != null && key.equals(v2.getTag(R.id.tag_image_url))) v2.setImageBitmap(bm);
+            }});
+        }});
+    }
+
     /** Cached bitmap with transparency (emoji, stickers), or null. */
     public Bitmap peek(String url) { return url == null ? null : mem.get(url + "#a"); }
 

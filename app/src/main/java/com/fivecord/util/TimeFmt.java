@@ -43,6 +43,13 @@ public final class TimeFmt {
     }
 
     /** ISO-8601 from the API ("2026-12-08T01:00:00.123456+00:00" or "...Z") to epoch ms, or 0. */
+    /** 30 -> "30s", 300 -> "5m", 3600 -> "1h", 5400 -> "1h 30m". */
+    public static String duration(int sec) {
+        if (sec < 60) return sec + "s";
+        if (sec < 3600) return (sec / 60) + "m" + (sec % 60 != 0 ? " " + sec % 60 + "s" : "");
+        return (sec / 3600) + "h" + (sec % 3600 / 60 != 0 ? " " + sec % 3600 / 60 + "m" : "");
+    }
+
     public static long parseIso(String s) {
         if (s == null || s.length() < 19) return 0;
         try {

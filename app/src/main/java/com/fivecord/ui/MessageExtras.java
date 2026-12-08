@@ -57,7 +57,10 @@ final class MessageExtras {
         this.md = md;
         this.reactions = reactions;
         this.density = act.getResources().getDisplayMetrics().density;
+        this.components = new Components(act, md);
     }
+
+    private final Components components;
 
     private int dp(float v) { return (int) (v * density); }
 
@@ -68,6 +71,8 @@ final class MessageExtras {
         for (Embed e : m.embeds) atts.addView(embed(e, loadImages));
         for (Sticker s : m.stickers) atts.addView(sticker(s));
         if (m.poll != null) atts.addView(Polls.card(act, m, onChanged));
+        components.guildId = guildId;
+        components.render(m, atts, maxW);
         if (m.content != null && m.content.length() > 8) {
             java.util.regex.Matcher im = Actions.INVITE.matcher(m.content);
             int shown = 0;
@@ -163,6 +168,7 @@ final class MessageExtras {
             out.setOnClickListener(attachmentClick);
             return out;
         }
+        if (a.url != null && AudioPlayer.isAudio(a)) return AudioPlayer.view(act, a, maxW);
         TextView tv = new TextView(act);
         boolean video = a.contentType != null && a.contentType.startsWith("video/");
         int icon = a.isGifv() ? R.drawable.mi_gif : a.isImage() ? R.drawable.mi_photo : video ? R.drawable.mi_movie : R.drawable.mi_insert_drive_file;

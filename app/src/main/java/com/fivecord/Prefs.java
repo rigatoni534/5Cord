@@ -84,6 +84,17 @@ public final class Prefs {
     public boolean copyIds() { return sp.getBoolean("copy_ids", false); }
     public void setCopyIds(boolean b) { sp.edit().putBoolean("copy_ids", b).apply(); }
 
+    /** Server folders that are open in the server list (ids). Folders start closed, as on Discord. */
+    public java.util.Set<String> openFolders() { return new java.util.HashSet<>(sp.getStringSet("open_folders", new java.util.HashSet<String>())); }
+    public void setOpenFolders(java.util.Set<String> s) { sp.edit().putStringSet("open_folders", new java.util.HashSet<>(s)).apply(); }
+
+    /** Unsent text per channel, kept like Discord's drafts. */
+    public String draft(String channelId) { return sp.getString("draft_" + channelId, null); }
+    public void setDraft(String channelId, String text) {
+        if (text == null || text.trim().isEmpty()) sp.edit().remove("draft_" + channelId).apply();
+        else sp.edit().putString("draft_" + channelId, text).apply();
+    }
+
     /** Folded channel categories (ids). */
     public java.util.Set<String> collapsed() { return new java.util.HashSet<>(sp.getStringSet("collapsed", new java.util.HashSet<String>())); }
     public void setCollapsed(java.util.Set<String> s) { sp.edit().putStringSet("collapsed", new java.util.HashSet<>(s)).apply(); }

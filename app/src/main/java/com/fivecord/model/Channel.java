@@ -8,7 +8,7 @@ import java.util.List;
 
 public final class Channel {
     public static final int GUILD_TEXT = 0, DM = 1, GUILD_VOICE = 2, GROUP_DM = 3,
-            GUILD_CATEGORY = 4, GUILD_ANNOUNCEMENT = 5,
+            GUILD_CATEGORY = 4, GUILD_ANNOUNCEMENT = 5, GUILD_STAGE = 13,
             ANNOUNCEMENT_THREAD = 10, PUBLIC_THREAD = 11, PRIVATE_THREAD = 12, GUILD_FORUM = 15, GUILD_MEDIA = 16;
 
     public String id;
@@ -50,13 +50,16 @@ public final class Channel {
     public boolean isThread() { return type == ANNOUNCEMENT_THREAD || type == PUBLIC_THREAD || type == PRIVATE_THREAD; }
     public boolean isForum() { return type == GUILD_FORUM || type == GUILD_MEDIA; }
     /** Channels that open as a chat. */
-    public boolean isChat() { return isText() || isThread() || isPrivate(); }
+    public boolean isChat() { return isText() || isThread() || isPrivate() || isVoice(); }
 
     public Tag tag(String id) {
         for (Tag t : availableTags) if (t.id.equals(id)) return t;
         return null;
     }
     public boolean isPrivate() { return type == DM || type == GROUP_DM; }
+    public boolean isVoice() { return type == GUILD_VOICE || type == GUILD_STAGE; }
+    /** Slowmode in seconds (0 = off). */
+    public int slowmode;
 
     public static Channel parse(JSONObject o, String guildId) {
         Channel c = new Channel();
@@ -70,6 +73,7 @@ public final class Channel {
         c.lastMessageId = User.str(o, "last_message_id");
         c.icon = User.str(o, "icon");
         c.ownerId = User.str(o, "owner_id");
+        c.slowmode = o.optInt("rate_limit_per_user", 0);
         JSONObject meta = o.optJSONObject("thread_metadata");
         if (meta != null) {
             c.archived = meta.optBoolean("archived", false);

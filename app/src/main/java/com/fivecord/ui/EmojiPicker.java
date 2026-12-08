@@ -68,8 +68,15 @@ public final class EmojiPicker {
     private TextView emptyText;
     private LinearLayout cats;
     private EditText search;
-    private boolean stickerTab;
+    private boolean stickerTab, gifTab;
     private String category = "recent";
+    private android.view.View catsScroll;
+    /** Set to get a GIFs tab (Tenor, through Discord like the official app); gets the GIF's link. */
+    public GifListener onGif;
+    public interface GifListener { void onGif(String url); }
+
+    /** A Tenor result: the link to send and a small still to show. */
+    static final class Gif { String url, preview; int w, h; }
 
     public EmojiPicker(Activity act, String guildId, boolean withStickers, Listener l) {
         this.act = act;
@@ -91,8 +98,9 @@ public final class EmojiPicker {
 
         if (stickers) {
             LinearLayout tabs = new LinearLayout(act);
-            tabs.addView(tab("Emoji", false), new LinearLayout.LayoutParams(0, dp(44), 1));
-            tabs.addView(tab("Stickers", true), new LinearLayout.LayoutParams(0, dp(44), 1));
+            tabs.addView(tab("Emoji", 0), new LinearLayout.LayoutParams(0, dp(44), 1));
+            if (onGif != null) tabs.addView(tab("GIFs", 2), new LinearLayout.LayoutParams(0, dp(44), 1));
+            tabs.addView(tab("Stickers", 1), new LinearLayout.LayoutParams(0, dp(44), 1));
             root.addView(tabs);
         }
 
@@ -117,6 +125,7 @@ public final class EmojiPicker {
         cats = new LinearLayout(act);
         hs.addView(cats);
         root.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        catsScroll = hs;
 
         grid = new GridView(act);
         grid.setColumnWidth(dp(48));
@@ -130,6 +139,7 @@ public final class EmojiPicker {
         grid.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
                 Object o = items.get(pos);
+                if (o instanceof Gif) return false;
                 String n = o instanceof EmojiData.Entry ? ":" + ((EmojiData.Entry) o).name() + ":"
                         : o instanceof Emoji ? ":" + ((Emoji) o).name + ":" : ((Sticker) o).name;
                 Toast.makeText(act, n, Toast.LENGTH_SHORT).show();
@@ -167,19 +177,23 @@ public final class EmojiPicker {
         }}, "emoji-load").start();
     }
 
-    private TextView tab(String label, final boolean isSticker) {
+    private TextView tab(String label, final int mode) {
         TextView t = new TextView(act);
         t.setText(label);
+        t.setTag("tab_" + label);
         t.setGravity(Gravity.CENTER);
         t.setTextColor(com.fivecord.util.Palette.get().textBright);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
         t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            if (stickerTab == isSticker) return;
+            boolean isSticker = mode == 1, isGif = mode == 2;
+            if (stickerTab == isSticker && gifTab == isGif) return;
             stickerTab = isSticker;
-            grid.setColumnWidth(isSticker ? dp(88) : dp(48));
+            gifTab = isGif;
+            grid.setColumnWidth(isGif ? dp(140) : isSticker ? dp(88) : dp(48));
+            catsScroll.setVisibility(isGif ? View.GONE : View.VISIBLE);
             search.setText("");
-            search.setHint(isSticker ? "Search stickers" : "Search emoji");
+            search.setHint(isGif ? "Search Tenor" : isSticker ? "Search stickers" : "Search emoji");
             category = isSticker ? (guildId != null ? "g" + guildId : "builtin") : "recent";
             buildCategories();
             refill();
@@ -187,11 +201,63 @@ public final class EmojiPicker {
         return t;
     }
 
+    // ---- GIFs ------------------------------------------------------------------
+
+    private final android.os.Handler gifHandler = new android.os.Handler();
+    private String gifQuery;
+    private static List<Gif> trending;
+
+    private void fillGifs(final String q) {
+        gifHandler.removeCallbacksAndMessages(null);
+        if (q.isEmpty() && trending != null) { items.addAll(trending); return; }
+        gifQuery = q;
+        // wait until typing pauses, so a search is one request
+        gifHandler.postDelayed(new Runnable() { @Override public void run() { loadGifs(q); } }, q.isEmpty() ? 0 : 600);
+    }
+
+    private void loadGifs(final String q) {
+        String path = q.isEmpty() ? "/gifs/trending-gifs?provider=tenor&locale=en-US&media_format=mp4"
+                : "/gifs/search?provider=tenor&locale=en-US&media_format=mp4&q=" + android.net.Uri.encode(q);
+        app.api.get(path, new Api.Callback() {
+            @Override public void onResult(String body) {
+                List<Gif> l = new ArrayList<>();
+                try {
+                    JSONArray a = body.trim().startsWith("[") ? new JSONArray(body) : new JSONObject(body).optJSONArray("gifs");
+                    if (a != null) for (int i = 0; i < a.length(); i++) {
+                        JSONObject o = a.optJSONObject(i);
+                        if (o == null) continue;
+                        Gif g = new Gif();
+                        g.url = o.optString("url", null);
+                        g.preview = o.optString("preview", null);
+                        if (g.preview == null || g.preview.isEmpty()) g.preview = o.optString("gif_src", o.optString("src", null));
+                        g.w = o.optInt("width", 0);
+                        g.h = o.optInt("height", 0);
+                        if (g.url != null && g.preview != null) l.add(g);
+                    }
+                } catch (Exception ignored) {}
+                if (q.isEmpty()) trending = l;
+                if (dialog == null || !dialog.isShowing() || !gifTab || !q.equals(gifQuery)) return;
+                items.clear();
+                items.addAll(l);
+                adapter.notifyDataSetChanged();
+                emptyText.setVisibility(l.isEmpty() ? View.VISIBLE : View.GONE);
+                emptyText.setText("No GIFs found.");
+            }
+            @Override public void onError(ApiException e) {
+                if (dialog != null && dialog.isShowing() && gifTab) {
+                    emptyText.setVisibility(View.VISIBLE);
+                    emptyText.setText("Couldn't load GIFs: " + e.userMessage());
+                }
+            }
+        });
+    }
+
     // ---- categories ------------------------------------------------------------
 
     private void buildCategories() {
         if (data == null) return;
         cats.removeAllViews();
+        if (gifTab) return;
         if (stickerTab) {
             for (Guild g : orderedGuilds()) if (!g.stickers.isEmpty()) addCat("g" + g.id, g.initials(), g.iconUrl(64));
             addCat("builtin", "★", null);
@@ -241,7 +307,8 @@ public final class EmojiPicker {
         if (data == null) return;
         items.clear();
         String q = search.getText().toString().trim().replace(":", "");
-        if (stickerTab) fillStickers(q);
+        if (gifTab) fillGifs(q);
+        else if (stickerTab) fillStickers(q);
         else if (q.length() > 0) {
             for (Guild g : orderedGuilds()) for (Emoji e : g.emojis) if (e.name.toLowerCase().contains(q.toLowerCase())) items.add(e);
             items.addAll(data.search(q, 200));
@@ -266,7 +333,7 @@ public final class EmojiPicker {
         grid.setSelection(0);
         boolean none = items.isEmpty();
         emptyText.setVisibility(none ? View.VISIBLE : View.GONE);
-        if (none) emptyText.setText(stickerTab && category.equals("builtin") && builtinStickers == null ? "Loading stickers…"
+        if (none) emptyText.setText(gifTab ? "Loading GIFs…" : stickerTab && category.equals("builtin") && builtinStickers == null ? "Loading stickers…"
                 : category.equals("recent") && q.length() == 0 ? "Emoji you use show up here." : "Nothing found.");
     }
 
@@ -319,6 +386,11 @@ public final class EmojiPicker {
     public void pickForTests(int i) { pick(items.get(i)); }
 
     private void pick(Object o) {
+        if (o instanceof Gif) {
+            onGif.onGif(((Gif) o).url);
+            dialog.dismiss();
+            return;
+        }
         if (o instanceof EmojiData.Entry) {
             EmojiData.Entry e = (EmojiData.Entry) o;
             EmojiData.addRecent(act, e.ch);
@@ -346,14 +418,26 @@ public final class EmojiPicker {
         @Override public int getCount() { return items.size(); }
         @Override public Object getItem(int p) { return items.get(p); }
         @Override public long getItemId(int p) { return p; }
-        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getViewTypeCount() { return 3; }
         @Override public int getItemViewType(int p) {
             Object o = items.get(p);
-            return o instanceof EmojiData.Entry ? 0 : 1;
+            return o instanceof EmojiData.Entry ? 0 : o instanceof Gif ? 2 : 1;
         }
 
         @Override public View getView(int pos, View v, ViewGroup parent) {
             Object o = items.get(pos);
+            if (o instanceof Gif) {
+                Gif g = (Gif) o;
+                ImageView iv = v instanceof ImageView ? (ImageView) v : new ImageView(act);
+                int w = dp(140), h = g.w > 0 && g.h > 0 ? Math.max(dp(60), Math.min(dp(180), w * g.h / g.w)) : dp(100);
+                iv.setLayoutParams(new GridView.LayoutParams(w, h));
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setPadding(dp(2), dp(2), dp(2), dp(2));
+                iv.setBackgroundColor(com.fivecord.util.Palette.get().bgDarker);
+                iv.setContentDescription("GIF");
+                app.images.load(iv, g.preview, w, h, false);
+                return iv;
+            }
             boolean sticker = o instanceof Sticker;
             int cell = sticker ? dp(88) : dp(48);
             if (getItemViewType(pos) == 0) {

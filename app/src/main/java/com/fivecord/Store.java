@@ -46,6 +46,12 @@ public final class Store {
         public void onRelationships() {}
         public void onChannelCounts(String channelId) {}
         public void onPollVote(String channelId, String messageId, int answerId, String userId, boolean add) {}
+        /** INTERACTION_SUCCESS / FAILURE / MODAL_CREATE (bot buttons, slash commands). */
+        public void onInteraction(String event, org.json.JSONObject d) {}
+    }
+
+    public void interaction(String event, org.json.JSONObject d) {
+        for (Listener l : listeners) l.onInteraction(event, d);
     }
 
     /** A friend, blocked user or friend request (Discord "relationship"). */
@@ -86,6 +92,14 @@ public final class Store {
 
     public static final int REACTION_ADD = 0, REACTION_REMOVE = 1, REACTION_REMOVE_ALL = 2, REACTION_REMOVE_EMOJI = 3;
 
+    /** A server folder from Discord's settings. id null = a server that's not in a folder. */
+    public static final class Folder {
+        public String id, name;
+        public int color;   // 0 = default
+        public final List<String> guildIds = new ArrayList<>();
+        public boolean isFolder() { return id != null && !"null".equals(id); }
+    }
+
     public static final class Member {
         public String nick;
         public List<String> roles;
@@ -100,6 +114,7 @@ public final class Store {
         public final Map<String, Boolean> mutedGuilds = new HashMap<>();
         public final Map<String, Boolean> mutedChannels = new HashMap<>();
         public final List<String> guildOrder = new ArrayList<>();
+        public final List<Folder> folders = new ArrayList<>();
         public final List<Relationship> relationships = new ArrayList<>();
         public final Map<String, String> presences = new HashMap<>();   // user -> status
         public final Map<String, String> activities = new HashMap<>();  // user -> activity text
@@ -138,6 +153,42 @@ public final class Store {
             String k = it.next();
             try { settings.put(k, changed.get(k)); } catch (Exception ignored) {}
         }
+        if (changed.has("guild_folders")) {
+            folders.clear();
+            folders.addAll(com.fivecord.net.Gateway.folders(changed.optJSONArray("guild_folders")));
+            List<String> order = new ArrayList<>();
+            for (Folder f : folders) order.addAll(f.guildIds);
+            orderGuilds(order);
+            for (Listener l : listeners) l.onGuildsChanged();
+        }
+    }
+
+    /** Server folders as Discord has them (may be empty: then every server stands alone). */
+    public final List<Folder> folders = new ArrayList<>();
+
+    /** The folder a server is in, or null. */
+    public Folder folderOf(String guildId) {
+        for (Folder f : folders) if (f.isFolder() && f.guildIds.contains(guildId)) return f;
+        return null;
+    }
+
+    /** VOICE_STATE_UPDATE: someone joined, moved, muted or left (channelId null). */
+    public void voiceState(String guildId, Guild.Voice v) {
+        Guild g = guildMap.get(guildId);
+        if (g == null) return;
+        if (v.user != null) rememberUser(v.user);
+        if (v.channelId == null) g.voice.remove(v.userId); else g.voice.put(v.userId, v);
+        for (Listener l : listeners) l.onChannelsChanged(guildId);
+    }
+
+    /** A user we've seen anywhere (members, DMs, friends), or null. */
+    public User knownUser(String id) {
+        if (id == null) return null;
+        if (me != null && id.equals(me.id)) return me;
+        User u = knownUsers.get(id);
+        if (u != null) return u;
+        Relationship r = relationships.get(id);
+        return r != null ? r.user : null;
     }
 
     /** My own status (online / idle / dnd / invisible) and custom status. */
@@ -171,6 +222,7 @@ public final class Store {
         mutedChannels.clear();
         mutedGuilds.clear();
         relationships.clear();
+        folders.clear();
         presences.clear();
         activities.clear();
         myStatus = "online";
@@ -203,6 +255,8 @@ public final class Store {
         mutedChannels.putAll(r.mutedChannels);
         for (Guild g : r.guilds) addGuildInternal(g);
         orderGuilds(r.guildOrder);
+        folders.clear();
+        folders.addAll(r.folders);
         for (Channel c : r.privates) { addChannelInternal(c); privates.add(c); }
         sortPrivates();
         relationships.clear();
@@ -881,7 +935,7 @@ public final class Store {
         Map<String, List<Channel>> byParent = new HashMap<>();
         for (Channel c : g.channels) {
             if (c.type == Channel.GUILD_CATEGORY) { cats.add(c); continue; }
-            if (!(c.isText() || c.isForum()) || !canView(c)) continue;
+            if (!(c.isText() || c.isForum() || c.isVoice()) || !canView(c)) continue;
             String p = c.parentId == null ? "" : c.parentId;
             List<Channel> l = byParent.get(p);
             if (l == null) { l = new ArrayList<>(); byParent.put(p, l); }
@@ -889,6 +943,8 @@ public final class Store {
         }
         Comparator<Channel> pos = new Comparator<Channel>() {
             @Override public int compare(Channel a, Channel b) {
+                // voice channels go below the text ones, as on Discord
+                if (a.isVoice() != b.isVoice()) return a.isVoice() ? 1 : -1;
                 if (a.position != b.position) return a.position < b.position ? -1 : 1;
                 return Snowflake.compare(a.id, b.id);
             }
