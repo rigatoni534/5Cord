@@ -65,6 +65,12 @@ public final class Prefs {
     // ---- chat ----------------------------------------------------------------------------
 
     /** Swipe a message to the left to reply to it. */
+    /** The floating screenshot button and where it sits (fractions of the free space, 0..1). */
+    public boolean floatShot() { return sp.getBoolean("float_shot", true); }
+    public void setFloatShot(boolean b) { sp.edit().putBoolean("float_shot", b).apply(); }
+    public float floatX() { return sp.getFloat("float_x", 1f); }
+    public float floatY() { return sp.getFloat("float_y", 0.6f); }
+    public void setFloatPos(float x, float y) { sp.edit().putFloat("float_x", x).putFloat("float_y", y).apply(); }
     public boolean swipeReply() { return sp.getBoolean("swipe_reply", true); }
     public void setSwipeReply(boolean b) { sp.edit().putBoolean("swipe_reply", b).apply(); }
 

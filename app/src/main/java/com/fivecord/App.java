@@ -77,6 +77,7 @@ public final class App extends Application {
         loadOfflineState();
 
         gateway.setUseIntents(prefs.useIntents());
+        showOverflowButton();
 
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) {
@@ -86,7 +87,7 @@ public final class App extends Application {
                 if (--started == 0) onBackground();
             }
             @Override public void onActivityCreated(Activity a, Bundle b) {}
-            @Override public void onActivityResumed(Activity a) {}
+            @Override public void onActivityResumed(Activity a) { com.fivecord.ui.FloatingShot.update(a); }
             @Override public void onActivityPaused(Activity a) {}
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
             @Override public void onActivityDestroyed(Activity a) {}
@@ -97,6 +98,21 @@ public final class App extends Application {
                 gateway.onNetworkChanged(isNetworkUp());
             }
         }, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+    }
+
+    /**
+     * Phones with a hardware Menu key (the Galaxy S4's left key) hide the action bar's ⋮ button,
+     * so its menus are easy to miss. Tell the framework there is no Menu key so ⋮ always shows;
+     * the key keeps working too. ViewConfiguration objects are shared per density, so this covers
+     * every screen. Harmless if the field isn't there (newer Android has no such keys anyway).
+     */
+    private void showOverflowButton() {
+        try {
+            android.view.ViewConfiguration cfg = android.view.ViewConfiguration.get(this);
+            java.lang.reflect.Field f = android.view.ViewConfiguration.class.getDeclaredField("sHasPermanentMenuKey");
+            f.setAccessible(true);
+            f.setBoolean(cfg, false);
+        } catch (Throwable ignored) {}
     }
 
     public boolean isNetworkUp() {

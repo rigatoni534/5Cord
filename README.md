@@ -72,6 +72,9 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Screenshots: pick messages and get a clean picture of just those (with an
   option to hide names and profile pictures), or capture the raw screen. Save
   it, share it, or send it in the chat.
+- A floating screenshot button on every screen: drag it to any edge or
+  corner, tap it to take a screenshot, long-press it to hide it. Turn it on
+  or off in *Settings → Appearance*.
 - Bookmarks: save messages on your phone and come back to them.
 - Keyword alerts: get notified when a message contains words you choose.
 - Quiet hours: notifications arrive silently between the times you pick.

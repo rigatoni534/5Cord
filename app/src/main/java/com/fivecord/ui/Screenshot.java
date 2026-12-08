@@ -74,7 +74,12 @@ public final class Screenshot {
         View root = act.getWindow().getDecorView();
         if (root.getWidth() == 0) return;
         Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        // leave the floating screenshot button out of the picture
+        View fab = root.findViewWithTag(FloatingShot.TAG);
+        int was = fab != null ? fab.getVisibility() : View.GONE;
+        if (fab != null) fab.setVisibility(View.INVISIBLE);
         root.draw(new Canvas(b));
+        if (fab != null) fab.setVisibility(was);
         preview(act, b);
     }
 

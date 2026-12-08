@@ -84,6 +84,7 @@ public class ScreensTest extends InstrumentationTestCase {
         User.cdn = "http://127.0.0.1:" + server.port;
         shots = new File(app.getFilesDir(), "shots");
         shots.mkdirs();
+        app.prefs.setFloatShot(false); // only testFloatingShot wants the floating button
     }
 
     @Override protected void tearDown() throws Exception {
@@ -645,6 +646,97 @@ public class ScreensTest extends InstrumentationTestCase {
         shot(mentions, "51_mentions");
         inst.runOnMainSync(new Runnable() { @Override public void run() { mentions.finish(); } });
         app.prefs.setCopyIds(false);
+    }
+
+    public void testFloatingShot() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setFloatShot(true);
+        app.prefs.setFloatPos(1f, 0.6f);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        final View root = main.getWindow().getDecorView();
+        final View fab = root.findViewWithTag(com.fivecord.ui.FloatingShot.TAG);
+        assertNotNull("floating button", fab);
+        final View parent = (View) fab.getParent();
+        float m = 10 * app.getResources().getDisplayMetrics().density;
+        assertEquals(parent.getWidth() - fab.getWidth() - m, fab.getTranslationX(), 2f); // right edge
+        shot(main, "52_floating_button");
+
+        // drag it toward the bottom-left: it snaps into the corner and remembers it
+        int[] at = new int[2], pa = new int[2];
+        fab.getLocationOnScreen(at);
+        parent.getLocationOnScreen(pa);
+        float sx = at[0] + fab.getWidth() / 2f, sy = at[1] + fab.getHeight() / 2f;
+        float ex = pa[0] + 60, ey = pa[1] + parent.getHeight() - 70;
+        long t0 = android.os.SystemClock.uptimeMillis();
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, sx, sy, 0));
+        for (int k = 1; k <= 10; k++) {
+            inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + k * 20, android.view.MotionEvent.ACTION_MOVE,
+                    sx + (ex - sx) * k / 10f, sy + (ey - sy) * k / 10f, 0));
+        }
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 220, android.view.MotionEvent.ACTION_UP, ex, ey, 0));
+        settle(800);
+        assertEquals(0f, app.prefs.floatX());
+        assertEquals(1f, app.prefs.floatY());
+        assertEquals(m, fab.getTranslationX(), 2f);
+        assertEquals(parent.getHeight() - fab.getHeight() - m, fab.getTranslationY(), 2f);
+        shot(main, "53_floating_button_corner");
+
+        // tap → raw screenshot, without the button in it
+        fab.getLocationOnScreen(at);
+        final float cx = at[0] + fab.getWidth() / 2f, cy = at[1] + fab.getHeight() / 2f;
+        com.fivecord.ui.Screenshot.lastPreview = null;
+        t0 = android.os.SystemClock.uptimeMillis();
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, cx, cy, 0));
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 10000);
+        Bitmap raw = com.fivecord.ui.Screenshot.lastBitmap;
+        int[] rl = new int[2];
+        root.getLocationOnScreen(rl);
+        int px = raw.getPixel((int) cx - rl[0], (int) cy - rl[1]);
+        assertTrue("button left out: " + Integer.toHexString(px), Color.blue(px) < 150);
+        assertEquals(View.VISIBLE, fab.getVisibility());
+        FileOutputStream fo = new FileOutputStream(new File(shots, "54_floating_raw.png"));
+        raw.compress(Bitmap.CompressFormat.PNG, 100, fo);
+        fo.close();
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
+        settle(500);
+
+        // long-press hides it
+        t0 = android.os.SystemClock.uptimeMillis();
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, cx, cy, 0));
+        Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 400);
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 1000, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
+        settle(500);
+        assertFalse(app.prefs.floatShot());
+        assertNull(root.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
+
+        // Settings → Appearance brings it back
+        final Activity look = inst.startActivitySync(SettingsActivity.page(app, "appearance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        final View lr = look.getWindow().getDecorView();
+        assertNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        final android.widget.Switch sw = (android.widget.Switch) lr.findViewWithTag("switch:Floating screenshot button");
+        assertNotNull(sw);
+        assertFalse(sw.isChecked());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
+        settle(800);
+        assertTrue(app.prefs.floatShot());
+        assertNotNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        shot(look, "55_floating_setting");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
+        settle(500);
+        assertFalse(app.prefs.floatShot());
+        assertNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
     }
 
     // ---- threads and forums ------------------------------------------------------------

@@ -205,6 +205,13 @@ public final class SettingsActivity extends Activity {
         toggle("Show profile pictures", "In the DM list and in chats.", prefs.dmAvatars(), new Toggle() {
             @Override public void set(boolean on) { prefs.setDmAvatars(on); }
         });
+        header("SCREENSHOTS");
+        toggle("Floating screenshot button", "A round button on top of every screen. Drag it to any edge or corner; tap it to take a screenshot. Long-press it to hide it.", prefs.floatShot(), new Toggle() {
+            @Override public void set(boolean on) {
+                prefs.setFloatShot(on);
+                FloatingShot.update(SettingsActivity.this);
+            }
+        });
         final int[] sizes = { 85, 100, 115, 130 };
         final String[] names = { "Small", "Normal", "Large", "Huge" };
         int cur = 1;
