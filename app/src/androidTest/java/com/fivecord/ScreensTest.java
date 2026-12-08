@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class ScreensTest extends InstrumentationTestCase {
     static final String ME = "100000000000000001", ALICE = "100000000000000002", BOB = "100000000000000003";
+    static final String CAROL = "100000000000000077", DAVE = "100000000000000078", EVE = "100000000000000079";
     static final String GUILD = "200000000000000001", ROLE_MOD = "200000000000000099";
     static final String PEPE = "600000000000000001", RICH = "400000000000000051";
     static final String CAT = "300000000000000001", GENERAL = "300000000000000002", NEWS = "300000000000000003",
@@ -568,6 +569,123 @@ public class ScreensTest extends InstrumentationTestCase {
         }
     }
 
+    // ---- presence, status, friends ----------------------------------------------------
+
+    public void testFriendsAndStatus() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.prefs.setDmAvatars(true);
+            app.store.applyReady(ready());
+        }});
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setClassName(app.getPackageName(), MainActivity.class.getName());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity main = inst.startActivitySync(i);
+        settle(1500);
+        final ListView guilds = (ListView) main.findViewById(R.id.guilds);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { guilds.performItemClick(guilds.getChildAt(0), 0, 0); } });
+        settle(4000);
+        final ListView dms = (ListView) main.findViewById(R.id.channels);
+        assertEquals("friends", ((Channel) dms.getItemAtPosition(0)).id);
+        shot(main, "29_dm_presence");
+
+        // status menu: pick Idle (PATCH /users/@me/settings)
+        com.fivecord.ui.BottomSheet.lastShown = null;
+        assertTrue(inst.invokeMenuActionSync(main, R.id.action_profile, 0));
+        settle(1500);
+        final android.app.Dialog sheet = com.fivecord.ui.BottomSheet.lastShown;
+        assertNotNull(sheet);
+        shotView(sheet.getWindow().getDecorView(), "30_status_sheet");
+        clickText(sheet.getWindow().getDecorView(), "Idle");
+        waitFor(new Check() { @Override public boolean ok() { return !server.settingsPatches.isEmpty(); } }, 20000);
+        assertTrue(server.settingsPatches.get(0), server.settingsPatches.get(0).contains("\"status\":\"idle\""));
+        assertEquals("idle", app.store.myStatus);
+
+        // custom status
+        com.fivecord.ui.BottomSheet.lastShown = null;
+        assertTrue(inst.invokeMenuActionSync(main, R.id.action_profile, 0));
+        settle(1500);
+        clickText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Set a custom status");
+        settle(1500);
+        final android.app.AlertDialog cs = com.fivecord.ui.StatusSheet.lastDialog;
+        assertNotNull(cs);
+        final List<EditText> f = new ArrayList<>();
+        collectEdits(cs.getWindow().getDecorView(), f);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { f.get(0).setText("Testing 5Cord"); } });
+        settle(500);
+        shotView(cs.getWindow().getDecorView(), "31_custom_status");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { cs.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.settingsPatches.size() >= 2; } }, 20000);
+        assertTrue(server.settingsPatches.get(1), server.settingsPatches.get(1).contains("Testing 5Cord"));
+        assertEquals("Testing 5Cord", app.store.myCustomText);
+        settle(1000);
+        shot(main, "32_my_status");
+
+        // friends: opens on Pending because Carol sent a request
+        final com.fivecord.ui.FriendsActivity fr = (com.fivecord.ui.FriendsActivity) inst.startActivitySync(
+                new Intent(app, com.fivecord.ui.FriendsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(3000);
+        assertEquals(2, fr.rowCount()); // incoming Carol, outgoing dave
+        shot(fr, "33_friends_pending");
+        final ListView fl = findList(fr);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { fl.getChildAt(0).findViewById(R.id.action1).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            Store.Relationship c = app.store.relationship(CAROL);
+            return c != null && c.type == Store.Relationship.FRIEND;
+        } }, 20000);
+        assertTrue(server.relCalls.get(0), server.relCalls.get(0).startsWith("PUT /api/v9/users/@me/relationships/" + CAROL));
+
+        // Online tab: Alice (online) and bob (idle)
+        inst.runOnMainSync(new Runnable() { @Override public void run() { fr.getWindow().getDecorView().findViewWithTag("tab_0").performClick(); } });
+        settle(2000);
+        assertEquals(2, fr.rowCount());
+        shot(fr, "34_friends_online");
+
+        // add a friend by username: unknown name -> error, then a real one
+        inst.runOnMainSync(new Runnable() { @Override public void run() { fr.getWindow().getDecorView().findViewWithTag("fab").performClick(); } });
+        settle(1500);
+        final android.app.AlertDialog add = com.fivecord.ui.FriendsActivity.lastDialog;
+        final List<EditText> af = new ArrayList<>();
+        collectEdits(add.getWindow().getDecorView(), af);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            af.get(0).setText("nobody");
+            add.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return af.get(0).getError() != null; } }, 20000);
+        settle(800);
+        shotView(add.getWindow().getDecorView(), "35_add_friend_error");
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            af.get(0).setText("@Frank_S4");
+            add.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return !add.isShowing(); } }, 20000);
+        String last = server.relCalls.get(server.relCalls.size() - 1);
+        assertTrue(last, last.startsWith("POST /api/v9/users/@me/relationships") && last.contains("\"username\":\"frank_s4\""));
+        for (final Activity a : new Activity[]{fr, main}) inst.runOnMainSync(new Runnable() { @Override public void run() { a.finish(); } });
+        settle(1000);
+    }
+
+    /** Click the row holding a TextView with exactly this text (bottom sheets, menus). */
+    private void clickText(final View root, final String text) {
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            View t = findText(root, text);
+            assertNotNull("no view with text " + text, t);
+            ((View) t.getParent()).performClick();
+        }});
+    }
+
+    private static View findText(View v, String text) {
+        if (v instanceof TextView && text.equals(((TextView) v).getText().toString())) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View r = findText(g.getChildAt(i), text); if (r != null) return r; }
+        }
+        return null;
+    }
+
     public void testMembersAndProfiles() throws Exception {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");
@@ -895,7 +1013,24 @@ public class ScreensTest extends InstrumentationTestCase {
         User bob = new User(); bob.id = BOB; bob.username = "bob";
         group.recipients.add(alice); group.recipients.add(bob); group.lastMessageId = "400000000000000300";
         r.privates.add(group);
+        r.relationships.add(rel(ALICE, 1, "alice", "Alice"));
+        r.relationships.add(rel(BOB, 1, "bob", null));
+        r.relationships.add(rel(CAROL, 3, "carol", "Carol"));
+        r.relationships.add(rel(DAVE, 4, "dave", null));
+        r.relationships.add(rel(EVE, 2, "eve", null));
+        r.presences.put(ALICE, "online");
+        r.activities.put(ALICE, "Playing Snake");
+        r.presences.put(BOB, "idle");
+        r.status = "online";
         return r;
+    }
+
+    static Store.Relationship rel(String id, int type, String name, String global) {
+        Store.Relationship x = new Store.Relationship();
+        x.id = id; x.type = type;
+        x.user = new User(); x.user.id = id; x.user.username = name; x.user.globalName = global;
+        if (id.equals(ALICE)) x.user.avatar = "a1b2c3d4";
+        return x;
     }
 
     static Channel ch(String id, int type, String name, int pos, String parent) {
@@ -917,6 +1052,8 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile String lastSearch;
         volatile boolean aroundRequested;
         volatile String createdThread;
+        final List<String> settingsPatches = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> relCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> threadMembership = java.util.Collections.synchronizedList(new ArrayList<String>());
         final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -1028,6 +1165,12 @@ public class ScreensTest extends InstrumentationTestCase {
             String type = "application/json";
             int code = 200;
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
+            else if (path.endsWith("/users/@me/settings")) { settingsPatches.add(method + " " + body); data = "{}".getBytes("UTF-8"); }
+            else if (path.contains("/users/@me/relationships")) {
+                relCalls.add(method + " " + path + " " + body);
+                if (body != null && body.contains("nobody")) { code = 400; data = "{\"message\":\"Unknown user\",\"code\":80004}".getBytes("UTF-8"); }
+                else { code = 204; data = new byte[0]; }
+            }
             else if (path.startsWith("/avatars/") || path.startsWith("/embed/avatars/")) {
                 avatarHits.incrementAndGet();
                 if (path.startsWith("/avatars/" + ALICE + "/a1b2c3d4.png")) customAvatar = true;

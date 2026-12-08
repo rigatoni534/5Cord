@@ -72,6 +72,7 @@ public final class Notifier {
         Store store = app.store;
         if (store.me == null || m.author == null || m.author.id.equals(store.me.id)) return;
         if (appInForeground) return; // badges cover it while the app is open
+        if ("dnd".equals(store.myStatus)) return; // Do Not Disturb: no pop-ups, as on Discord
         Channel c = store.channel(m.channelId);
         if (c != null && c.muted) return;
         boolean dm = c != null ? c.isPrivate() : m.guildId == null;

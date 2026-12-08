@@ -40,6 +40,7 @@
         <activity android:name=".ui.SettingsActivity" />
         <activity android:name=".ui.MembersActivity" />
         <activity android:name=".ui.ThreadsActivity" />
+        <activity android:name=".ui.FriendsActivity" />
         <activity
             android:name=".ui.ShareActivity"
             android:excludeFromRecents="true"

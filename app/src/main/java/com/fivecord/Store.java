@@ -43,6 +43,17 @@ public final class Store {
         public void onMemberList(String guildId) {}
         public void onPresence(String userId) {}
         public void onTyping(String channelId) {}
+        public void onRelationships() {}
+    }
+
+    /** A friend, blocked user or friend request (Discord "relationship"). */
+    public static final class Relationship {
+        public static final int FRIEND = 1, BLOCKED = 2, INCOMING = 3, OUTGOING = 4;
+        public String id;
+        public int type;
+        public User user;
+        public String nickname;
+        public String name() { return nickname != null ? nickname : user != null ? user.displayName() : id; }
     }
 
     /** One row of a server's member sidebar: a group header (role/online/offline) or a member. */
@@ -87,6 +98,11 @@ public final class Store {
         public final Map<String, Boolean> mutedGuilds = new HashMap<>();
         public final Map<String, Boolean> mutedChannels = new HashMap<>();
         public final List<String> guildOrder = new ArrayList<>();
+        public final List<Relationship> relationships = new ArrayList<>();
+        public final Map<String, String> presences = new HashMap<>();   // user -> status
+        public final Map<String, String> activities = new HashMap<>();  // user -> activity text
+        public String status;                                           // my status, null = unknown
+        public String customText, customEmoji;
     }
 
     public User me;
@@ -106,6 +122,11 @@ public final class Store {
     /** Last known presence status by user id (online/idle/dnd/offline). */
     private final Map<String, String> presences = new HashMap<>();
     private final Map<String, String> activities = new HashMap<>();
+    /** Friends, blocked users and requests by user id, in arrival order. */
+    public final Map<String, Relationship> relationships = new java.util.LinkedHashMap<>();
+    /** My own status (online / idle / dnd / invisible) and custom status. */
+    public String myStatus = "online";
+    public String myCustomText, myCustomEmoji;
     /** Channel currently on screen (no unread/mention increments). */
     public String openChannelId;
 
@@ -132,6 +153,11 @@ public final class Store {
         pendingReadStates.clear();
         mutedChannels.clear();
         mutedGuilds.clear();
+        relationships.clear();
+        presences.clear();
+        activities.clear();
+        myStatus = "online";
+        myCustomText = myCustomEmoji = null;
         openChannelId = null;
         state = ConnState.DISCONNECTED;
         for (Listener l : listeners) { l.onGuildsChanged(); l.onStateChanged(); }
@@ -155,10 +181,76 @@ public final class Store {
         orderGuilds(r.guildOrder);
         for (Channel c : r.privates) { addChannelInternal(c); privates.add(c); }
         sortPrivates();
+        relationships.clear();
+        for (Relationship x : r.relationships) relationships.put(x.id, x);
+        presences.putAll(r.presences);
+        activities.putAll(r.activities);
+        if (r.status != null) { myStatus = r.status; myCustomText = r.customText; myCustomEmoji = r.customEmoji; }
         ready = true;
         state = ConnState.CONNECTED;
         stateDetail = null;
-        for (Listener l : listeners) { l.onStateChanged(); l.onGuildsChanged(); l.onUnreadChanged(); }
+        for (Listener l : listeners) { l.onStateChanged(); l.onGuildsChanged(); l.onUnreadChanged(); l.onRelationships(); }
+    }
+
+    // ---- friends & presence --------------------------------------------------------
+
+    /** READY_SUPPLEMENTAL: presences of friends and server members. */
+    public void presencesLoaded(Map<String, String> status, Map<String, String> acts) {
+        presences.putAll(status);
+        for (Map.Entry<String, String> e : status.entrySet()) {
+            String a = acts.get(e.getKey());
+            if (a != null) activities.put(e.getKey(), a); else activities.remove(e.getKey());
+        }
+        for (Listener l : listeners) { l.onPresence(null); l.onRelationships(); }
+    }
+
+    public void relationshipAdd(Relationship r) {
+        Relationship old = relationships.get(r.id);
+        if (old != null && r.user == null) r.user = old.user;
+        if (r.user == null) for (Channel c : privates) for (User u : c.recipients) if (u.id.equals(r.id)) r.user = u;
+        relationships.put(r.id, r);
+        for (Listener l : listeners) l.onRelationships();
+    }
+
+    public void relationshipRemove(String id) {
+        if (relationships.remove(id) != null) for (Listener l : listeners) l.onRelationships();
+    }
+
+    /** RELATIONSHIP_UPDATE: only the nickname (or type) changes. */
+    public void relationshipUpdate(String id, int type, String nickname) {
+        Relationship r = relationships.get(id);
+        if (r == null) return;
+        if (type > 0) r.type = type;
+        r.nickname = nickname;
+        for (Listener l : listeners) l.onRelationships();
+    }
+
+    public Relationship relationship(String userId) { return userId == null ? null : relationships.get(userId); }
+
+    public List<Relationship> relationships(int type) {
+        List<Relationship> out = new ArrayList<>();
+        for (Relationship r : relationships.values()) if (r.type == type) out.add(r);
+        return out;
+    }
+
+    public int incomingRequests() {
+        int n = 0;
+        for (Relationship r : relationships.values()) if (r.type == Relationship.INCOMING) n++;
+        return n;
+    }
+
+    /** My status or custom status changed (here or on another device). */
+    public void myStatus(String status, String customText, String customEmoji) {
+        if (status != null) myStatus = status;
+        myCustomText = customText;
+        myCustomEmoji = customEmoji;
+        for (Listener l : listeners) l.onPresence(me != null ? me.id : null);
+    }
+
+    /** "🙂 Working" from the custom status parts, or null. */
+    public static String customStatusText(String text, String emoji) {
+        String s = ((emoji != null ? emoji : "") + " " + (text != null ? text : "")).trim();
+        return s.isEmpty() ? null : s;
     }
 
     private void orderGuilds(final List<String> order) {
@@ -630,6 +722,7 @@ public final class Store {
     }
 
     public String presence(String userId) {
+        if (me != null && me.id.equals(userId)) return "invisible".equals(myStatus) ? "offline" : myStatus;
         String s = presences.get(userId);
         return s != null ? s : "offline";
     }

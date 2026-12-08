@@ -395,6 +395,7 @@ public final class Gateway {
                 Object d = o.opt("d");
                 try {
                     if (d instanceof JSONObject) dispatch(t, (JSONObject) d);
+                    else if (d instanceof JSONArray && "SESSIONS_REPLACE".equals(t)) sessionsReplace((JSONArray) d);
                 } catch (Exception e) {
                     Log.e(TAG, "dispatch " + t + " failed", e);
                 }
@@ -678,6 +679,44 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() { store.presenceUpdate(uid, status, act); } });
                 break;
             }
+            case "READY_SUPPLEMENTAL": {
+                final Map<String, String> st = new HashMap<>(), acts = new HashMap<>();
+                JSONObject mp = d.optJSONObject("merged_presences");
+                if (mp != null) {
+                    readPresences(mp.optJSONArray("friends"), st, acts);
+                    JSONArray gp = mp.optJSONArray("guilds");
+                    if (gp != null) for (int i = 0; i < gp.length() && st.size() < 20000; i++) readPresences(gp.optJSONArray(i), st, acts);
+                }
+                if (!st.isEmpty()) main.post(new Runnable() { @Override public void run() { store.presencesLoaded(st, acts); } });
+                break;
+            }
+            case "RELATIONSHIP_ADD": {
+                final Store.Relationship r = relationship(d, null);
+                if (r != null) main.post(new Runnable() { @Override public void run() { store.relationshipAdd(r); } });
+                break;
+            }
+            case "RELATIONSHIP_UPDATE": {
+                final String id = d.optString("id");
+                final int type = d.optInt("type", 0);
+                final String nick = User.str(d, "nickname");
+                main.post(new Runnable() { @Override public void run() { store.relationshipUpdate(id, type, nick); } });
+                break;
+            }
+            case "RELATIONSHIP_REMOVE": {
+                final String id = d.optString("id");
+                main.post(new Runnable() { @Override public void run() { store.relationshipRemove(id); } });
+                break;
+            }
+            case "USER_SETTINGS_UPDATE": {
+                if (!d.has("status") && !d.has("custom_status")) break;
+                final String status = User.str(d, "status");
+                final String[] cs = customStatus(d);
+                final boolean hasCustom = d.has("custom_status");
+                main.post(new Runnable() { @Override public void run() {
+                    store.myStatus(status, hasCustom ? cs[0] : store.myCustomText, hasCustom ? cs[1] : store.myCustomEmoji);
+                } });
+                break;
+            }
             case "GUILD_MEMBERS_CHUNK": {
                 final String gid = d.optString("guild_id");
                 final Map<String, Store.Member> loaded = new HashMap<>();
@@ -705,6 +744,89 @@ public final class Gateway {
             }
             default:
         }
+    }
+
+    /** The "all" pseudo-session carries the status other people see (changed here or elsewhere). */
+    private void sessionsReplace(JSONArray sa) {
+        for (int i = 0; i < sa.length(); i++) {
+            JSONObject so = sa.optJSONObject(i);
+            if (so == null || !"all".equals(so.optString("session_id"))) continue;
+            final String status = User.str(so, "status");
+            final String[] cs = customStatusFromActivities(so.optJSONArray("activities"));
+            if (status != null) main.post(new Runnable() { @Override public void run() { store.myStatus(status, cs[0], cs[1]); } });
+        }
+    }
+
+    private static void readPresences(JSONArray a, Map<String, String> st, Map<String, String> acts) {
+        if (a == null) return;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject p = a.optJSONObject(i);
+            if (p == null) continue;
+            String uid = User.str(p, "user_id");
+            if (uid == null && p.optJSONObject("user") != null) uid = User.str(p.optJSONObject("user"), "id");
+            if (uid == null) continue;
+            st.put(uid, p.optString("status", "offline"));
+            String act = activityText(p.optJSONArray("activities"));
+            if (act != null) acts.put(uid, act);
+        }
+    }
+
+    /** A relationship from READY or RELATIONSHIP_ADD (user inline, or by id with deduped users). */
+    static Store.Relationship relationship(JSONObject o, Map<String, User> users) {
+        if (o == null) return null;
+        Store.Relationship r = new Store.Relationship();
+        r.id = User.str(o, "id");
+        r.type = o.optInt("type", 0);
+        r.nickname = User.str(o, "nickname");
+        r.user = User.parse(o.optJSONObject("user"));
+        if (r.user == null && users != null) {
+            String uid = User.str(o, "user_id");
+            r.user = users.get(uid != null ? uid : r.id);
+        }
+        if (r.id == null && r.user != null) r.id = r.user.id;
+        return r.id == null ? null : r;
+    }
+
+    /** {text, emoji} from user_settings.custom_status (expired ones count as none). */
+    static String[] customStatus(JSONObject settings) {
+        JSONObject cs = settings.optJSONObject("custom_status");
+        if (cs == null) return new String[2];
+        String exp = User.str(cs, "expires_at");
+        if (exp != null && com.fivecord.util.TimeFmt.parseIso(exp) > 0 && com.fivecord.util.TimeFmt.parseIso(exp) < System.currentTimeMillis()) return new String[2];
+        String emoji = User.str(cs, "emoji_id") == null ? User.str(cs, "emoji_name") : null;
+        return new String[] { User.str(cs, "text"), emoji };
+    }
+
+    static String[] customStatusFromActivities(JSONArray acts) {
+        if (acts != null) for (int i = 0; i < acts.length(); i++) {
+            JSONObject a = acts.optJSONObject(i);
+            if (a == null || a.optInt("type", 0) != 4) continue;
+            JSONObject em = a.optJSONObject("emoji");
+            String emoji = em != null && User.str(em, "id") == null ? User.str(em, "name") : null;
+            return new String[] { User.str(a, "state"), emoji };
+        }
+        return new String[2];
+    }
+
+    /** Op 3: my status (online / idle / dnd / invisible) and custom status for this session. */
+    public void setPresence(final String status, final String customText, final String customEmoji) {
+        h.post(new Runnable() { @Override public void run() {
+            try {
+                JSONArray acts = new JSONArray();
+                if (customText != null || customEmoji != null) {
+                    JSONObject a = new JSONObject().put("type", 4).put("name", "Custom Status");
+                    if (customText != null) a.put("state", customText);
+                    if (customEmoji != null) a.put("emoji", new JSONObject().put("name", customEmoji));
+                    acts.put(a);
+                }
+                JSONObject d = new JSONObject();
+                d.put("status", status);
+                d.put("since", 0);
+                d.put("activities", acts);
+                d.put("afk", false);
+                send(3, d);
+            } catch (Exception e) { Log.w(TAG, "presence", e); }
+        }});
     }
 
     private void onReady(JSONObject d) {
@@ -766,7 +888,29 @@ public final class Gateway {
             }
         }
 
+        JSONArray rels = d.optJSONArray("relationships");
+        if (rels != null) for (int i = 0; i < rels.length(); i++) {
+            Store.Relationship rel = relationship(rels.optJSONObject(i), users);
+            if (rel != null) r.relationships.add(rel);
+        }
+        readPresences(d.optJSONArray("presences"), r.presences, r.activities);
+
         JSONObject us = d.optJSONObject("user_settings");
+        if (us != null && us.has("status")) {
+            r.status = User.str(us, "status");
+            String[] cs = customStatus(us);
+            r.customText = cs[0];
+            r.customEmoji = cs[1];
+        }
+        JSONArray sess = d.optJSONArray("sessions");
+        if (r.status == null && sess != null) for (int i = 0; i < sess.length(); i++) {
+            JSONObject so = sess.optJSONObject(i);
+            if (so == null || (!"all".equals(so.optString("session_id")) && i > 0)) continue;
+            r.status = User.str(so, "status");
+            String[] cs = customStatusFromActivities(so.optJSONArray("activities"));
+            r.customText = cs[0];
+            r.customEmoji = cs[1];
+        }
         if (us != null) {
             JSONArray folders = us.optJSONArray("guild_folders");
             if (folders != null) for (int i = 0; i < folders.length(); i++) {

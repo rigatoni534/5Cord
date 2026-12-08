@@ -104,7 +104,7 @@ public final class ProfileSheet {
         col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)));
         app.images.load(av, user.avatarOrDefault(256), dp(80), dp(80), true);
         boolean isMe = store.me != null && store.me.id.equals(user.id);
-        MembersActivity.styleDot(dot, isMe ? null : store.presence(user.id), act.getResources().getColor(R.color.bg_dark));
+        MembersActivity.styleDot(dot, store.presence(user.id), act.getResources().getColor(R.color.bg_dark));
 
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -155,6 +155,22 @@ public final class ProfileSheet {
             Button msg = button("Message");
             msg.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDm(); } });
             buttons.addView(msg, new LinearLayout.LayoutParams(0, dp(48), 1));
+            Store.Relationship rel = store.relationship(user.id);
+            int rt = rel != null ? rel.type : 0;
+            if (!user.bot && rt != Store.Relationship.FRIEND && rt != Store.Relationship.BLOCKED) {
+                final Button fr = button(rt == Store.Relationship.INCOMING ? "Accept request" : rt == Store.Relationship.OUTGOING ? "Request sent" : "Add friend");
+                fr.setEnabled(rt != Store.Relationship.OUTGOING);
+                fr.setBackgroundColor(rt == Store.Relationship.OUTGOING ? 0xFF4E5058 : 0xFF248046);
+                final String done = rt == Store.Relationship.INCOMING ? "Friends" : "Request sent";
+                fr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    fr.setEnabled(false);
+                    FriendsActivity.addById(act, user, new Runnable() { @Override public void run() { fr.setText(done); } },
+                            new Runnable() { @Override public void run() { fr.setEnabled(true); } });
+                }});
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
+                lp.leftMargin = dp(8);
+                buttons.addView(fr, lp);
+            }
         }
         body.addView(buttons);
 
@@ -254,6 +270,20 @@ public final class ProfileSheet {
     }
 
     private void openDm() {
+        openDm(act, user, new Runnable() { @Override public void run() { dialog.dismiss(); } });
+    }
+
+    /** Open (or create) the DM with a user. Reuses a known DM without a request. */
+    public static void openDm(final Activity act, final User user, final Runnable onOpened) {
+        final App app = App.get(act);
+        final Store store = app.store;
+        for (Channel c : store.privates) {
+            if (c.type == Channel.DM && c.recipients.size() == 1 && c.recipients.get(0).id.equals(user.id)) {
+                if (onOpened != null) onOpened.run();
+                ChatActivity.open(act, c);
+                return;
+            }
+        }
         try {
             app.api.post("/users/@me/channels", new JSONObject().put("recipient_id", user.id), new Api.Callback() {
                 @Override public void onResult(String body) {
@@ -261,7 +291,7 @@ public final class ProfileSheet {
                         Channel c = Channel.parse(new JSONObject(body), null);
                         if (c.recipients.isEmpty()) c.recipients.add(user);
                         if (store.channel(c.id) == null) store.channelUpsert(c);
-                        dialog.dismiss();
+                        if (onOpened != null) onOpened.run();
                         ChatActivity.open(act, c);
                     } catch (Exception ignored) {}
                 }

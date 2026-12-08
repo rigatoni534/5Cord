@@ -35,6 +35,9 @@ public final class BottomSheet {
 
     public BottomSheet add(int icon, String label) { items.add(new Object[] { icon, label }); return this; }
 
+    /** An item with a ready-made (already coloured) icon, e.g. a status dot. */
+    public BottomSheet add(android.graphics.drawable.Drawable icon, String label) { items.add(new Object[] { icon, label }); return this; }
+
     public int size() { return items.size(); }
 
     public Dialog show(final OnPick pick) {
@@ -62,9 +65,14 @@ public final class BottomSheet {
             row.setBackgroundResource(R.drawable.row_bg);
             row.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
             ImageView iv = new ImageView(act);
-            int icon = (Integer) it[0];
-            if (icon != 0) iv.setImageResource(icon);
-            iv.setColorFilter(act.getResources().getColor(R.color.text_muted));
+            if (it[0] instanceof android.graphics.drawable.Drawable) {
+                iv.setImageDrawable((android.graphics.drawable.Drawable) it[0]);
+                iv.setScaleType(ImageView.ScaleType.CENTER);
+            } else {
+                int icon = (Integer) it[0];
+                if (icon != 0) iv.setImageResource(icon);
+                iv.setColorFilter(act.getResources().getColor(R.color.text_muted));
+            }
             row.addView(iv, new LinearLayout.LayoutParams((int) (24 * d), (int) (24 * d)));
             TextView t = new TextView(act);
             t.setText(label);

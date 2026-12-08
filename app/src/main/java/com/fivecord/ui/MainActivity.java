@@ -39,6 +39,9 @@ public final class MainActivity extends Activity {
     /** null = Direct Messages. */
     private String selectedGuild;
     private float density;
+    /** Sentinel row at the top of the DM list that opens Friends. */
+    private static final Channel FRIENDS_ROW = new Channel();
+    static { FRIENDS_ROW.id = "friends"; FRIENDS_ROW.type = -1; FRIENDS_ROW.name = "Friends"; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -70,6 +73,7 @@ public final class MainActivity extends Activity {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 Channel c = channelAdapter.getItem(pos);
                 if (c == null || c.type == Channel.GUILD_CATEGORY) return;
+                if (c == FRIENDS_ROW) { startActivity(new Intent(MainActivity.this, FriendsActivity.class)); return; }
                 if (c.isForum()) ThreadsActivity.open(MainActivity.this, c);
                 else ChatActivity.open(MainActivity.this, c);
             }
@@ -88,6 +92,11 @@ public final class MainActivity extends Activity {
             guildAdapter.notifyDataSetChanged();
             channelAdapter.notifyDataSetChanged();
         }
+        @Override public void onPresence(String userId) {
+            if (store.me != null && (userId == null || userId.equals(store.me.id))) updateStatus();
+            if (selectedGuild == null) channelAdapter.notifyDataSetChanged();
+        }
+        @Override public void onRelationships() { if (selectedGuild == null) channelAdapter.notifyDataSetChanged(); }
     };
 
     @Override protected void onResume() {
@@ -123,7 +132,9 @@ public final class MainActivity extends Activity {
         if (selectedGuild != null && g == null && store.ready) selectedGuild = null;
         if (g == null) {
             sectionTitle.setText(R.string.direct_messages);
-            rows = new ArrayList<>(store.privates);
+            rows = new ArrayList<>();
+            if (store.ready) rows.add(FRIENDS_ROW);
+            rows.addAll(store.privates);
         } else {
             sectionTitle.setText(g.name);
             if (g.myRoles == null && store.me != null && !store.me.id.equals(g.ownerId)) {
@@ -133,7 +144,7 @@ public final class MainActivity extends Activity {
             rows = g.unavailable ? new ArrayList<Channel>() : store.channelRows(g);
         }
         channelAdapter.set(rows);
-        if (!rows.isEmpty()) empty.setVisibility(View.GONE);
+        if (rows.size() > (g == null && store.ready ? 1 : 0)) empty.setVisibility(View.GONE);
         else {
             empty.setVisibility(View.VISIBLE);
             if (!store.ready) empty.setText(app.isNetworkUp() ? "Connecting to Discord…" : "No network connection.\nWaiting for Wi-Fi or mobile data…");
@@ -146,7 +157,16 @@ public final class MainActivity extends Activity {
         String s = statusText(app);
         status.setText(s);
         status.setVisibility(s == null ? View.GONE : View.VISIBLE);
-        if (store.me != null) getActionBar().setSubtitle(store.me.username);
+        if (store.me != null) {
+            // "● Idle · custom status" under the app name; tap the profile icon to change it
+            String custom = Store.customStatusText(store.myCustomText, store.myCustomEmoji);
+            String st = StatusSheet.label(store.myStatus);
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("● ");
+            sb.setSpan(new android.text.style.ForegroundColorSpan("invisible".equals(store.myStatus)
+                    ? MembersActivity.statusColor("offline") : MembersActivity.statusColor(store.myStatus)), 0, 1, 0);
+            sb.append(custom != null ? custom : store.me.username + " · " + st);
+            getActionBar().setSubtitle(sb);
+        }
     }
 
     static String statusText(App app) {
@@ -168,7 +188,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         if (item.getItemId() == R.id.action_profile) {
-            if (store.me != null) ProfileSheet.show(this, store.me, null);
+            if (store.me != null) StatusSheet.show(this);
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -234,6 +254,7 @@ public final class MainActivity extends Activity {
         @Override public Channel getItem(int p) { return rows.get(p); }
         @Override public long getItemId(int p) { return p; }
         @Override public boolean isEnabled(int p) { return rows.get(p).type != Channel.GUILD_CATEGORY; }
+        @Override public int getViewTypeCount() { return 1; }
         @Override public boolean areAllItemsEnabled() { return false; }
 
         @Override public View getView(int pos, View v, ViewGroup parent) {
@@ -243,7 +264,27 @@ public final class MainActivity extends Activity {
             TextView sub = (TextView) v.findViewById(R.id.sub);
             TextView badge = (TextView) v.findViewById(R.id.badge);
             ImageView avatar = (ImageView) v.findViewById(R.id.avatar);
+            View avatarFrame = v.findViewById(R.id.avatar_frame);
+            View dot = v.findViewById(R.id.status);
+            dot.setVisibility(View.GONE);
             Icons.left(name, 0, 0, 0); // recycled rows: only guild channels carry an icon
+            if (c == FRIENDS_ROW) {
+                v.setMinimumHeight((int) (52 * density));
+                v.setPadding((int) (12 * density), 0, (int) (12 * density), 0);
+                avatarFrame.setVisibility(View.GONE);
+                sub.setVisibility(View.GONE);
+                name.setText("Friends");
+                name.setTextSize(17);
+                name.setAlpha(1f);
+                name.setTypeface(null, Typeface.BOLD);
+                name.setTextColor(getResources().getColor(R.color.text_bright));
+                Icons.left(name, R.drawable.mi_people, getResources().getColor(R.color.text_bright), 22);
+                name.setCompoundDrawablePadding((int) (14 * density));
+                int n = store.incomingRequests();
+                badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+                badge.setText(String.valueOf(n));
+                return v;
+            }
             if (c.type == Channel.GUILD_CATEGORY) {
                 v.setMinimumHeight((int) (40 * density));
                 v.setPadding((int) (12 * density), (int) (14 * density), (int) (12 * density), 0);
@@ -253,7 +294,7 @@ public final class MainActivity extends Activity {
                 name.setTextColor(getResources().getColor(R.color.text_muted));
                 sub.setVisibility(View.GONE);
                 badge.setVisibility(View.GONE);
-                avatar.setVisibility(View.GONE);
+                avatarFrame.setVisibility(View.GONE);
                 return v;
             }
             v.setMinimumHeight((int) (52 * density));
@@ -266,7 +307,11 @@ public final class MainActivity extends Activity {
             if (c.isPrivate()) {
                 name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
                 if (app.prefs.dmAvatars()) {
-                    avatar.setVisibility(View.VISIBLE);
+                    avatarFrame.setVisibility(View.VISIBLE);
+                    if (c.type == Channel.DM && !c.recipients.isEmpty()) {
+                        String ps = store.presence(c.recipients.get(0).id);
+                        if (!"offline".equals(ps)) MembersActivity.styleDot(dot, ps, getResources().getColor(R.color.bg_dark));
+                    }
                     int px = (int) (36 * density);
                     String url = null;
                     if (c.type == Channel.DM && !c.recipients.isEmpty()) url = c.recipients.get(0).avatarOrDefault(128);
@@ -282,18 +327,22 @@ public final class MainActivity extends Activity {
                     else if (url == null) { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
                 } else {
                     avatar.setTag(R.id.tag_image_url, null);
-                    avatar.setVisibility(View.GONE);
+                    avatarFrame.setVisibility(View.GONE);
                 }
                 if (c.type == Channel.GROUP_DM) {
                     sub.setVisibility(View.VISIBLE);
                     sub.setText((c.recipients.size() + 1) + " members");
                 } else if (!c.recipients.isEmpty()) {
                     User u = c.recipients.get(0);
-                    sub.setVisibility(u.globalName != null ? View.VISIBLE : View.GONE);
-                    sub.setText(u.username);
+                    String act = store.activity(u.id);
+                    if (act != null && !"offline".equals(store.presence(u.id))) { sub.setVisibility(View.VISIBLE); sub.setText(act); }
+                    else {
+                        sub.setVisibility(u.globalName != null ? View.VISIBLE : View.GONE);
+                        sub.setText(u.username);
+                    }
                 } else sub.setVisibility(View.GONE);
             } else {
-                avatar.setVisibility(View.GONE);
+                avatarFrame.setVisibility(View.GONE);
                 sub.setVisibility(View.GONE);
                 int iconColor = name.getCurrentTextColor();
                 if (c.isThread()) {
