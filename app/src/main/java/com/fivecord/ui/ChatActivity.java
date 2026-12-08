@@ -244,7 +244,7 @@ public final class ChatActivity extends Activity {
         header = new TextView(this);
         header.setGravity(Gravity.CENTER);
         header.setPadding(0, (int) (14 * density), 0, (int) (14 * density));
-        header.setTextColor(getResources().getColor(R.color.text_muted));
+        header.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         list.addHeaderView(header, null, false);
         list.setAdapter(adapter);
@@ -849,7 +849,7 @@ public final class ChatActivity extends Activity {
 
     private void updatePing() {
         modePing.setText(replyPing ? "@ ON" : "@ OFF");
-        modePing.setTextColor(replyPing ? 0xFF00A8FC : 0xFF949BA4);
+        modePing.setTextColor(replyPing ? com.fivecord.util.Palette.get().link : com.fivecord.util.Palette.get().textMuted);
     }
 
     /** message_reference plus allowed_mentions honouring the "@ ON/OFF" reply switch. */
@@ -1308,7 +1308,7 @@ public final class ChatActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
             lp.rightMargin = (int) (8 * density);
             cell.setLayoutParams(lp);
-            cell.setBackgroundColor(getResources().getColor(R.color.bg_darker));
+            cell.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_darker));
             cell.setContentDescription(r.fileName);
             if (r.thumb != null) {
                 ImageView iv = new ImageView(this);
@@ -1321,8 +1321,8 @@ public final class ChatActivity extends Activity {
                 String ext = dot > 0 && r.fileName.length() - dot <= 6 ? r.fileName.substring(dot + 1).toUpperCase(java.util.Locale.ROOT) : "FILE";
                 t.setText(ext + "\n" + r.fileName);
                 t.setCompoundDrawables(null, com.fivecord.util.Icons.get(this, R.drawable.mi_insert_drive_file,
-                        getResources().getColor(R.color.text_muted), 20), null, null);
-                t.setTextColor(getResources().getColor(R.color.text));
+                        com.fivecord.util.Palette.c(R.color.text_muted), 20), null, null);
+                t.setTextColor(com.fivecord.util.Palette.c(R.color.text));
                 t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
                 t.setGravity(Gravity.CENTER);
                 t.setMaxLines(3);
@@ -1382,7 +1382,7 @@ public final class ChatActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
             lp.rightMargin = (int) (8 * density);
             cell.setLayoutParams(lp);
-            cell.setBackgroundColor(getResources().getColor(R.color.bg_darker));
+            cell.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_darker));
             ProgressBar pb = new ProgressBar(this);
             int ps = (int) (28 * density);
             cell.addView(pb, new FrameLayout.LayoutParams(ps, ps, Gravity.CENTER));
@@ -1568,7 +1568,7 @@ public final class ChatActivity extends Activity {
         name.setText(suggestion);
         name.setSingleLine(true);
         name.setSelectAllOnFocus(true);
-        name.setTextColor(getResources().getColor(R.color.text_bright));
+        name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         LinearLayout box = new LinearLayout(this);
         int pad = (int) (16 * density);
         box.setPadding(pad, pad / 2, pad, 0);
@@ -1655,7 +1655,7 @@ public final class ChatActivity extends Activity {
             }
             SpannableStringBuilder sb = new SpannableStringBuilder(t);
             sb.setSpan(new StyleSpan(Typeface.ITALIC), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new ForegroundColorSpan(0xFF949BA4), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new ForegroundColorSpan(com.fivecord.util.Palette.get().textMuted), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             out = sb;
         } else {
             CharSequence r = md.render(m);
@@ -1663,7 +1663,7 @@ public final class ChatActivity extends Activity {
                 SpannableStringBuilder sb = new SpannableStringBuilder(r);
                 int st = sb.length();
                 sb.append(" (edited)");
-                sb.setSpan(new ForegroundColorSpan(0xFF949BA4), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(com.fivecord.util.Palette.get().textMuted), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 sb.setSpan(new RelativeSizeSpan(0.75f), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 r = sb;
             }
@@ -1771,7 +1771,7 @@ public final class ChatActivity extends Activity {
                 if (hlp.topMargin != ht) { hlp.topMargin = ht; headerRow.setLayoutParams(hlp); }
                 author.setText(store.displayName(guildId, m.author, m.nick) + (m.author != null && m.author.bot ? " [BOT]" : ""));
                 int color = m.author == null ? 0 : store.roleColor(guildId, m.author.id, m.memberRoles);
-                author.setTextColor(color != 0 ? color : getResources().getColor(R.color.text_bright));
+                author.setTextColor(color != 0 ? color : com.fivecord.util.Palette.c(R.color.text_bright));
                 time.setText(m.pending ? "Sending…" : TimeFmt.message(ChatActivity.this, Snowflake.time(m.id)));
                 author.requestLayout(); // recycled rows: re-measure (old TextView ellipsize bug)
             }
@@ -1781,11 +1781,11 @@ public final class ChatActivity extends Activity {
             EmojiSpan.bind(content, app.images);
             v.setAlpha(m.pending ? 0.55f : 1f);
             if (m.id.equals(highlightId)) {
-                v.setBackgroundColor(0x335865F2);
+                v.setBackgroundColor(com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().accent, 0x33));
             } else if (!m.isSystem() && store.mentionsMe(m) && (store.me == null || m.author == null || !store.me.id.equals(m.author.id))) {
-                v.setBackgroundColor(getResources().getColor(R.color.mention_row));
+                v.setBackgroundColor(com.fivecord.util.Palette.c(R.color.mention_row));
             } else {
-                v.setBackgroundResource(R.drawable.row_bg);
+                v.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             }
             v.setPadding((int) ((compact ? 10 : 14) * density), (int) ((compact ? 1 : 2) * density), (int) ((compact ? 10 : 14) * density),
                     (int) ((grouped || compact ? 1 : 4) * density) + (compact && !grouped ? (int) density : 0));

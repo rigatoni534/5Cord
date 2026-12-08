@@ -67,7 +67,7 @@ public final class EditProfileActivity extends Activity {
         getActionBar().setTitle("Edit profile");
 
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(getResources().getColor(R.color.bg));
+        sv.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(16), dp(16), dp(16), dp(24));
@@ -110,7 +110,7 @@ public final class EditProfileActivity extends Activity {
         }
         TextView note = new TextView(this);
         note.setText("Username and email changes need your password, so do those in the official app or website.");
-        note.setTextColor(getResources().getColor(R.color.text_muted));
+        note.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setPadding(0, dp(16), 0, 0);
         col.addView(note);
@@ -123,16 +123,16 @@ public final class EditProfileActivity extends Activity {
     private EditText field(LinearLayout col, String label, String hint, int max, boolean multi) {
         TextView l = new TextView(this);
         l.setText(label.toUpperCase());
-        l.setTextColor(0xFFB5BAC1);
+        l.setTextColor(com.fivecord.util.Palette.get().subtle);
         l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         l.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         l.setPadding(0, dp(18), 0, dp(6));
         col.addView(l);
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF6D6F78);
-        e.setBackgroundResource(R.drawable.input_bg);
+        e.setTextColor(com.fivecord.util.Palette.get().textBright);
+        e.setHintTextColor(com.fivecord.util.Palette.get().textMuted);
+        e.setBackground(com.fivecord.util.Palette.drawable(R.drawable.input_bg));
         e.setPadding(dp(12), dp(10), dp(12), dp(10));
         e.setMinHeight(dp(48));
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});

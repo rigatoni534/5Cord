@@ -82,13 +82,13 @@ final class MessageExtras {
     private View threadChip(final Message m) {
         TextView t = new TextView(act);
         t.setText("Thread: " + (m.threadName != null ? m.threadName : "open"));
-        t.setTextColor(0xFF00A8FC);
-        t.setCompoundDrawables(Icons.get(act, R.drawable.mi_chat_bubble_outline, 0xFF00A8FC, 18), null,
-                Icons.get(act, R.drawable.mi_chevron_right, 0xFF949BA4, 18), null);
+        t.setTextColor(com.fivecord.util.Palette.get().link);
+        t.setCompoundDrawables(Icons.get(act, R.drawable.mi_chat_bubble_outline, com.fivecord.util.Palette.get().link, 18), null,
+                Icons.get(act, R.drawable.mi_chevron_right, com.fivecord.util.Palette.get().textMuted, 18), null);
         t.setCompoundDrawablePadding(dp(6));
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        t.setBackgroundResource(R.drawable.embed_bg);
+        t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.embed_bg));
         t.setPadding(dp(10), dp(8), dp(10), dp(8));
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -118,7 +118,7 @@ final class MessageExtras {
             if (a.isGifv() && a.videoUrl != null && animate && loadImages) {
                 // Tenor / GIPHY: a muted looping video, the still shows until it plays
                 VideoLoop vl = new VideoLoop(act);
-                vl.setBackgroundColor(act.getResources().getColor(R.color.bg_darker));
+                vl.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_darker));
                 iv = vl.still;
                 app.images.load(iv, a.sized(dw, dh), dw, dh, false);
                 vl.setVideo(a.videoUrl);
@@ -126,12 +126,12 @@ final class MessageExtras {
             } else {
                 iv = new ImageView(act);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setBackgroundColor(act.getResources().getColor(R.color.bg_darker));
+                iv.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_darker));
                 out = iv;
                 if (!loadImages) {
                     // data saver: a tap loads the picture
                     iv.setScaleType(ImageView.ScaleType.CENTER);
-                    iv.setImageDrawable(Icons.get(act, R.drawable.mi_photo, 0xFF949BA4, 36));
+                    iv.setImageDrawable(Icons.get(act, R.drawable.mi_photo, com.fivecord.util.Palette.get().textMuted, 36));
                     iv.setContentDescription("Tap to load " + (gif ? "GIF" : "image"));
                     out.setLayoutParams(sizedLp(dw, dh));
                     out.setTag(a);
@@ -167,8 +167,8 @@ final class MessageExtras {
         boolean video = a.contentType != null && a.contentType.startsWith("video/");
         int icon = a.isGifv() ? R.drawable.mi_gif : a.isImage() ? R.drawable.mi_photo : video ? R.drawable.mi_movie : R.drawable.mi_insert_drive_file;
         tv.setText(a.filename + (a.size > 0 ? "  (" + size(a.size) + ")" : ""));
-        tv.setTextColor(0xFF00A8FC);
-        Icons.left(tv, icon, 0xFF949BA4, 22);
+        tv.setTextColor(com.fivecord.util.Palette.get().link);
+        Icons.left(tv, icon, com.fivecord.util.Palette.get().textMuted, 22);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setMinHeight(dp(44));
         tv.setGravity(Gravity.CENTER_VERTICAL);
@@ -269,13 +269,13 @@ final class MessageExtras {
         box.setLayoutParams(blp);
 
         View bar = new View(act);
-        bar.setBackgroundColor(e.color != 0 ? 0xFF000000 | e.color : 0xFF1E1F22);
+        bar.setBackgroundColor(e.color != 0 ? 0xFF000000 | e.color : com.fivecord.util.Palette.get().bgDarker);
         box.addView(bar, new LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT));
 
         int innerMax = maxW - dp(4) - dp(20);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundResource(R.drawable.embed_bg);
+        col.setBackground(com.fivecord.util.Palette.drawable(R.drawable.embed_bg));
         col.setPadding(dp(10), dp(8), dp(10), dp(8));
         box.addView(col, new LinearLayout.LayoutParams(Math.min(maxW - dp(4), dp(420)), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -301,7 +301,7 @@ final class MessageExtras {
             col.addView(textCol);
         }
 
-        if (e.providerName != null) textCol.addView(small(e.providerName, 0xFFB5BAC1, false));
+        if (e.providerName != null) textCol.addView(small(e.providerName, com.fivecord.util.Palette.get().subtle, false));
         if (e.authorName != null) {
             LinearLayout ar = new LinearLayout(act);
             ar.setGravity(Gravity.CENTER_VERTICAL);
@@ -312,7 +312,7 @@ final class MessageExtras {
                 ar.addView(ai, alp);
                 app.images.load(ai, e.authorIcon, dp(20), dp(20), true);
             }
-            TextView an = small(e.authorName, Color.WHITE, true);
+            TextView an = small(e.authorName, com.fivecord.util.Palette.get().textBright, true);
             if (e.authorUrl != null) linkify(an, e.authorUrl);
             ar.addView(an);
             textCol.addView(ar);
@@ -322,7 +322,7 @@ final class MessageExtras {
             t.setText(md.render(e.title, guildId));
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            t.setTextColor(e.url != null ? 0xFF00A8FC : Color.WHITE);
+            t.setTextColor(e.url != null ? com.fivecord.util.Palette.get().link : com.fivecord.util.Palette.get().textBright);
             if (e.url != null) linkify(t, e.url);
             t.setPadding(0, dp(2), 0, dp(2));
             textCol.addView(t);
@@ -338,7 +338,7 @@ final class MessageExtras {
             LinearLayout fv = new LinearLayout(act);
             fv.setOrientation(LinearLayout.VERTICAL);
             fv.setPadding(0, dp(4), dp(6), 0);
-            fv.addView(small(f.name, Color.WHITE, true));
+            fv.addView(small(f.name, com.fivecord.util.Palette.get().textBright, true));
             fv.addView(text(md.render(f.value, guildId), 14));
             if (f.inline) {
                 if (pair == null || pair.getChildCount() >= 2) {
@@ -383,7 +383,7 @@ final class MessageExtras {
             String ft = e.footerText != null ? e.footerText : "";
             long ts = TimeFmt.parseIso(e.timestamp);
             if (ts > 0) ft += (ft.length() > 0 ? " • " : "") + TimeFmt.message(act, ts);
-            TextView f = small(ft, 0xFFB5BAC1, false);
+            TextView f = small(ft, com.fivecord.util.Palette.get().subtle, false);
             f.setPadding(0, dp(6), 0, 0);
             col.addView(f);
         }
@@ -402,7 +402,7 @@ final class MessageExtras {
     private TextView text(CharSequence s, int sp) {
         TextView t = new TextView(act);
         t.setText(s);
-        t.setTextColor(act.getResources().getColor(R.color.text));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setOnTouchListener(LinkTouch.INSTANCE);
         EmojiSpan.bind(t, app.images);
@@ -425,7 +425,7 @@ final class MessageExtras {
             bindSticker(act, iv, s, dp(140));
             return iv;
         }
-        TextView t = small("[Sticker: " + s.name + "]", 0xFFB5BAC1, false);
+        TextView t = small("[Sticker: " + s.name + "]", com.fivecord.util.Palette.get().subtle, false);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         t.setPadding(0, dp(4), 0, dp(4));
         return t;
@@ -459,7 +459,7 @@ final class MessageExtras {
         for (final Reaction r : m.reactions) {
             LinearLayout chip = new LinearLayout(act);
             chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setBackgroundResource(r.me ? R.drawable.react_bg_me : R.drawable.react_bg);
+            chip.setBackground(com.fivecord.util.Palette.drawable(r.me ? R.drawable.react_bg_me : R.drawable.react_bg));
             chip.setPadding(dp(8), 0, dp(8), 0);
             chip.setMinimumHeight(dp(34));
             if (r.emoji.isCustom()) {
@@ -470,14 +470,14 @@ final class MessageExtras {
                 TextView e = new TextView(act);
                 e.setText(r.emoji.name);
                 e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-                e.setTextColor(Color.WHITE);
+                e.setTextColor(com.fivecord.util.Palette.get().textBright);
                 chip.addView(e);
             }
             TextView c = new TextView(act);
             c.setText(String.valueOf(r.count));
             c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             c.setTypeface(Typeface.DEFAULT_BOLD);
-            c.setTextColor(r.me ? 0xFFDEE0FC : 0xFFB5BAC1);
+            c.setTextColor(r.me ? com.fivecord.util.Palette.get().reactMeText : com.fivecord.util.Palette.get().reactText);
             c.setPadding(dp(6), 0, 0, 0);
             chip.addView(c);
             chip.setContentDescription((r.emoji.isCustom() ? r.emoji.name : r.emoji.name) + ", " + r.count + (r.me ? ", you reacted" : ""));
@@ -487,9 +487,9 @@ final class MessageExtras {
         }
         ImageView add = new ImageView(act);
         add.setImageResource(R.drawable.mi_add_reaction);
-        add.setColorFilter(0xFFB5BAC1);
+        add.setColorFilter(com.fivecord.util.Palette.get().subtle);
         add.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        add.setBackgroundResource(R.drawable.react_bg);
+        add.setBackground(com.fivecord.util.Palette.drawable(R.drawable.react_bg));
         add.setPadding(dp(10), 0, dp(10), 0);
         add.setContentDescription("Add reaction");
         add.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reactions.addReaction(m); } });

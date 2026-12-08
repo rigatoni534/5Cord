@@ -93,15 +93,15 @@ public final class ThreadsActivity extends Activity {
         if (parent == null) { finish(); return; }
         getActionBar().setDisplayHomeAsUpEnabled(true);
         getActionBar().setTitle((parent.isForum() ? "" : "#") + parent.name);
-        getActionBar().setIcon(Icons.get(this, parent.isForum() ? R.drawable.mi_forum : R.drawable.mi_tag, Color.WHITE, 24));
+        getActionBar().setIcon(Icons.get(this, parent.isForum() ? R.drawable.mi_forum : R.drawable.mi_tag, com.fivecord.util.Palette.get().appBarText, 24));
         getActionBar().setSubtitle(parent.isForum() ? "Forum posts" : "Threads");
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         status = new TextView(this);
-        status.setTextColor(getResources().getColor(R.color.text_muted));
+        status.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         status.setPadding(dp(14), dp(8), dp(14), dp(8));
         status.setVisibility(View.GONE);
@@ -109,16 +109,16 @@ public final class ThreadsActivity extends Activity {
         if (parent.isForum() && parent.topic != null && parent.topic.length() > 0) {
             TextView guide = new TextView(this);
             guide.setText(new Markdown(this, store).render(parent.topic, parent.guildId));
-            guide.setTextColor(getResources().getColor(R.color.text));
+            guide.setTextColor(com.fivecord.util.Palette.c(R.color.text));
             guide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            guide.setBackgroundColor(getResources().getColor(R.color.bg_dark));
+            guide.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
             guide.setPadding(dp(14), dp(8), dp(14), dp(8));
             guide.setMaxLines(4);
             guide.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(guide);
         }
         ListView list = new ListView(this);
-        list.setDivider(new android.graphics.drawable.ColorDrawable(getResources().getColor(R.color.bg_dark)));
+        list.setDivider(new android.graphics.drawable.ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
         list.setDividerHeight(dp(1));
         list.setCacheColorHint(0);
         list.setAdapter(adapter);
@@ -131,8 +131,8 @@ public final class ThreadsActivity extends Activity {
             // Material floating action button for the screen's main action
             ImageButton fab = new ImageButton(this);
             fab.setTag("fab");
-            fab.setBackgroundResource(R.drawable.fab_bg);
-            fab.setImageDrawable(Icons.get(this, R.drawable.mi_add, Color.WHITE, 24));
+            fab.setBackground(com.fivecord.util.Palette.drawable(R.drawable.fab_bg));
+            fab.setImageDrawable(Icons.get(this, R.drawable.mi_add, com.fivecord.util.Palette.get().onAccent, 24));
             fab.setScaleType(ImageView.ScaleType.CENTER);
             fab.setElevation(dp(6));
             fab.setContentDescription(parent.isForum() ? "New post" : "New thread");
@@ -275,8 +275,8 @@ public final class ThreadsActivity extends Activity {
     private EditText field(String hint, boolean multi) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextColor(getResources().getColor(R.color.text_bright));
-        e.setHintTextColor(getResources().getColor(R.color.text_muted));
+        e.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
+        e.setHintTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         if (multi) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             e.setMinLines(3);
@@ -324,7 +324,7 @@ public final class ThreadsActivity extends Activity {
         for (Channel.Tag t : parent.availableTags) if (!t.moderated || mod) usable.add(t);
         if (!usable.isEmpty()) {
             tags.setText(parent.requireTag ? "Tags (pick at least one): none" : "Tags: none — tap to choose");
-            tags.setTextColor(getResources().getColor(R.color.text_link));
+            tags.setTextColor(com.fivecord.util.Palette.c(R.color.text_link));
             tags.setPadding(0, dp(12), 0, dp(12));
             tags.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { pickTags(usable, tagIds, tags); }
@@ -423,11 +423,11 @@ public final class ThreadsActivity extends Activity {
             if (v == null) {
                 LinearLayout l = new LinearLayout(ThreadsActivity.this);
                 l.setOrientation(LinearLayout.VERTICAL);
-                l.setBackgroundResource(R.drawable.row_bg);
+                l.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
                 l.setPadding(dp(14), dp(10), dp(14), dp(10));
                 TextView title = new TextView(ThreadsActivity.this);
                 title.setTag("title");
-                title.setTextColor(getResources().getColor(R.color.text_bright));
+                title.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
                 title.setTypeface(null, android.graphics.Typeface.BOLD);
                 title.setMaxLines(2);
@@ -435,19 +435,19 @@ public final class ThreadsActivity extends Activity {
                 l.addView(title);
                 TextView tags = new TextView(ThreadsActivity.this);
                 tags.setTag("tags");
-                tags.setTextColor(getResources().getColor(R.color.text_link));
+                tags.setTextColor(com.fivecord.util.Palette.c(R.color.text_link));
                 tags.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 l.addView(tags);
                 TextView preview = new TextView(ThreadsActivity.this);
                 preview.setTag("preview");
-                preview.setTextColor(getResources().getColor(R.color.text));
+                preview.setTextColor(com.fivecord.util.Palette.c(R.color.text));
                 preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 preview.setMaxLines(3);
                 preview.setEllipsize(TextUtils.TruncateAt.END);
                 l.addView(preview);
                 TextView meta = new TextView(ThreadsActivity.this);
                 meta.setTag("meta");
-                meta.setTextColor(getResources().getColor(R.color.text_muted));
+                meta.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
                 meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 l.addView(meta);
                 v = l;
@@ -464,7 +464,7 @@ public final class ThreadsActivity extends Activity {
                 ts.append(tag.name);
             }
             tags.setText(ts);
-            Icons.left(tags, R.drawable.mi_label, getResources().getColor(R.color.text_muted), 14);
+            Icons.left(tags, R.drawable.mi_label, com.fivecord.util.Palette.c(R.color.text_muted), 14);
             tags.setVisibility(ts.length() == 0 ? View.GONE : View.VISIBLE);
             TextView preview = (TextView) v.findViewWithTag("preview");
             Message first = firstMessages.get(t.id);
@@ -485,7 +485,7 @@ public final class ThreadsActivity extends Activity {
             TextView mt = (TextView) v.findViewWithTag("meta");
             mt.setText(meta);
             Icons.left(mt, t.locked ? R.drawable.mi_lock : R.drawable.mi_chat_bubble_outline,
-                    getResources().getColor(R.color.text_muted), 14);
+                    com.fivecord.util.Palette.c(R.color.text_muted), 14);
             return v;
         }
     }

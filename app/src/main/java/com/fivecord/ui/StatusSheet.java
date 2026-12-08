@@ -187,7 +187,7 @@ public final class StatusSheet {
         emojiBtn.setText(emoji[0] != null ? emoji[0] : "");
         emojiBtn.setTextSize(22);
         if (emoji[0] == null) emojiBtn.setCompoundDrawables(com.fivecord.util.Icons.get(act, R.drawable.mi_emoji_emotions,
-                act.getResources().getColor(R.color.text_muted), 24), null, null, null);
+                com.fivecord.util.Palette.c(R.color.text_muted), 24), null, null, null);
         emojiBtn.setContentDescription("Pick an emoji");
         row.addView(emojiBtn, new LinearLayout.LayoutParams((int) (56 * d), (int) (56 * d)));
         final EditText text = new EditText(act);
@@ -200,7 +200,7 @@ public final class StatusSheet {
 
         TextView clearLabel = new TextView(act);
         clearLabel.setText("Clear after");
-        clearLabel.setTextColor(act.getResources().getColor(R.color.text_muted));
+        clearLabel.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         clearLabel.setPadding(0, (int) (12 * d), 0, 0);
         col.addView(clearLabel);
         final Spinner after = new Spinner(act);

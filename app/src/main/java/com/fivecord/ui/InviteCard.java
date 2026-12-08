@@ -41,7 +41,7 @@ final class InviteCard {
         float d = act.getResources().getDisplayMetrics().density;
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.embed_bg);
+        card.setBackground(com.fivecord.util.Palette.drawable(R.drawable.embed_bg));
         card.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = (int) (4 * d);
@@ -88,7 +88,7 @@ final class InviteCard {
     private static void header(Activity act, LinearLayout card, String s) {
         TextView t = new TextView(act);
         t.setText(s);
-        t.setTextColor(act.getResources().getColor(R.color.text_muted));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(t);
@@ -98,7 +98,7 @@ final class InviteCard {
         header(act, card, "INVITE");
         TextView t = new TextView(act);
         t.setText("Invalid or expired invite");
-        t.setTextColor(act.getResources().getColor(R.color.text_bright));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         card.addView(t);
     }
@@ -125,7 +125,7 @@ final class InviteCard {
         texts.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
         TextView name = new TextView(act);
         name.setText(g != null ? g.optString("name") : ch != null ? ch.optString("name", "Group DM") : "Invite");
-        name.setTextColor(act.getResources().getColor(R.color.text_bright));
+        name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setSingleLine(true);
@@ -133,7 +133,7 @@ final class InviteCard {
         if (o.has("approximate_member_count")) {
             TextView counts = new TextView(act);
             counts.setText(o.optInt("approximate_presence_count") + " Online · " + o.optInt("approximate_member_count") + " Members");
-            counts.setTextColor(act.getResources().getColor(R.color.text_muted));
+            counts.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
             counts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             texts.addView(counts);
         }
@@ -147,7 +147,7 @@ final class InviteCard {
         card.addView(row);
         LinearLayout.LayoutParams jl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (40 * d));
         jl.topMargin = (int) (10 * d);
-        join.setBackgroundColor(member ? 0xFF4E5058 : 0xFF248046);
+        join.setBackgroundColor(member ? com.fivecord.util.Palette.get().secondary : com.fivecord.util.Palette.get().success);
         join.setTextColor(0xFFFFFFFF);
         card.addView(join, jl);
     }

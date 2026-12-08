@@ -36,7 +36,7 @@ public final class SwipeListView extends ListView {
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         threshold = 64 * d;
         max = 96 * d;
-        icon = Icons.get(c, R.drawable.mi_reply, 0xFFDBDEE1, 24);
+        icon = Icons.get(c, R.drawable.mi_reply, com.fivecord.util.Palette.get().text, 24);
     }
 
     public void setOnSwipe(OnSwipe l) { listener = l; }

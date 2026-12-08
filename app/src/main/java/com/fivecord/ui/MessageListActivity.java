@@ -60,14 +60,14 @@ public abstract class MessageListActivity extends Activity {
         extras.maxH = dp(200);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         list = new ListView(this);
         list.setDivider(null);
         list.setAdapter(adapter);
         root.addView(list);
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
-        empty.setTextColor(getResources().getColor(R.color.text_muted));
+        empty.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         empty.setTextSize(16);
         empty.setPadding(dp(32), 0, dp(32), 0);
         empty.setVisibility(View.GONE);
@@ -150,7 +150,7 @@ public abstract class MessageListActivity extends Activity {
             extras.guildId = gid;
             extras.bind(m, (LinearLayout) v.findViewById(R.id.attachments), (FlowLayout) v.findViewById(R.id.reactions));
             v.findViewById(R.id.reactions).setVisibility(View.GONE);
-            v.setBackgroundResource(R.drawable.row_bg);
+            v.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             v.setPadding(dp(14), dp(6), dp(14), dp(6));
             return v;
         }

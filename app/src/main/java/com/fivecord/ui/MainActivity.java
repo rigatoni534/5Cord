@@ -362,7 +362,7 @@ public final class MainActivity extends Activity {
                 v.setContentDescription(g.name);
                 frame.setAlpha(g.unavailable ? 0.4f : 1f);
             }
-            frame.setBackgroundResource(selected ? R.drawable.guild_bg_selected : R.drawable.guild_bg);
+            frame.setBackground(com.fivecord.util.Palette.drawable(selected ? R.drawable.guild_bg_selected : R.drawable.guild_bg));
             pill.setVisibility(selected || unread ? View.VISIBLE : View.GONE);
             ViewGroup.LayoutParams lp = pill.getLayoutParams();
             lp.height = (int) ((selected ? 36 : 10) * density);
@@ -405,8 +405,8 @@ public final class MainActivity extends Activity {
                 name.setTextSize(17);
                 name.setAlpha(1f);
                 name.setTypeface(null, Typeface.BOLD);
-                name.setTextColor(getResources().getColor(R.color.text_bright));
-                Icons.left(name, R.drawable.mi_people, getResources().getColor(R.color.text_bright), 22);
+                name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
+                Icons.left(name, R.drawable.mi_people, com.fivecord.util.Palette.c(R.color.text_bright), 22);
                 name.setCompoundDrawablePadding((int) (14 * density));
                 int n = store.incomingRequests();
                 badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
@@ -419,10 +419,10 @@ public final class MainActivity extends Activity {
                 name.setText(c.name == null ? "" : c.name.toUpperCase(java.util.Locale.ROOT));
                 name.setTextSize(13);
                 boolean folded = app.prefs.collapsed().contains(c.id);
-                Icons.left(name, folded ? R.drawable.mi_chevron_right : R.drawable.mi_keyboard_arrow_down, getResources().getColor(R.color.text_muted), 16);
+                Icons.left(name, folded ? R.drawable.mi_chevron_right : R.drawable.mi_keyboard_arrow_down, com.fivecord.util.Palette.c(R.color.text_muted), 16);
                 name.setCompoundDrawablePadding((int) (2 * density));
                 name.setTypeface(null, Typeface.BOLD);
-                name.setTextColor(getResources().getColor(R.color.text_muted));
+                name.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
                 sub.setVisibility(View.GONE);
                 badge.setVisibility(View.GONE);
                 avatarFrame.setVisibility(View.GONE);
@@ -433,7 +433,7 @@ public final class MainActivity extends Activity {
             boolean unread = c.isUnread() && !c.muted;
             name.setTextSize(17);
             name.setTypeface(null, unread || c.mentionCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
-            name.setTextColor(getResources().getColor(unread || c.mentionCount > 0 ? R.color.text_bright : R.color.text_muted));
+            name.setTextColor(com.fivecord.util.Palette.c(unread || c.mentionCount > 0 ? R.color.text_bright : R.color.text_muted));
             name.setAlpha(c.muted ? 0.5f : 1f);
             if (c.isPrivate()) {
                 name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
@@ -441,7 +441,7 @@ public final class MainActivity extends Activity {
                     avatarFrame.setVisibility(View.VISIBLE);
                     if (c.type == Channel.DM && !c.recipients.isEmpty()) {
                         String ps = store.presence(c.recipients.get(0).id);
-                        if (!"offline".equals(ps)) MembersActivity.styleDot(dot, ps, getResources().getColor(R.color.bg_dark));
+                        if (!"offline".equals(ps)) MembersActivity.styleDot(dot, ps, com.fivecord.util.Palette.c(R.color.bg_dark));
                     }
                     int px = (int) (36 * density);
                     String url = null;

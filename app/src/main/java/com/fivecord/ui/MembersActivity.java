@@ -65,13 +65,13 @@ public final class MembersActivity extends Activity {
         if (c != null) getActionBar().setSubtitle(c.title());
 
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         ListView list = new ListView(this);
         list.setDivider(null);
         list.setAdapter(adapter);
         root.addView(list);
         empty = new TextView(this);
-        empty.setTextColor(getResources().getColor(R.color.text_muted));
+        empty.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         empty.setGravity(android.view.Gravity.CENTER);
         empty.setPadding(dp(24), dp(24), dp(24), dp(24));
         root.addView(empty);
@@ -218,7 +218,7 @@ public final class MembersActivity extends Activity {
             if (x.isHeader()) {
                 TextView t = v instanceof TextView ? (TextView) v : new TextView(MembersActivity.this);
                 t.setText(groupName(x).toUpperCase(Locale.getDefault()) + " — " + x.groupCount);
-                t.setTextColor(getResources().getColor(R.color.text_muted));
+                t.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
                 t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 t.setPadding(dp(16), dp(16), dp(16), dp(6));
@@ -236,12 +236,12 @@ public final class MembersActivity extends Activity {
             name.setText(n);
             com.fivecord.util.Icons.right(name, owner ? R.drawable.mi_star : 0, 0xFFFAA61A, 16); // group owner
             int color = guildId != null ? store.roleColor(guildId, x.user.id, x.roles) : 0;
-            name.setTextColor(color != 0 ? color : getResources().getColor(R.color.text_bright));
+            name.setTextColor(color != 0 ? color : com.fivecord.util.Palette.c(R.color.text_bright));
             boolean offline = "offline".equals(x.status);
             v.setAlpha(offline && guildId != null ? 0.55f : 1f);
             sub.setText(x.activity);
             sub.setVisibility(x.activity != null ? View.VISIBLE : View.GONE);
-            styleDot(v.findViewById(R.id.status), x.status, getResources().getColor(R.color.bg));
+            styleDot(v.findViewById(R.id.status), x.status, com.fivecord.util.Palette.c(R.color.bg));
             return v;
         }
     }

@@ -3,4 +3,5 @@
     <item name="tag_image_url" type="id" />
     <item name="tag_message" type="id" />
     <item name="search_query" type="id" />
+    <item name="tag_theme_bar" type="id" />
 </resources>

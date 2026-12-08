@@ -45,12 +45,12 @@ public final class BottomSheet {
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Material_Dialog_NoActionBar);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(act.getResources().getColor(R.color.bg_dark));
+        col.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
         col.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
         if (title != null) {
             TextView t = new TextView(act);
             t.setText(title);
-            t.setTextColor(act.getResources().getColor(R.color.text_muted));
+            t.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -62,7 +62,7 @@ public final class BottomSheet {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackgroundResource(R.drawable.row_bg);
+            row.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             row.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
             ImageView iv = new ImageView(act);
             if (it[0] instanceof android.graphics.drawable.Drawable) {
@@ -71,12 +71,12 @@ public final class BottomSheet {
             } else {
                 int icon = (Integer) it[0];
                 if (icon != 0) iv.setImageResource(icon);
-                iv.setColorFilter(act.getResources().getColor(R.color.text_muted));
+                iv.setColorFilter(com.fivecord.util.Palette.c(R.color.text_muted));
             }
             row.addView(iv, new LinearLayout.LayoutParams((int) (24 * d), (int) (24 * d)));
             TextView t = new TextView(act);
             t.setText(label);
-            t.setTextColor(act.getResources().getColor(R.color.text_bright));
+            t.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             tl.leftMargin = (int) (32 * d); // text on the 72dp keyline
@@ -95,7 +95,7 @@ public final class BottomSheet {
         dlg.setCanceledOnTouchOutside(true);
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(act.getResources().getColor(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             w.setWindowAnimations(android.R.style.Animation_InputMethod); // slide up from the bottom

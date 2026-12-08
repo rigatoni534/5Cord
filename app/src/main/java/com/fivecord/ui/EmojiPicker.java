@@ -87,7 +87,7 @@ public final class EmojiPicker {
         dialog = new Dialog(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(act.getResources().getColor(R.color.bg_dark));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
 
         if (stickers) {
             LinearLayout tabs = new LinearLayout(act);
@@ -99,9 +99,9 @@ public final class EmojiPicker {
         search = new EditText(act);
         search.setHint("Search emoji");
         search.setSingleLine(true);
-        search.setTextColor(Color.WHITE);
-        search.setHintTextColor(0xFF949BA4);
-        search.setBackgroundResource(R.drawable.input_bg);
+        search.setTextColor(com.fivecord.util.Palette.get().textBright);
+        search.setHintTextColor(com.fivecord.util.Palette.get().textMuted);
+        search.setBackground(com.fivecord.util.Palette.drawable(R.drawable.input_bg));
         search.setPadding(dp(12), 0, dp(12), 0);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         slp.setMargins(dp(8), dp(6), dp(8), dp(4));
@@ -137,7 +137,7 @@ public final class EmojiPicker {
             }
         });
         emptyText = new TextView(act);
-        emptyText.setTextColor(0xFF949BA4);
+        emptyText.setTextColor(com.fivecord.util.Palette.get().textMuted);
         emptyText.setGravity(Gravity.CENTER);
         emptyText.setPadding(dp(16), dp(24), dp(16), dp(24));
         root.addView(emptyText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -146,7 +146,7 @@ public final class EmojiPicker {
         dialog.setContentView(root);
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(act.getResources().getColor(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
             int h = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.6f);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, h);
             w.setGravity(Gravity.BOTTOM);
@@ -171,9 +171,9 @@ public final class EmojiPicker {
         TextView t = new TextView(act);
         t.setText(label);
         t.setGravity(Gravity.CENTER);
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(com.fivecord.util.Palette.get().textBright);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        t.setBackgroundResource(R.drawable.row_bg);
+        t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
         t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             if (stickerTab == isSticker) return;
             stickerTab = isSticker;
@@ -221,11 +221,11 @@ public final class EmojiPicker {
             TextView t = new TextView(act);
             t.setText(label);
             t.setGravity(Gravity.CENTER);
-            t.setTextColor(Color.WHITE);
+            t.setTextColor(com.fivecord.util.Palette.get().textBright);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, label.length() > 2 ? 12 : 20);
             v = t;
         }
-        v.setBackgroundResource(key.equals(category) ? R.drawable.guild_bg_selected : R.drawable.row_bg);
+        v.setBackground(com.fivecord.util.Palette.drawable(key.equals(category) ? R.drawable.guild_bg_selected : R.drawable.row_bg));
         v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
             category = key;
             search.setText("");
@@ -359,15 +359,15 @@ public final class EmojiPicker {
             if (getItemViewType(pos) == 0) {
                 TextView t = v instanceof TextView ? (TextView) v : new TextView(act);
                 t.setGravity(Gravity.CENTER);
-                t.setTextColor(Color.WHITE);
+                t.setTextColor(com.fivecord.util.Palette.get().textBright);
                 if (sticker) {
                     t.setText(((Sticker) o).name);
                     t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    t.setBackgroundColor(0xFF2B2D31);
+                    t.setBackgroundColor(com.fivecord.util.Palette.get().bgDark);
                 } else {
                     t.setText(((EmojiData.Entry) o).ch);
                     t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-                    t.setBackgroundResource(R.drawable.row_bg);
+                    t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
                 }
                 t.setLayoutParams(new GridView.LayoutParams(cell, cell));
                 t.setAlpha(!sticker || store.canUse((Sticker) o, guildId) ? 1f : 0.35f);
@@ -377,7 +377,7 @@ public final class EmojiPicker {
             iv.setLayoutParams(new GridView.LayoutParams(cell, cell));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setPadding(dp(6), dp(6), dp(6), dp(6));
-            iv.setBackgroundResource(R.drawable.row_bg);
+            iv.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             if (sticker) {
                 Sticker s = (Sticker) o;
                 MessageExtras.bindSticker(act, iv, s, cell);

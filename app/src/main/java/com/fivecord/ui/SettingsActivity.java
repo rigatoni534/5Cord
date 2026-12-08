@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -13,6 +14,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -46,7 +48,8 @@ public final class SettingsActivity extends Activity {
 
     public static final String EXTRA_PAGE = "page";
     static final String ACCOUNT = "account", PRIVACY = "privacy", APPEARANCE = "appearance", CHAT = "chat",
-            NOTIFICATIONS = "notifications", DATA = "data", ADVANCED = "advanced", ABOUT = "about";
+            NOTIFICATIONS = "notifications", DATA = "data", ADVANCED = "advanced", ABOUT = "about",
+            CUSTOM_THEME = "custom_theme";
 
     private App app;
     private Prefs prefs;
@@ -67,7 +70,7 @@ public final class SettingsActivity extends Activity {
         getActionBar().setDisplayHomeAsUpEnabled(true);
 
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(getResources().getColor(R.color.bg));
+        sv.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dp(4), 0, dp(24));
@@ -83,6 +86,7 @@ public final class SettingsActivity extends Activity {
             case NOTIFICATIONS: notifications(); break;
             case DATA: data(); break;
             case ADVANCED: advanced(); break;
+            case CUSTOM_THEME: customTheme(); break;
             default: about();
         }
     }
@@ -127,7 +131,7 @@ public final class SettingsActivity extends Activity {
         View out = button(R.drawable.mi_logout, "Log out of this account", null, new View.OnClickListener() {
             @Override public void onClick(View v) { confirmLogout(); }
         });
-        ((TextView) out.findViewWithTag("title")).setTextColor(getResources().getColor(R.color.danger));
+        ((TextView) out.findViewWithTag("title")).setTextColor(com.fivecord.util.Palette.c(R.color.danger));
     }
 
     private void privacy() {
@@ -191,13 +195,13 @@ public final class SettingsActivity extends Activity {
     private void appearance() {
         getActionBar().setTitle("Appearance");
         header("THEME");
-        toggle("AMOLED black", "Pure black backgrounds. Saves battery on the S4's AMOLED screen.", prefs.amoled(), new Toggle() {
-            @Override public void set(boolean on) {
-                if (on == prefs.amoled()) return;
-                prefs.setAmoled(on);
-                restartScreens();
-            }
-        });
+        themeCards();
+        button(R.drawable.mi_palette, "Custom colors", "Your own accent, app bar and background colors", new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(page(SettingsActivity.this, CUSTOM_THEME)); }
+        }).setTag("custom_colors");
+        header("APP ICON");
+        iconPicker();
+        note("Changing the icon can take your launcher a moment. If the home screen shortcut disappears, add it again from the app drawer.");
         header("MESSAGES");
         toggle("Compact mode", "Fits more messages on screen: no profile pictures in chats, tighter rows.", prefs.compact(), new Toggle() {
             @Override public void set(boolean on) { prefs.setCompact(on); }
@@ -212,6 +216,7 @@ public final class SettingsActivity extends Activity {
                 FloatingShot.update(SettingsActivity.this);
             }
         });
+        header("TEXT");
         final int[] sizes = { 85, 100, 115, 130 };
         final String[] names = { "Small", "Normal", "Large", "Huge" };
         int cur = 1;
@@ -219,8 +224,165 @@ public final class SettingsActivity extends Activity {
         choice("Text size", names, cur, new Choice() { @Override public void set(int i) {
             if (sizes[i] == prefs.textScale()) return;
             prefs.setTextScale(sizes[i]);
-            restartScreens();
+            restartScreens(APPEARANCE);
         }});
+    }
+
+    /** A sideways-scrolling row of theme cards, each a miniature 5Cord in that theme. */
+    private void themeCards() {
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(12), dp(4), dp(12), dp(8));
+        String cur = com.fivecord.util.Palette.currentId(this);
+        com.fivecord.util.Palette now = com.fivecord.util.Palette.get();
+        View selected = null;
+        for (final com.fivecord.util.Palette p : com.fivecord.util.Palette.all(this)) {
+            boolean on = p.id.equals(cur);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(4), dp(4), dp(4), dp(4));
+            card.setTag("theme_" + p.id);
+            FrameLayout frame = new FrameLayout(this);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setCornerRadius(dp(8));
+            ring.setStroke(dp(on ? 3 : 1), on ? now.accent : com.fivecord.util.Palette.alpha(now.textMuted, 0x60));
+            frame.setForeground(ring);
+            frame.setPadding(dp(3), dp(3), dp(3), dp(3));
+            ThemeViews.Preview pv = new ThemeViews.Preview(this, p, true);
+            frame.addView(pv, new FrameLayout.LayoutParams(dp(92), dp(140)));
+            card.addView(frame);
+            TextView name = new TextView(this);
+            name.setText(p.name);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            name.setTextColor(on ? now.accentLight : now.text);
+            if (on) name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            name.setPadding(0, dp(6), 0, 0);
+            card.addView(name);
+            card.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (p.id.equals(com.fivecord.util.Palette.currentId(SettingsActivity.this))) return;
+                    com.fivecord.util.Palette.set(SettingsActivity.this, p.id);
+                    restartScreens(APPEARANCE);
+                }
+            });
+            row.addView(card);
+            if (on) selected = card;
+        }
+        hs.addView(row);
+        col.addView(hs);
+        if (selected != null) {
+            final View sel = selected;
+            final android.widget.HorizontalScrollView fhs = hs;
+            hs.post(new Runnable() { @Override public void run() { fhs.scrollTo(Math.max(0, sel.getLeft() - dp(40)), 0); } });
+        }
+    }
+
+    /** App icon styles; tapping one switches the launcher icon. */
+    private void iconPicker() {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+        String cur = LauncherIcon.current(this);
+        com.fivecord.util.Palette p = com.fivecord.util.Palette.get();
+        for (int i = 0; i < LauncherIcon.IDS.length; i++) {
+            final String id = LauncherIcon.IDS[i];
+            boolean on = id.equals(cur);
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(0, dp(6), 0, dp(6));
+            cell.setTag("icon_" + id);
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(LauncherIcon.ICONS[i]);
+            if (on) {
+                GradientDrawable ring = new GradientDrawable();
+                ring.setShape(GradientDrawable.OVAL);
+                ring.setStroke(dp(2), p.accent);
+                iv.setBackground(ring);
+            }
+            iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+            cell.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView t = new TextView(this);
+            t.setText(LauncherIcon.LABELS[i]);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            t.setTextColor(on ? p.accentLight : p.textMuted);
+            cell.addView(t);
+            cell.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (id.equals(LauncherIcon.current(SettingsActivity.this))) return;
+                    LauncherIcon.set(SettingsActivity.this, id);
+                    Toast.makeText(SettingsActivity.this, "App icon changed", Toast.LENGTH_SHORT).show();
+                    recreate();
+                }
+            });
+            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        col.addView(row);
+    }
+
+    /** Custom theme: base, accent, app bar and background, with a live preview. */
+    private void customTheme() {
+        getActionBar().setTitle("Custom colors");
+        final String base = com.fivecord.util.Palette.customBase(this);
+        final int accent = com.fivecord.util.Palette.customAccent(this);
+        final int bar = com.fivecord.util.Palette.customBar(this);
+        final int bg = com.fivecord.util.Palette.customBg(this);
+        boolean active = "custom".equals(com.fivecord.util.Palette.currentId(this));
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(16), dp(12), dp(16), dp(4));
+        ThemeViews.Preview pv = new ThemeViews.Preview(this, com.fivecord.util.Palette.get(), true);
+        pv.setTag("custom_preview");
+        box.addView(pv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)));
+        col.addView(box);
+        if (!active) note("Changing any of these switches you to your custom theme.");
+        header("COLORS");
+        int bi = Math.max(0, java.util.Arrays.asList(com.fivecord.util.Palette.BASES).indexOf(base));
+        choice("Base", new String[] { "Dark", "Light", "Black (AMOLED)" }, bi, new Choice() { @Override public void set(int i) {
+            com.fivecord.util.Palette.saveCustom(SettingsActivity.this, com.fivecord.util.Palette.BASES[i], accent, bar, bg);
+            restartScreens(CUSTOM_THEME);
+        }});
+        colorRow("Accent", "Buttons, the selected server, links in menus", accent, null, new ThemeViews.Picked() {
+            @Override public void picked(int c) {
+                com.fivecord.util.Palette.saveCustom(SettingsActivity.this, base, c, bar, bg);
+                restartScreens(CUSTOM_THEME);
+            }
+        });
+        colorRow("App bar", bar == 0 ? "Automatic (matches the base)" : "The bar at the top of every screen", bar, "Automatic", new ThemeViews.Picked() {
+            @Override public void picked(int c) {
+                com.fivecord.util.Palette.saveCustom(SettingsActivity.this, base, accent, c, bg);
+                restartScreens(CUSTOM_THEME);
+            }
+        });
+        colorRow("Background", bg == 0 ? "Automatic (matches the base)" : "Chats; lists and bars are shaded from it", bg, "Automatic", new ThemeViews.Picked() {
+            @Override public void picked(int c) {
+                com.fivecord.util.Palette.saveCustom(SettingsActivity.this, base, accent, bar, c);
+                restartScreens(CUSTOM_THEME);
+            }
+        });
+        button(0, "Reset custom colors", null, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                com.fivecord.util.Palette.saveCustom(SettingsActivity.this, "dark", 0xFF5865F2, 0, 0);
+                restartScreens(CUSTOM_THEME);
+            }
+        });
+    }
+
+    private void colorRow(final String title, String summary, final int color, final String autoLabel, final ThemeViews.Picked p) {
+        LinearLayout r = row(0, title, summary);
+        r.setTag("color_" + title);
+        View sw = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color != 0 ? color : 0);
+        g.setStroke(dp(1), com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().textMuted, 0x90));
+        sw.setBackground(g);
+        r.addView(sw, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { ThemeViews.pick(SettingsActivity.this, title, color, autoLabel, p); }
+        });
     }
 
     private void chat() {
@@ -387,7 +549,7 @@ public final class SettingsActivity extends Activity {
     private void header(String text) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextColor(getResources().getColor(R.color.accent_light));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.accent_light));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         t.setPadding(dp(16), dp(20), dp(16), dp(6));
@@ -397,7 +559,7 @@ public final class SettingsActivity extends Activity {
     private void note(String text) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextColor(getResources().getColor(R.color.text_muted));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setPadding(dp(16), dp(12), dp(16), dp(8));
         col.addView(t);
@@ -410,10 +572,10 @@ public final class SettingsActivity extends Activity {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(dp(56));
         r.setPadding(dp(16), dp(8), dp(16), dp(8));
-        r.setBackgroundResource(R.drawable.row_bg);
+        r.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
         if (icon != 0) {
             ImageView iv = new ImageView(this);
-            iv.setImageDrawable(Icons.get(this, icon, getResources().getColor(R.color.text_muted), 24));
+            iv.setImageDrawable(Icons.get(this, icon, com.fivecord.util.Palette.c(R.color.text_muted), 24));
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(24), dp(24));
             ip.rightMargin = dp(20);
             r.addView(iv, ip);
@@ -423,12 +585,12 @@ public final class SettingsActivity extends Activity {
         TextView t = new TextView(this);
         t.setTag("title");
         t.setText(title);
-        t.setTextColor(getResources().getColor(R.color.text_bright));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         texts.addView(t);
         TextView s = new TextView(this);
         s.setTag("summary");
-        s.setTextColor(getResources().getColor(R.color.text_muted));
+        s.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         if (summary != null) s.setText(summary); else s.setVisibility(View.GONE);
         texts.addView(s);
@@ -441,7 +603,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout r = row(icon, title, summary);
         r.setTag("cat_" + id);
         ImageView chev = new ImageView(this);
-        chev.setImageDrawable(Icons.get(this, R.drawable.mi_chevron_right, getResources().getColor(R.color.text_muted), 24));
+        chev.setImageDrawable(Icons.get(this, R.drawable.mi_chevron_right, com.fivecord.util.Palette.c(R.color.text_muted), 24));
         r.addView(chev, new LinearLayout.LayoutParams(dp(24), dp(24)));
         r.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(page(SettingsActivity.this, id)); }
@@ -459,6 +621,7 @@ public final class SettingsActivity extends Activity {
         final Switch sw = new Switch(this);
         sw.setChecked(on);
         sw.setTag("switch:" + title);
+        tintSwitch(sw);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(12);
         r.addView(sw, lp);
@@ -534,9 +697,24 @@ public final class SettingsActivity extends Activity {
     }
 
     /** Colours and text size apply when a screen is created: rebuild the open ones. */
-    private void restartScreens() {
+    /** Switches follow the theme's accent (the compiled widget color can't change at runtime). */
+    static void tintSwitch(Switch sw) {
+        com.fivecord.util.Palette p = com.fivecord.util.Palette.get();
+        int[][] states = { { android.R.attr.state_checked }, {} };
+        int off = p.light ? 0xFFF1F1F1 : 0xFFB9BBBE;
+        android.content.res.ColorStateList thumb = new android.content.res.ColorStateList(states, new int[] { p.accent, off });
+        android.content.res.ColorStateList track = new android.content.res.ColorStateList(states,
+                new int[] { com.fivecord.util.Palette.alpha(p.accent, 0x80), p.light ? 0x42000000 : 0x4DFFFFFF });
+        if (sw.getThumbDrawable() != null) sw.getThumbDrawable().setTintList(thumb);
+        if (sw.getTrackDrawable() != null) sw.getTrackDrawable().setTintList(track);
+    }
+
+    private void restartScreens(String where) {
         Intent main = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivities(new Intent[] { main, new Intent(this, SettingsActivity.class), page(this, APPEARANCE) });
+        Intent[] stack = CUSTOM_THEME.equals(where)
+                ? new Intent[] { main, new Intent(this, SettingsActivity.class), page(this, APPEARANCE), page(this, CUSTOM_THEME) }
+                : new Intent[] { main, new Intent(this, SettingsActivity.class), page(this, where) };
+        startActivities(stack);
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 

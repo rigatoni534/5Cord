@@ -107,20 +107,20 @@ public final class SearchActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         if (!pins) {
             LinearLayout bar = new LinearLayout(this);
             bar.setOrientation(LinearLayout.VERTICAL);
-            bar.setBackgroundColor(getResources().getColor(R.color.bg_dark));
+            bar.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
             bar.setPadding(dp(10), dp(8), dp(10), dp(4));
             query = new EditText(this);
             query.setId(R.id.search_query);
             query.setHint("Search messages");
             query.setSingleLine(true);
             query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-            query.setTextColor(getResources().getColor(R.color.text_bright));
-            query.setHintTextColor(getResources().getColor(R.color.text_muted));
-            query.setBackgroundResource(R.drawable.input_bg);
+            query.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
+            query.setHintTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
+            query.setBackground(com.fivecord.util.Palette.drawable(R.drawable.input_bg));
             query.setPadding(dp(12), dp(10), dp(12), dp(10));
             query.setOnEditorActionListener(new TextView.OnEditorActionListener() {
                 @Override public boolean onEditorAction(TextView v, int action, KeyEvent e) {
@@ -133,7 +133,7 @@ public final class SearchActivity extends Activity {
                 thisChannel = new CheckBox(this);
                 thisChannel.setText("Only in this channel");
                 thisChannel.setChecked(true);
-                thisChannel.setTextColor(getResources().getColor(R.color.text));
+                thisChannel.setTextColor(com.fivecord.util.Palette.c(R.color.text));
                 thisChannel.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { if (lastQuery != null) search(0); }
                 });
@@ -142,7 +142,7 @@ public final class SearchActivity extends Activity {
             root.addView(bar);
         }
         status = new TextView(this);
-        status.setTextColor(getResources().getColor(R.color.text_muted));
+        status.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         status.setPadding(dp(14), dp(6), dp(14), dp(6));
         status.setVisibility(View.GONE);
@@ -344,7 +344,7 @@ public final class SearchActivity extends Activity {
             extras.guildId = gid;
             extras.bind(m, (LinearLayout) v.findViewById(R.id.attachments), (FlowLayout) v.findViewById(R.id.reactions));
             v.findViewById(R.id.reactions).setVisibility(View.GONE);
-            v.setBackgroundResource(R.drawable.row_bg);
+            v.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             v.setPadding(dp(14), dp(6), dp(14), dp(6));
             return v;
         }

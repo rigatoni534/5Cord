@@ -48,4 +48,26 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+
+    <!-- Light palettes (Discord Light, TouchWiz Light, Material Light, light custom) switch to
+         these at runtime (util/ThemeChrome) so dialogs, menus and widgets are light too.
+         Colors on screen still come from util/Palette. -->
+    <style name="AppThemeLight" parent="@android:style/Theme.Material.Light">
+        <item name="android:colorPrimary">#FFF2F3F5</item>
+        <item name="android:colorPrimaryDark">#FF5C5E66</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorControlHighlight">#22000000</item>
+        <item name="android:alertDialogTheme">@style/AppThemeLight.Dialog</item>
+        <item name="android:actionBarStyle">@style/AppTheme.ActionBar</item>
+        <item name="android:homeAsUpIndicator">@drawable/mi_arrow_back</item>
+        <item name="android:actionOverflowButtonStyle">@style/AppTheme.Overflow</item>
+    </style>
+    <style name="AppThemeLight.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+    <style name="AppThemeLight.NoBar" parent="AppThemeLight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>

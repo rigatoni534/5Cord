@@ -80,19 +80,19 @@ public final class ProfileSheet {
         ScrollView sv = new ScrollView(act);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(act.getResources().getColor(R.color.bg_dark));
+        col.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
         sv.addView(col);
 
         FrameLayout top = new FrameLayout(act);
         banner = new View(act);
-        banner.setBackgroundColor(0xFF5865F2);
+        banner.setBackgroundColor(com.fivecord.util.Palette.get().accent);
         top.addView(banner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
         bannerImg = new ImageView(act);
         bannerImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         top.addView(bannerImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
         FrameLayout avWrap = new FrameLayout(act);
         ImageView av = new ImageView(act);
-        av.setBackgroundResource(R.drawable.guild_bg_selected);
+        av.setBackground(com.fivecord.util.Palette.drawable(R.drawable.guild_bg_selected));
         av.setPadding(dp(4), dp(4), dp(4), dp(4));
         avWrap.addView(av, new FrameLayout.LayoutParams(dp(88), dp(88)));
         View dot = new View(act);
@@ -104,7 +104,7 @@ public final class ProfileSheet {
         col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)));
         app.images.load(av, user.avatarOrDefault(256), dp(80), dp(80), true);
         boolean isMe = store.me != null && store.me.id.equals(user.id);
-        MembersActivity.styleDot(dot, store.presence(user.id), act.getResources().getColor(R.color.bg_dark));
+        MembersActivity.styleDot(dot, store.presence(user.id), com.fivecord.util.Palette.c(R.color.bg_dark));
 
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -114,30 +114,30 @@ public final class ProfileSheet {
         String nick = null;
         Store.Member mem = guildId != null ? store.member(guildId, user.id) : null;
         if (mem != null) nick = mem.nick;
-        body.addView(text(nick != null ? nick : user.displayName(), 22, Color.WHITE, true));
+        body.addView(text(nick != null ? nick : user.displayName(), 22, com.fivecord.util.Palette.get().textBright, true));
         String handle = user.username + (user.discriminator != null && !"0".equals(user.discriminator) ? "#" + user.discriminator : "");
-        body.addView(text(handle + (user.bot ? "  [BOT]" : ""), 15, 0xFFB5BAC1, false));
-        pronouns = text("", 14, 0xFFB5BAC1, false);
+        body.addView(text(handle + (user.bot ? "  [BOT]" : ""), 15, com.fivecord.util.Palette.get().subtle, false));
+        pronouns = text("", 14, com.fivecord.util.Palette.get().subtle, false);
         pronouns.setVisibility(View.GONE);
         body.addView(pronouns);
         String act1 = store.activity(user.id);
         if (act1 != null) {
-            TextView a = text(act1, 14, 0xFFDBDEE1, false);
+            TextView a = text(act1, 14, com.fivecord.util.Palette.get().text, false);
             a.setPadding(0, dp(6), 0, 0);
             body.addView(a);
         }
 
         body.addView(section("About me"));
-        bio = text("", 15, act.getResources().getColor(R.color.text), false);
+        bio = text("", 15, com.fivecord.util.Palette.c(R.color.text), false);
         bio.setOnTouchListener(LinkTouch.INSTANCE);
         body.addView(bio);
         body.addView(section("Member since"));
-        since = text("Discord: " + TimeFmt.stamp(act, Snowflake.time(user.id), 'd'), 14, 0xFFDBDEE1, false);
+        since = text("Discord: " + TimeFmt.stamp(act, Snowflake.time(user.id), 'd'), 14, com.fivecord.util.Palette.get().text, false);
         body.addView(since);
         rolesBox = new LinearLayout(act);
         rolesBox.setOrientation(LinearLayout.VERTICAL);
         body.addView(rolesBox);
-        mutual = text("", 14, 0xFFDBDEE1, false);
+        mutual = text("", 14, com.fivecord.util.Palette.get().text, false);
         mutual.setVisibility(View.GONE);
         body.addView(mutual);
         showRoles(mem != null ? mem.roles : null);
@@ -160,7 +160,7 @@ public final class ProfileSheet {
             if (!user.bot && rt != Store.Relationship.FRIEND && rt != Store.Relationship.BLOCKED) {
                 final Button fr = button(rt == Store.Relationship.INCOMING ? "Accept request" : rt == Store.Relationship.OUTGOING ? "Request sent" : "Add friend");
                 fr.setEnabled(rt != Store.Relationship.OUTGOING);
-                fr.setBackgroundColor(rt == Store.Relationship.OUTGOING ? 0xFF4E5058 : 0xFF248046);
+                fr.setBackgroundColor(rt == Store.Relationship.OUTGOING ? com.fivecord.util.Palette.get().secondary : com.fivecord.util.Palette.get().success);
                 final String done = rt == Store.Relationship.INCOMING ? "Friends" : "Request sent";
                 fr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                     fr.setEnabled(false);
@@ -178,7 +178,7 @@ public final class ProfileSheet {
         if (!isMe) {
             Button note = button("Note");
             note.setTag("note");
-            note.setBackgroundColor(0xFF4E5058);
+            note.setBackgroundColor(com.fivecord.util.Palette.get().secondary);
             note.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 Actions.editNote(act, user);
             }});
@@ -186,7 +186,7 @@ public final class ProfileSheet {
         }
         if (app.prefs.copyIds()) {
             Button cid = button("Copy user ID");
-            cid.setBackgroundColor(0xFF4E5058);
+            cid.setBackgroundColor(com.fivecord.util.Palette.get().secondary);
             cid.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 Actions.copy(act, "User ID", user.id);
             }});
@@ -199,7 +199,7 @@ public final class ProfileSheet {
         dialog.setContentView(sv);
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(act.getResources().getColor(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
         }
@@ -282,9 +282,9 @@ public final class ProfileSheet {
         rolesBox.addView(section("Roles"));
         FlowLayout flow = new FlowLayout(act);
         for (Role r : roles) {
-            TextView t = text("● " + r.name, 13, Color.WHITE, false);
-            SpannableDot.color(t, r.color != 0 ? 0xFF000000 | r.color : 0xFF949BA4);
-            t.setBackgroundResource(R.drawable.react_bg);
+            TextView t = text("● " + r.name, 13, com.fivecord.util.Palette.get().text, false);
+            SpannableDot.color(t, r.color != 0 ? 0xFF000000 | r.color : com.fivecord.util.Palette.get().textMuted);
+            t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.react_bg));
             t.setPadding(dp(8), dp(4), dp(8), dp(4));
             flow.addView(t);
         }
@@ -325,7 +325,7 @@ public final class ProfileSheet {
     }
 
     private TextView section(String s) {
-        TextView t = text(s.toUpperCase(), 12, 0xFFB5BAC1, true);
+        TextView t = text(s.toUpperCase(), 12, com.fivecord.util.Palette.get().subtle, true);
         t.setPadding(0, dp(14), 0, dp(4));
         return t;
     }
@@ -342,8 +342,8 @@ public final class ProfileSheet {
     private Button button(String s) {
         Button b = new Button(act);
         b.setText(s);
-        b.setTextColor(Color.WHITE);
-        b.setBackgroundColor(0xFF5865F2);
+        b.setTextColor(com.fivecord.util.Palette.get().onAccent);
+        b.setBackgroundColor(com.fivecord.util.Palette.get().accent);
         return b;
     }
 

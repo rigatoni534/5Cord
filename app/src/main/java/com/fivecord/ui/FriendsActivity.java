@@ -74,18 +74,18 @@ public final class FriendsActivity extends Activity {
         else if (store.incomingRequests() > 0) tab = PENDING;
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
         // Material tab strip under the app bar
         LinearLayout strip = new LinearLayout(this);
-        strip.setBackgroundColor(getResources().getColor(R.color.bg_darker));
+        strip.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_darker));
         strip.setElevation(dp(4));
         for (int i = 0; i < 4; i++) {
             final int which = i;
             FrameLayout cell = new FrameLayout(this);
-            cell.setBackgroundResource(R.drawable.row_bg);
+            cell.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
             cell.setTag("tab_" + i);
             TextView t = new TextView(this);
             t.setGravity(Gravity.CENTER);
@@ -95,7 +95,7 @@ public final class FriendsActivity extends Activity {
             t.setSingleLine(true);
             cell.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             View bar = new View(this);
-            bar.setBackgroundColor(getResources().getColor(R.color.accent_light));
+            bar.setBackgroundColor(com.fivecord.util.Palette.c(R.color.accent_light));
             cell.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.BOTTOM));
             cell.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selectTab(which); } });
             tabs[i] = t;
@@ -124,15 +124,15 @@ public final class FriendsActivity extends Activity {
 
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
-        empty.setTextColor(getResources().getColor(R.color.text_muted));
+        empty.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         empty.setPadding(dp(32), dp(96), dp(32), dp(32));
         root.addView(empty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ImageButton fab = new ImageButton(this);
         fab.setTag("fab");
-        fab.setBackgroundResource(R.drawable.fab_bg);
-        fab.setImageDrawable(Icons.get(this, R.drawable.mi_person_add, Color.WHITE, 24));
+        fab.setBackground(com.fivecord.util.Palette.drawable(R.drawable.fab_bg));
+        fab.setImageDrawable(Icons.get(this, R.drawable.mi_person_add, com.fivecord.util.Palette.get().onAccent, 24));
         fab.setScaleType(ImageView.ScaleType.CENTER);
         fab.setElevation(dp(6));
         fab.setContentDescription("Add friend");
@@ -176,7 +176,7 @@ public final class FriendsActivity extends Activity {
     void selectTab(int t) {
         tab = t;
         for (int i = 0; i < 4; i++) {
-            tabs[i].setTextColor(getResources().getColor(i == t ? R.color.text_bright : R.color.text_muted));
+            tabs[i].setTextColor(com.fivecord.util.Palette.c(i == t ? R.color.text_bright : R.color.text_muted));
             bars[i].setVisibility(i == t ? View.VISIBLE : View.INVISIBLE);
         }
         refresh();
@@ -320,7 +320,7 @@ public final class FriendsActivity extends Activity {
         box.setPadding(dp(20), dp(8), dp(20), 0);
         TextView hint = new TextView(this);
         hint.setText("You can add friends with their Discord username.");
-        hint.setTextColor(getResources().getColor(R.color.text_muted));
+        hint.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         box.addView(hint);
         final EditText name = new EditText(this);
         name.setHint("Username");
@@ -404,12 +404,12 @@ public final class FriendsActivity extends Activity {
             name.setText(r.name());
             String status = store.presence(r.id);
             String uname = r.user != null && r.user.username != null ? r.user.username : "";
-            int muted = getResources().getColor(R.color.text_muted);
+            int muted = com.fivecord.util.Palette.c(R.color.text_muted);
             switch (r.type) {
                 case Relationship.FRIEND: {
                     String act = store.activity(r.id);
                     sub.setText(act != null && !"offline".equals(status) ? act : StatusSheet.label(status.equals("offline") ? "invisible" : status).replace("Invisible", "Offline"));
-                    MembersActivity.styleDot(v.findViewById(R.id.status), status, getResources().getColor(R.color.bg));
+                    MembersActivity.styleDot(v.findViewById(R.id.status), status, com.fivecord.util.Palette.c(R.color.bg));
                     setAction(a1, R.drawable.mi_chat, muted, "Message " + r.name(), new View.OnClickListener() {
                         @Override public void onClick(View x) { ProfileSheet.openDm(FriendsActivity.this, r.user, null); }
                     });

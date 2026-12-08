@@ -311,7 +311,7 @@ final class Autocomplete implements TextWatcher {
             glyph.setVisibility(View.GONE);
             icon.setImageDrawable(null);
             hint.setText("");
-            name.setTextColor(act.getResources().getColor(R.color.text_bright));
+            name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
             int px = (int) (28 * density);
             if (o instanceof User) {
                 User u = (User) o;
@@ -368,7 +368,7 @@ final class Autocomplete implements TextWatcher {
             g.setTag("glyph");
             g.setGravity(Gravity.CENTER);
             g.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            g.setTextColor(act.getResources().getColor(R.color.text_muted));
+            g.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
             l.addView(g, new LinearLayout.LayoutParams(s, s));
             TextView n = new TextView(act);
             n.setTag("name");
@@ -383,7 +383,7 @@ final class Autocomplete implements TextWatcher {
             h.setEllipsize(android.text.TextUtils.TruncateAt.END);
             h.setGravity(Gravity.RIGHT);
             h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            h.setTextColor(act.getResources().getColor(R.color.text_muted));
+            h.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
             LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             hl.leftMargin = (int) (10 * density);
             l.addView(h, hl);

@@ -64,10 +64,10 @@ public final class Switcher {
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Material_Dialog_NoActionBar);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(act.getResources().getColor(R.color.bg_dark));
+        col.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
         TextView t = new TextView(act);
         t.setText(title);
-        t.setTextColor(act.getResources().getColor(R.color.text_bright));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         t.setPadding((int) (16 * d), (int) (16 * d), (int) (16 * d), (int) (8 * d));
         col.addView(t);
@@ -75,7 +75,7 @@ public final class Switcher {
         q.setHint("Search channels, DMs and servers");
         q.setSingleLine(true);
         q.setTag("switcher_query");
-        Icons.left(q, R.drawable.mi_search, act.getResources().getColor(R.color.text_muted), 20);
+        Icons.left(q, R.drawable.mi_search, com.fivecord.util.Palette.c(R.color.text_muted), 20);
         q.setCompoundDrawablePadding((int) (8 * d));
         LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ql.setMargins((int) (12 * d), 0, (int) (12 * d), (int) (4 * d));
@@ -89,20 +89,20 @@ public final class Switcher {
                 Row r = rows.get(pos);
                 tv.setText(r.sub != null ? android.text.Html.fromHtml(android.text.TextUtils.htmlEncode(r.label)
                         + " <font color='#949BA4'><small>" + android.text.TextUtils.htmlEncode(r.sub) + "</small></font>") : r.label);
-                tv.setTextColor(act.getResources().getColor(R.color.text_bright));
+                tv.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
                 tv.setSingleLine(true);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 tv.setGravity(Gravity.CENTER_VERTICAL);
                 tv.setMinHeight((int) (48 * d));
                 tv.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
-                tv.setBackgroundResource(R.drawable.row_bg);
+                tv.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
                 int icon = r.guild != null && r.channel == null ? R.drawable.mi_group
                         : r.channel.type == Channel.DM ? R.drawable.mi_person
                         : r.channel.type == Channel.GROUP_DM ? R.drawable.mi_people
                         : r.channel.isForum() ? R.drawable.mi_forum
                         : r.channel.isThread() ? R.drawable.mi_subdirectory_arrow_right : R.drawable.mi_tag;
-                Icons.left(tv, icon, act.getResources().getColor(R.color.text_muted), 20);
+                Icons.left(tv, icon, com.fivecord.util.Palette.c(R.color.text_muted), 20);
                 tv.setCompoundDrawablePadding((int) (16 * d));
                 return tv;
             }
@@ -141,7 +141,7 @@ public final class Switcher {
         dlg.setCanceledOnTouchOutside(true);
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(act.getResources().getColor(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.TOP);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

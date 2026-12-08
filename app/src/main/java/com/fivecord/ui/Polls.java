@@ -51,7 +51,7 @@ public final class Polls {
         final float d = act.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundResource(R.drawable.embed_bg);
+        box.setBackground(com.fivecord.util.Palette.drawable(R.drawable.embed_bg));
         box.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = (int) (4 * d);
@@ -60,7 +60,7 @@ public final class Polls {
 
         TextView q = new TextView(act);
         q.setText(p.question);
-        q.setTextColor(act.getResources().getColor(R.color.text_bright));
+        q.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
         q.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         q.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(q);
@@ -79,19 +79,19 @@ public final class Polls {
             int pct = total > 0 ? Math.round(count * 100f / total) : 0;
             String label = (a.emoji != null ? a.emoji + "  " : "") + a.text;
             row.setText(showResults ? label + "   " + pct + "% (" + count + ")" : label);
-            row.setTextColor(act.getResources().getColor(R.color.text_bright));
+            row.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
             row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinHeight((int) (44 * d));
             row.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
             row.setTag("poll_answer_" + a.id);
             // a bar filled to the answer's share of the votes
-            ColorDrawable fill = new ColorDrawable(p.mine.contains(a.id) ? 0x665865F2 : 0x334E5058);
+            ColorDrawable fill = new ColorDrawable(p.mine.contains(a.id) ? com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().accent, 0x66) : com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().secondary, 0x33));
             ClipDrawable clip = new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL);
             clip.setLevel(showResults ? pct * 100 : 0);
             row.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[]{
-                    act.getResources().getDrawable(R.drawable.input_bg), clip }));
-            if (p.mine.contains(a.id)) Icons.right(row, R.drawable.mi_check_circle, 0xFF5865F2, 20);
+                    com.fivecord.util.Palette.drawable(R.drawable.input_bg), clip }));
+            if (p.mine.contains(a.id)) Icons.right(row, R.drawable.mi_check_circle, com.fivecord.util.Palette.get().accent, 20);
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rl.topMargin = (int) (6 * d);
             box.addView(row, rl);
@@ -99,7 +99,7 @@ public final class Polls {
                 @Override public void onClick(View v) {
                     if (!p.multiselect) { submit(act, m, java.util.Collections.singletonList(a.id), onChanged); return; }
                     if (!picked.remove(a.id)) picked.add(a.id);
-                    Icons.right(row, picked.contains(a.id) ? R.drawable.mi_check_circle : 0, 0xFF5865F2, 20);
+                    Icons.right(row, picked.contains(a.id) ? R.drawable.mi_check_circle : 0, com.fivecord.util.Palette.get().accent, 20);
                     vote.setEnabled(!picked.isEmpty());
                 }
             });
@@ -129,7 +129,7 @@ public final class Polls {
     private static TextView small(Activity act, String s) {
         TextView t = new TextView(act);
         t.setText(s);
-        t.setTextColor(act.getResources().getColor(R.color.text_muted));
+        t.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setPadding(0, (int) (4 * act.getResources().getDisplayMetrics().density), 0, 0);
         return t;

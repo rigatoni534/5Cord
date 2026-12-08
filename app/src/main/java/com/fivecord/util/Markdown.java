@@ -31,12 +31,6 @@ import java.util.regex.Pattern;
  * user/role/channel mentions, custom emoji and <t:..> timestamps.
  */
 public final class Markdown {
-    private static final int CODE_BG = 0xFF1E1F22;
-    private static final int MENTION_BG = 0x405865F2;
-    private static final int MENTION_FG = 0xFFC9CDFB;
-    private static final int SPOILER_BG = 0xFF111214;
-    private static final int QUOTE = 0xFF4E5058;
-    private static final int LINK = 0xFF00A8FC;
     private static final int MAX_DEPTH = 8;
 
     private static final Pattern ANGLE = Pattern.compile(
@@ -130,7 +124,7 @@ public final class Markdown {
                     if (out.length() > 0 && out.charAt(out.length() - 1) != '\n') out.append('\n');
                     int st = out.length();
                     out.append(body);
-                    span(out, st, new TypefaceSpan("monospace"), new BackgroundColorSpan(CODE_BG));
+                    span(out, st, new TypefaceSpan("monospace"), new BackgroundColorSpan(Palette.get().codeBg));
                     i = close + 3;
                     if (i < end && s.charAt(i) == '\n') { out.append('\n'); i++; }
                     continue;
@@ -144,7 +138,7 @@ public final class Markdown {
                 if (close > i + ticks && close + ticks <= end) {
                     int st = out.length();
                     out.append(s, i + ticks, close);
-                    span(out, st, new TypefaceSpan("monospace"), new BackgroundColorSpan(CODE_BG));
+                    span(out, st, new TypefaceSpan("monospace"), new BackgroundColorSpan(Palette.get().codeBg));
                     i = close + ticks;
                     continue;
                 }
@@ -157,7 +151,7 @@ public final class Markdown {
                     int st = out.length();
                     parse(s, Math.min(i + 2, eol), eol, out, depth + 1, false);
                     if (out.length() == st) out.append(' ');
-                    out.setSpan(new QuoteSpan(QUOTE), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    out.setSpan(new QuoteSpan(Palette.get().quote), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     i = eol;
                     continue;
                 }
@@ -181,7 +175,7 @@ public final class Markdown {
                 int n = inline(s, i, end, out, depth, "**", new StyleSpan(Typeface.BOLD));
                 if (n < 0) n = inline(s, i, end, out, depth, "__", new UnderlineSpan());
                 if (n < 0) n = inline(s, i, end, out, depth, "~~", new StrikethroughSpan());
-                if (n < 0) n = inline(s, i, end, out, depth, "||", new BackgroundColorSpan(SPOILER_BG));
+                if (n < 0) n = inline(s, i, end, out, depth, "||", new BackgroundColorSpan(Palette.get().spoilerBg));
                 if (n < 0 && (c == '*' || c == '_') && italicOpens(s, i, end)) {
                     n = inline(s, i, end, out, depth, String.valueOf(c), new StyleSpan(Typeface.ITALIC));
                 }
@@ -202,7 +196,7 @@ public final class Markdown {
                 if (m.lookingAt()) {
                     int st = out.length();
                     out.append(m.group(1));
-                    span(out, st, new URLSpan(m.group(2)), new ForegroundColorSpan(LINK));
+                    span(out, st, new URLSpan(m.group(2)), new ForegroundColorSpan(Palette.get().link));
                     i = m.end();
                     continue;
                 }
@@ -213,7 +207,7 @@ public final class Markdown {
                 if (m.lookingAt()) {
                     int st = out.length();
                     out.append(m.group());
-                    span(out, st, new URLSpan(m.group()), new ForegroundColorSpan(LINK));
+                    span(out, st, new URLSpan(m.group()), new ForegroundColorSpan(Palette.get().link));
                     i = m.end();
                     continue;
                 }
@@ -276,7 +270,7 @@ public final class Markdown {
                 label = c != null ? c.title() : "#unknown-channel";
             }
             out.append(label);
-            span(out, st, new ForegroundColorSpan(MENTION_FG), new BackgroundColorSpan(MENTION_BG));
+            span(out, st, new ForegroundColorSpan(Palette.get().mentionFg), new BackgroundColorSpan(Palette.get().mentionBg));
         } else if (m.group(3) != null) {
             boolean big = emojiPx > 30 * density;
             com.fivecord.model.Emoji e = com.fivecord.model.Emoji.custom(m.group(4), m.group(3), m.group(0).startsWith("<a:"));
@@ -287,10 +281,10 @@ public final class Markdown {
             try { secs = Long.parseLong(m.group(5)); } catch (NumberFormatException e) { secs = 0; }
             char style = m.group(6) != null ? m.group(6).charAt(0) : 'f';
             out.append(TimeFmt.stamp(ctx, secs * 1000, style));
-            span(out, st, new BackgroundColorSpan(0x33FFFFFF));
+            span(out, st, new BackgroundColorSpan(Palette.get().selected));
         } else if (m.group(7) != null) {
             out.append(m.group(7));
-            span(out, st, new URLSpan(m.group(7)), new ForegroundColorSpan(LINK));
+            span(out, st, new URLSpan(m.group(7)), new ForegroundColorSpan(Palette.get().link));
         }
     }
 

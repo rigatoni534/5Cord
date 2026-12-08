@@ -43,8 +43,6 @@ public final class Prefs {
     // ---- look & feel -----------------------------------------------------------
 
     /** Pure black backgrounds for AMOLED screens like the S4's. */
-    public boolean amoled() { return sp.getBoolean("amoled", false); }
-    public void setAmoled(boolean b) { sp.edit().putBoolean("amoled", b).commit(); }
 
     /** Text size as a percentage of the system font size (85..130). */
     public int textScale() { return sp.getInt("text_scale", 100); }

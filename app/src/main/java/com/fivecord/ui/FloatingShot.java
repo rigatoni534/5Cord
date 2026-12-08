@@ -59,7 +59,7 @@ public final class FloatingShot {
         b.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0xFF5865F2);
+        bg.setColor(com.fivecord.util.Palette.get().accent);
         bg.setStroke((int) (1.5f * d), 0x55FFFFFF);
         b.setBackground(bg);
         b.setAlpha(0.85f);

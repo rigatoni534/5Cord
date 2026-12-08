@@ -139,8 +139,8 @@ public final class LoginActivity extends Activity {
         mfaSection.setVisibility(View.GONE);
         passwordSection.setVisibility(tokenMode ? View.GONE : View.VISIBLE);
         tokenSection.setVisibility(tokenMode ? View.VISIBLE : View.GONE);
-        ((TextView) findViewById(R.id.tab_password)).setTextColor(getResources().getColor(tokenMode ? R.color.text_muted : R.color.text_bright));
-        ((TextView) findViewById(R.id.tab_token)).setTextColor(getResources().getColor(tokenMode ? R.color.text_bright : R.color.text_muted));
+        ((TextView) findViewById(R.id.tab_password)).setTextColor(com.fivecord.util.Palette.c(tokenMode ? R.color.text_muted : R.color.text_bright));
+        ((TextView) findViewById(R.id.tab_token)).setTextColor(com.fivecord.util.Palette.c(tokenMode ? R.color.text_bright : R.color.text_muted));
         findViewById(R.id.bar_password).setVisibility(tokenMode ? View.INVISIBLE : View.VISIBLE);
         findViewById(R.id.bar_token).setVisibility(tokenMode ? View.VISIBLE : View.INVISIBLE);
         error.setText("");

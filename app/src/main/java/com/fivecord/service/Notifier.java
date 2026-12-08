@@ -118,7 +118,7 @@ public final class Notifier {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setPriority(quiet ? Notification.PRIORITY_LOW : Notification.PRIORITY_HIGH)
                 .setDefaults(quiet ? Notification.DEFAULT_LIGHTS : Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS)
-                .setColor(0xFF5865F2)
+                .setColor(com.fivecord.util.Palette.get().accent)
                 .setContentIntent(pi)
                 .build();
         nm.notify(m.channelId, 2, n);

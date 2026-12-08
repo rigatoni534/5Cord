@@ -137,11 +137,11 @@ public final class Screenshot {
         final int width = act.getResources().getDisplayMetrics().widthPixels;
         final LinearLayout page = new LinearLayout(act);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(act.getResources().getColor(R.color.bg));
+        page.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         page.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
         TextView head = new TextView(act);
         head.setText(act.placeTitle());
-        head.setTextColor(act.getResources().getColor(R.color.text_muted));
+        head.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         head.setPadding((int) (14 * d), (int) (4 * d), (int) (14 * d), (int) (4 * d));
@@ -158,7 +158,7 @@ public final class Screenshot {
         TextView foot = new TextView(act);
         foot.setText("5Cord");
         foot.setGravity(Gravity.RIGHT);
-        foot.setTextColor(0x66FFFFFF);
+        foot.setTextColor(com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().text, 0x66));
         foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         foot.setPadding((int) (14 * d), (int) (6 * d), (int) (14 * d), 0);
         page.addView(foot);
@@ -185,7 +185,7 @@ public final class Screenshot {
         String alias = aliases.get(key);
         if (alias == null) { alias = "User " + (char) ('A' + Math.min(25, aliases.size())); aliases.put(key, alias); }
         TextView author = (TextView) row.findViewById(R.id.author);
-        if (author != null) { author.setText(alias); author.setTextColor(act.getResources().getColor(R.color.text_bright)); }
+        if (author != null) { author.setText(alias); author.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright)); }
         ImageView av = (ImageView) row.findViewById(R.id.avatar);
         if (av != null && av.getVisibility() == View.VISIBLE) {
             av.setTag(R.id.tag_image_url, null);

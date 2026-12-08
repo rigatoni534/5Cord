@@ -93,8 +93,14 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Offline cache: your servers, channels, DMs and the latest messages of
   recently opened channels are saved, gzipped, in the app's private cache. 5Cord
   opens instantly and still shows them without a connection.
-- Material Design (Android 5 style) with Google's Material Icons. Optional
-  AMOLED black theme, text size, and a compact chat layout.
+- Material Design (Android 5 style) with Google's Material Icons, text size,
+  and a compact chat layout.
+- Themes (*Settings → Appearance*): Discord Dark, Discord Light, AMOLED Black,
+  TouchWiz Light and TouchWiz Dark (Galaxy-era colors with a glossy app bar),
+  Material Light and Material Dark (stock Android 5), and Custom: pick a dark,
+  light or black base plus your own accent, app bar and background colors
+  (swatches, hex or hue/saturation/brightness sliders).
+- App icon styles: Classic, TouchWiz (glossy), Material, Dark and Light.
 
 **Under the hood**
 - Unread markers and mention badges synced with Discord's read state. Acks
@@ -185,7 +191,9 @@ app/src/main/java/com/fivecord/
         Polls, InviteCard, Screenshot, SwipeListView
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
-  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net
+  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net,
+        Palette (themes), ThemeInflater (recolors layouts), ThemeChrome (bars, window)
   util/anim/ Lottie, APNG and GIF players (one shared render thread), VideoLoop (GIF links)
 tools/make_icons.py   fetches Google Material Icons into res/drawable/mi_*.xml
+tools/make_launcher_icons.py  renders the alternate app icons into res/mipmap-*/
 ```

@@ -85,6 +85,7 @@ public class ScreensTest extends InstrumentationTestCase {
         shots = new File(app.getFilesDir(), "shots");
         shots.mkdirs();
         app.prefs.setFloatShot(false); // only testFloatingShot wants the floating button
+        com.fivecord.util.Palette.set(app, "discord_dark");
     }
 
     @Override protected void tearDown() throws Exception {
@@ -739,6 +740,85 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
     }
 
+    // ---- themes -------------------------------------------------------------------------
+
+    public void testThemes() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        server.v3Page = true;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        try {
+            int n = 60;
+            for (String id : com.fivecord.util.Palette.IDS) {
+                if (id.equals("custom")) com.fivecord.util.Palette.saveCustom(app, "dark", 0xFFFF9800, 0xFF3E2723, 0xFF263238);
+                else com.fivecord.util.Palette.set(app, id);
+                assertEquals(id, com.fivecord.util.Palette.get().id);
+                final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                settle(1500);
+                shot(main, (n++) + "_theme_" + id + "_main");
+                inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
+                final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                        ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final ListView list = (ListView) chat.findViewById(R.id.messages);
+                waitFor(new Check() { @Override public boolean ok() { return list.getCount() > 10; } }, 60000);
+                inst.runOnMainSync(new Runnable() { @Override public void run() {
+                    List<Message> ms = chat.loadedMessages();
+                    for (int i = 0; i < ms.size(); i++) if ("400000000000000058".equals(ms.get(i).id)) list.setSelection(i + list.getHeaderViewsCount());
+                }});
+                settle(2000);
+                shot(chat, (n++) + "_theme_" + id + "_chat");
+                inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+            }
+
+            // settings: theme cards, icon picker, custom editor, color picker
+            com.fivecord.util.Palette.set(app, "touchwiz_light");
+            final Activity look = inst.startActivitySync(SettingsActivity.page(app, "appearance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(1500);
+            View lr = look.getWindow().getDecorView();
+            for (String id : com.fivecord.util.Palette.IDS) assertNotNull("card " + id, lr.findViewWithTag("theme_" + id));
+            assertNotNull(lr.findViewWithTag("icon_TouchWiz"));
+            shot(look, (n++) + "_theme_settings");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
+            final Activity custom = inst.startActivitySync(SettingsActivity.page(app, "custom_theme").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(1500);
+            final View cr = custom.getWindow().getDecorView();
+            shot(custom, (n++) + "_theme_custom_editor");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { cr.findViewWithTag("color_Accent").performClick(); } });
+            settle(1500);
+            Class<?> tv = Class.forName("com.fivecord.ui.ThemeViews");
+            java.lang.reflect.Field f = tv.getDeclaredField("lastPicker");
+            f.setAccessible(true);
+            final android.app.AlertDialog picker = (android.app.AlertDialog) f.get(null);
+            assertNotNull(picker);
+            final View pr = picker.getWindow().getDecorView();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { pr.findViewWithTag("swatch_ff009688").performClick(); } });
+            settle(500);
+            assertEquals("#009688", ((EditText) pr.findViewWithTag("hex")).getText().toString());
+            shotView(pr, (n++) + "_theme_color_picker");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return "custom".equals(com.fivecord.util.Palette.get().id); } }, 10000);
+            assertEquals(0xFF009688, com.fivecord.util.Palette.get().accent);
+            settle(2500);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { custom.finish(); } });
+
+            // app icon switching
+            assertEquals("Classic", com.fivecord.ui.LauncherIcon.current(app));
+            com.fivecord.ui.LauncherIcon.set(app, "TouchWiz");
+            assertEquals("TouchWiz", com.fivecord.ui.LauncherIcon.current(app));
+            Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+            assertNotNull(launch);
+            assertTrue(launch.getComponent().getClassName(), launch.getComponent().getClassName().endsWith("LauncherTouchWiz"));
+        } finally {
+            com.fivecord.ui.LauncherIcon.set(app, "Classic");
+            com.fivecord.util.Palette.set(app, "discord_dark");
+        }
+    }
+
     // ---- threads and forums ------------------------------------------------------------
 
     public void testThreadsAndForums() throws Exception {
@@ -1044,7 +1124,7 @@ public class ScreensTest extends InstrumentationTestCase {
         final Activity c1 = chat1;
         inst.runOnMainSync(new Runnable() { @Override public void run() { c1.finish(); } });
         server.dropMessages = true;
-        app.prefs.setAmoled(true);
+        com.fivecord.util.Palette.set(app, "amoled");
         app.prefs.setCompact(true);
         Activity chat2 = inst.startActivitySync(ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         final ListView l2 = (ListView) chat2.findViewById(R.id.messages);
@@ -1054,7 +1134,7 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(2000);
         shot(chat2, "39_offline_amoled_compact");
         server.dropMessages = false;
-        app.prefs.setAmoled(false);
+        com.fivecord.util.Palette.set(app, "discord_dark");
         app.prefs.setCompact(false);
         final Activity c2 = chat2;
         inst.runOnMainSync(new Runnable() { @Override public void run() { c2.finish(); add.finish(); login.finish(); } });

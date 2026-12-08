@@ -72,20 +72,20 @@ public final class ShareActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getResources().getColor(R.color.bg));
+        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg));
         filter = new EditText(this);
         filter.setHint("Search channels and DMs");
         filter.setSingleLine(true);
-        filter.setTextColor(getResources().getColor(R.color.text_bright));
-        filter.setHintTextColor(getResources().getColor(R.color.text_muted));
-        filter.setBackgroundResource(R.drawable.input_bg);
+        filter.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
+        filter.setHintTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
+        filter.setBackground(com.fivecord.util.Palette.drawable(R.drawable.input_bg));
         int p = (int) (10 * density);
         filter.setPadding(p + 2, p, p + 2, p);
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fl.setMargins(p, p, p, p / 2);
         root.addView(filter, fl);
         empty = new TextView(this);
-        empty.setTextColor(getResources().getColor(R.color.text_muted));
+        empty.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         empty.setPadding(p * 2, p, p * 2, p);
         root.addView(empty);
@@ -212,7 +212,7 @@ public final class ShareActivity extends Activity {
             ImageView av = (ImageView) v.findViewById(R.id.avatar);
             v.findViewById(R.id.badge).setVisibility(View.GONE);
             name.setText(label(c));
-            name.setTextColor(getResources().getColor(R.color.text_bright));
+            name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
             sub.setVisibility(View.VISIBLE);
             sub.setText(sub(c));
             av.setVisibility(View.VISIBLE);

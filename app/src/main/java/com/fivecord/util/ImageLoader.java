@@ -124,7 +124,7 @@ public final class ImageLoader {
             int n = use.size();
             Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(out);
-            c.drawColor(0xFF5865F2);
+            c.drawColor(Palette.get().accent);
             Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
             int h = size / 2;
             android.graphics.Rect[] cells;
@@ -146,7 +146,7 @@ public final class ImageLoader {
                 c.drawBitmap(b, new android.graphics.Rect(sx, sy, sx + sw, sy + sh), d, p);
             }
             Paint line = new Paint();
-            line.setColor(0xFF2B2D31);
+            line.setColor(Palette.get().bgDark);
             line.setStrokeWidth(Math.max(1, size / 40f));
             c.drawLine(h, 0, h, size, line);
             if (n >= 3) c.drawLine(h, h, size, h, line);

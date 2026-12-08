@@ -78,6 +78,7 @@ public final class App extends Application {
 
         gateway.setUseIntents(prefs.useIntents());
         showOverflowButton();
+        com.fivecord.util.Palette.load(this);
 
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) {
@@ -86,8 +87,11 @@ public final class App extends Application {
             @Override public void onActivityStopped(Activity a) {
                 if (--started == 0) onBackground();
             }
-            @Override public void onActivityCreated(Activity a, Bundle b) {}
-            @Override public void onActivityResumed(Activity a) { com.fivecord.ui.FloatingShot.update(a); }
+            @Override public void onActivityCreated(Activity a, Bundle b) { com.fivecord.util.ThemeChrome.onCreated(a); }
+            @Override public void onActivityResumed(Activity a) {
+                com.fivecord.util.ThemeChrome.onResumed(a);
+                com.fivecord.ui.FloatingShot.update(a);
+            }
             @Override public void onActivityPaused(Activity a) {}
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
             @Override public void onActivityDestroyed(Activity a) {}
