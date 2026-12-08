@@ -41,7 +41,12 @@ TOKEN = re.compile(r"[MmZzLlHhVvCcSsQqTtAa]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?
 def normalize(d):
     """Android 5.0's path parser mishandles compact SVG numbers like ".5.5" or "1-2":
     re-emit every command and number separated by a space."""
-    return " ".join(TOKEN.findall(d))
+    out = []
+    for t in TOKEN.findall(d):
+        # leading-dot numbers (".5", "-.82") crash some old parsers: write "0.5", "-0.82"
+        t = re.sub(r"^([-+]?)\.", r"\g<1>0.", t)
+        out.append(t)
+    return " ".join(out)
 
 
 def to_vector(svg):
