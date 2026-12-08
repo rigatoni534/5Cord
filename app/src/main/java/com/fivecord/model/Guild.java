@@ -17,6 +17,8 @@ public final class Guild {
     public boolean muted;
     public final Map<String, Role> roles = new HashMap<>();
     public final List<Channel> channels = new ArrayList<>();
+    public final List<Emoji> emojis = new ArrayList<>();
+    public final List<Sticker> stickers = new ArrayList<>();
     /** Current user's member info in this guild (null until known). */
     public List<String> myRoles;
     public String myNick;
@@ -36,12 +38,32 @@ public final class Guild {
             JSONObject r = roles.optJSONObject(i);
             if (r != null) { Role role = Role.parse(r); g.roles.put(role.id, role); }
         }
+        parseEmojis(g, o.optJSONArray("emojis"));
+        parseStickers(g, o.optJSONArray("stickers"));
         JSONArray chans = o.optJSONArray("channels");
         if (chans != null) for (int i = 0; i < chans.length(); i++) {
             JSONObject c = chans.optJSONObject(i);
             if (c != null) g.channels.add(Channel.parse(c, g.id));
         }
         return g;
+    }
+
+    public static void parseEmojis(Guild g, JSONArray a) {
+        if (a == null) return;
+        g.emojis.clear();
+        for (int i = 0; i < a.length(); i++) {
+            Emoji e = Emoji.parse(a.optJSONObject(i), g.id);
+            if (e != null && e.id != null) g.emojis.add(e);
+        }
+    }
+
+    public static void parseStickers(Guild g, JSONArray a) {
+        if (a == null) return;
+        g.stickers.clear();
+        for (int i = 0; i < a.length(); i++) {
+            Sticker s = Sticker.parse(a.optJSONObject(i), g.id);
+            if (s != null) g.stickers.add(s);
+        }
     }
 
     public String iconUrl(int size) {

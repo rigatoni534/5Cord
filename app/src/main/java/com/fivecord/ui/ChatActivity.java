@@ -39,10 +39,16 @@ import com.fivecord.R;
 import com.fivecord.Store;
 import com.fivecord.model.Attachment;
 import com.fivecord.model.Channel;
+import com.fivecord.model.Emoji;
 import com.fivecord.model.Guild;
 import com.fivecord.model.Message;
+import com.fivecord.model.Reaction;
+import com.fivecord.model.Sticker;
+import com.fivecord.model.User;
 import com.fivecord.net.Api;
 import com.fivecord.net.ApiException;
+import com.fivecord.util.EmojiData;
+import com.fivecord.util.EmojiSpan;
 import com.fivecord.util.ImagePrep;
 import com.fivecord.util.LinkTouch;
 import com.fivecord.util.Markdown;
@@ -54,6 +60,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -86,6 +96,8 @@ public final class ChatActivity extends Activity {
     private boolean canAttach, showAvatars;
     private int avatarPx;
     private Markdown md;
+    private MessageExtras extras;
+    private ImageButton emojiBtn;
     private final Handler handler = new Handler();
     private boolean loadingOlder, reachedTop, loaded, resumed, wasDisconnected;
     private Message replyTo, editing;
@@ -125,6 +137,11 @@ public final class ChatActivity extends Activity {
         thumbMaxW = Math.min(screenW - (int) ((showAvatars ? 90 : 40) * density), (int) (300 * density));
         thumbMaxH = (int) (240 * density);
 
+        extras = new MessageExtras(this, md, reactionHandler);
+        extras.maxW = thumbMaxW;
+        extras.maxH = thumbMaxH;
+        extras.guildId = guildId;
+        new Thread(new Runnable() { @Override public void run() { EmojiData.get(ChatActivity.this); } }, "emoji-preload").start();
         setContentView(R.layout.activity_chat);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         getActionBar().setTitle(getIntent().getStringExtra(EXTRA_TITLE));
@@ -167,6 +184,10 @@ public final class ChatActivity extends Activity {
         });
         empty.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (!loaded) loadInitial(); }
+        });
+        emojiBtn = (ImageButton) findViewById(R.id.emoji);
+        emojiBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openPicker(); }
         });
         attach.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { pickImage(); }
@@ -368,15 +389,49 @@ public final class ChatActivity extends Activity {
                 old.mentionIds.clear(); old.mentionIds.addAll(m.mentionIds);
                 old.mentions.clear(); old.mentions.addAll(m.mentions);
                 old.mentionEveryone = m.mentionEveryone;
+                old.pinned = m.pinned;
                 merged.addAll(m.attachments);
             } else {
-                for (Attachment a : old.attachments) if (!"image/embed".equals(a.contentType)) merged.add(a);
-                for (Attachment a : m.attachments) if ("image/embed".equals(a.contentType)) merged.add(a);
+                // embed-only update (link preview arrived): keep files, replace embed-derived parts
+                for (Attachment a : old.attachments) if (!fromEmbed(a)) merged.add(a);
+                for (Attachment a : m.attachments) if (fromEmbed(a)) merged.add(a);
+                if (m.content != null && m.content.length() == 0 && !old.content.isEmpty()) {
+                    for (Attachment a : m.attachments) if (a.linkUrl != null && old.content.trim().equals(a.linkUrl)) old.content = "";
+                }
             }
+            old.embeds.clear();
+            old.embeds.addAll(m.embeds);
             old.attachments.clear();
             old.attachments.addAll(merged);
             old.rendered = null;
             adapter.notifyDataSetChanged();
+        }
+        @Override public void onReaction(String cid, String mid, Emoji e, String userId, int kind) {
+            if (!channelId.equals(cid)) return;
+            int i = indexOf(mid);
+            if (i < 0) return;
+            Message m = messages.get(i);
+            boolean mine = store.me != null && store.me.id.equals(userId);
+            if (kind == Store.REACTION_REMOVE_ALL) m.reactions.clear();
+            else if (kind == Store.REACTION_REMOVE_EMOJI) m.reactions.remove(m.reaction(e));
+            else {
+                Reaction r = m.reaction(e);
+                if (kind == Store.REACTION_ADD) {
+                    if (mine && r != null && r.me) return; // our own optimistic update already counted it
+                    if (r == null) { r = new Reaction(); r.emoji = e; m.reactions.add(r); }
+                    r.count++;
+                    if (mine) r.me = true;
+                } else {
+                    if (r == null || (mine && !r.me)) return;
+                    r.count--;
+                    if (mine) r.me = false;
+                    if (r.count <= 0) m.reactions.remove(r);
+                }
+            }
+            adapter.notifyDataSetChanged();
+        }
+        @Override public void onEmojisChanged(String gid) {
+            if (gid.equals(guildId)) { for (Message m : messages) m.rendered = null; adapter.notifyDataSetChanged(); }
         }
         @Override public void onMessageDelete(String cid, String id) {
             if (!channelId.equals(cid)) return;
@@ -455,7 +510,7 @@ public final class ChatActivity extends Activity {
     }
 
     private void send() {
-        final String text = input.getText().toString().trim();
+        final String text = convertEmoji(input.getText().toString().trim());
         if (preparing > 0 && pendingImage == null && attachBar.getVisibility() == View.VISIBLE) {
             Toast.makeText(this, "Still preparing the image…", Toast.LENGTH_SHORT).show();
             return;
@@ -561,6 +616,169 @@ public final class ChatActivity extends Activity {
         }
     }
 
+    // ---- emoji, stickers, reactions ------------------------------------------------
+
+    private static final Pattern EMOJI_TOKEN = Pattern.compile("(?<!<)(?<!<a):([\\w+\\-~]{2,32}):");
+    /** Custom emoji picked from the picker by name, so ":name:" maps back to exactly that one. */
+    private final Map<String, Emoji> pickedEmoji = new HashMap<>();
+
+    private static boolean fromEmbed(Attachment a) {
+        return "image/embed".equals(a.contentType) || a.isGifv();
+    }
+
+    private boolean canReact() {
+        Channel c = store.channel(channelId);
+        return c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.ADD_REACTIONS);
+    }
+
+    /** ":name:" -> custom emoji markup or the unicode character, like the official clients do. */
+    String convertEmoji(String text) {
+        if (text.indexOf(':') < 0) return text;
+        EmojiData data = EmojiData.peek();
+        Matcher m = EMOJI_TOKEN.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String name = m.group(1);
+            Emoji e = pickedEmoji.get(name);
+            if (e == null) e = store.findCustomEmoji(name, guildId);
+            String rep = null;
+            if (e != null) rep = e.toMessage();
+            else if (data != null) rep = data.unicode(name);
+            m.appendReplacement(sb, Matcher.quoteReplacement(rep != null ? rep : m.group(0)));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private void openPicker() {
+        new EmojiPicker(this, guildId, input.isEnabled() && editing == null, new EmojiPicker.Listener() {
+            @Override public void onEmoji(Emoji e) {
+                String ins;
+                if (e.isCustom()) { pickedEmoji.put(e.name, e); ins = ":" + e.name + ":"; }
+                else ins = e.name;
+                int st = Math.max(0, input.getSelectionStart()), en = Math.max(0, input.getSelectionEnd());
+                input.getText().replace(Math.min(st, en), Math.max(st, en), ins);
+                input.requestFocus();
+            }
+            @Override public void onSticker(Sticker sk) { sendSticker(sk); }
+        }).show();
+    }
+
+    private void sendSticker(Sticker sk) {
+        if (store.me == null) return;
+        try {
+            final Message local = new Message();
+            local.id = local.nonce = Snowflake.now();
+            local.channelId = channelId;
+            local.guildId = guildId;
+            local.author = store.me;
+            local.content = "";
+            local.pending = true;
+            local.stickers.add(sk);
+            local.referenced = replyTo;
+            JSONObject body = new JSONObject();
+            body.put("sticker_ids", new JSONArray().put(sk.id));
+            body.put("nonce", local.nonce);
+            if (replyTo != null) {
+                JSONObject ref = new JSONObject();
+                ref.put("message_id", replyTo.id);
+                ref.put("channel_id", channelId);
+                if (guildId != null) ref.put("guild_id", guildId);
+                ref.put("fail_if_not_exists", false);
+                body.put("message_reference", ref);
+            }
+            messages.add(local);
+            adapter.notifyDataSetChanged();
+            list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+            setMode(null, null);
+            app.api.post("/channels/" + channelId + "/messages", body, new Api.Callback() {
+                @Override public void onResult(String r) {
+                    try {
+                        Message m = Message.parse(new JSONObject(r));
+                        int i = messages.indexOf(local);
+                        if (i >= 0) { if (indexOf(m.id) >= 0) messages.remove(i); else messages.set(i, m); adapter.notifyDataSetChanged(); }
+                    } catch (Exception ignored) {}
+                }
+                @Override public void onError(ApiException e) {
+                    messages.remove(local);
+                    adapter.notifyDataSetChanged();
+                    Toast.makeText(ChatActivity.this, "Sticker not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private final MessageExtras.ReactionHandler reactionHandler = new MessageExtras.ReactionHandler() {
+        @Override public void toggle(final Message m, final Reaction r) {
+            if (m.pending) return;
+            final boolean adding = !r.me;
+            if (adding && !canReact()) { Toast.makeText(ChatActivity.this, "You can't add reactions here", Toast.LENGTH_SHORT).show(); return; }
+            applyMine(m, r, adding);
+            String path = "/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey() + "/@me";
+            Api.Callback cb = new Api.Callback() {
+                @Override public void onResult(String body) {}
+                @Override public void onError(ApiException e) {
+                    applyMine(m, r, !adding);
+                    Toast.makeText(ChatActivity.this, "Reaction failed: " + e.userMessage(), Toast.LENGTH_SHORT).show();
+                }
+            };
+            if (adding) app.api.put(path, null, cb); else app.api.delete(path, cb);
+        }
+
+        @Override public void addReaction(final Message m) {
+            if (!canReact()) { Toast.makeText(ChatActivity.this, "You can't add reactions here", Toast.LENGTH_SHORT).show(); return; }
+            new EmojiPicker(ChatActivity.this, guildId, false, new EmojiPicker.Listener() {
+                @Override public void onEmoji(Emoji e) {
+                    Reaction r = m.reaction(e);
+                    if (r != null && r.me) return;
+                    if (r == null) { r = new Reaction(); r.emoji = e; }
+                    toggle(m, r);
+                }
+                @Override public void onSticker(Sticker s) {}
+            }).show();
+        }
+
+        @Override public void showWho(Message m, final Reaction r) {
+            app.api.get("/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey() + "?limit=50", new Api.Callback() {
+                @Override public void onResult(String body) {
+                    StringBuilder sb = new StringBuilder();
+                    try {
+                        JSONArray a = new JSONArray(body);
+                        for (int i = 0; i < a.length(); i++) {
+                            User u = User.parse(a.getJSONObject(i));
+                            if (sb.length() > 0) sb.append('\n');
+                            sb.append(store.displayName(guildId, u, null));
+                        }
+                    } catch (Exception ignored) {}
+                    if (r.count > 50) sb.append("\n…and ").append(r.count - 50).append(" more");
+                    if (isFinishing()) return;
+                    new AlertDialog.Builder(ChatActivity.this)
+                            .setTitle((r.emoji.isCustom() ? ":" + r.emoji.name + ":" : r.emoji.name) + "  " + r.count)
+                            .setMessage(sb.length() > 0 ? sb.toString() : "Nobody")
+                            .setPositiveButton("OK", null).show();
+                }
+                @Override public void onError(ApiException e) {
+                    Toast.makeText(ChatActivity.this, e.userMessage(), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    };
+
+    private void applyMine(Message m, Reaction r, boolean add) {
+        if (add) {
+            if (r.me) return;
+            r.me = true;
+            r.count++;
+            if (!m.reactions.contains(r)) m.reactions.add(r);
+        } else {
+            if (!r.me) return;
+            r.me = false;
+            r.count--;
+            if (r.count <= 0) m.reactions.remove(r);
+        }
+        adapter.notifyDataSetChanged();
+    }
+
     // ---- image attachments ---------------------------------------------------------
 
     private void updateAttachButton() {
@@ -653,6 +871,7 @@ public final class ChatActivity extends Activity {
         Channel c = store.channel(channelId);
         boolean canSend = input.isEnabled();
         if (canSend && !m.isSystem()) items.add("Reply");
+        if (!m.isSystem() && canReact()) items.add("Add reaction");
         items.add("Copy text");
         if (mine && !m.isSystem()) items.add("Edit");
         if (mine) items.add("Delete");
@@ -661,6 +880,7 @@ public final class ChatActivity extends Activity {
                     @Override public void onClick(DialogInterface d, int which) {
                         String a = items.get(which);
                         if (a.equals("Reply")) { setMode(m, null); input.requestFocus(); }
+                        else if (a.equals("Add reaction")) reactionHandler.addReaction(m);
                         else if (a.equals("Copy text")) {
                             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                             cm.setPrimaryClip(ClipData.newPlainText("message", m.content));
@@ -745,29 +965,11 @@ public final class ChatActivity extends Activity {
         return out;
     }
 
-    private static String size(long b) {
-        if (b < 1024) return b + " B";
-        if (b < 1024 * 1024) return (b / 1024) + " KB";
-        return String.format(java.util.Locale.US, "%.1f MB", b / (1024f * 1024f));
-    }
-
     private final View.OnLongClickListener rowLongClick = new View.OnLongClickListener() {
         @Override public boolean onLongClick(View v) {
             Object t = v.getTag();
             if (t instanceof Message) showMenu((Message) t);
             return true;
-        }
-    };
-
-    private final View.OnClickListener attachmentClick = new View.OnClickListener() {
-        @Override public void onClick(View v) {
-            Attachment a = (Attachment) v.getTag();
-            if (a.isImage() && a.width > 0) {
-                int maxDim = Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
-                ImageActivity.open(ChatActivity.this, a.sized(maxDim, maxDim), a.url, a.filename);
-            } else if (a.url != null) {
-                LinkTouch.open(ChatActivity.this, a.url);
-            }
         }
     };
 
@@ -836,6 +1038,7 @@ public final class ChatActivity extends Activity {
             CharSequence text = render(m);
             content.setText(text);
             content.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+            EmojiSpan.bind(content, app.images);
             v.setAlpha(m.pending ? 0.55f : 1f);
             if (!m.isSystem() && store.mentionsMe(m) && (store.me == null || m.author == null || !store.me.id.equals(m.author.id))) {
                 v.setBackgroundColor(getResources().getColor(R.color.mention_row));
@@ -844,39 +1047,7 @@ public final class ChatActivity extends Activity {
             }
             v.setPadding((int) (14 * density), (int) (2 * density), (int) (14 * density), (int) ((grouped ? 2 : 4) * density));
 
-            atts.removeAllViews();
-            boolean loadImages = app.prefs.compactImages();
-            for (Attachment a : m.attachments) {
-                if (a.isImage() && loadImages) {
-                    int w = a.width, h = a.height;
-                    if (w <= 0 || h <= 0) { w = thumbMaxW; h = thumbMaxW * 3 / 5; }
-                    float s = Math.min(1f, Math.min(thumbMaxW / (float) w, thumbMaxH / (float) h));
-                    if (w * s < 48 * density) s = Math.min(48 * density / w, thumbMaxH / (float) h);
-                    int dw = Math.max(1, (int) (w * s)), dh = Math.max(1, (int) (h * s));
-                    ImageView iv = new ImageView(ChatActivity.this);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dw, dh);
-                    lp.topMargin = (int) (4 * density);
-                    lp.bottomMargin = (int) (2 * density);
-                    iv.setLayoutParams(lp);
-                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    iv.setBackgroundColor(getResources().getColor(R.color.bg_darker));
-                    iv.setTag(a);
-                    iv.setOnClickListener(attachmentClick);
-                    iv.setContentDescription(a.filename);
-                    atts.addView(iv);
-                    app.images.load(iv, a.sized(dw, dh), dw, dh, false);
-                } else {
-                    TextView tv = new TextView(ChatActivity.this);
-                    tv.setText((a.isImage() ? "🖼 " : "📎 ") + a.filename + (a.size > 0 ? "  (" + size(a.size) + ")" : ""));
-                    tv.setTextColor(0xFF00A8FC);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                    tv.setMinHeight((int) (44 * density));
-                    tv.setGravity(Gravity.CENTER_VERTICAL);
-                    tv.setTag(a);
-                    tv.setOnClickListener(attachmentClick);
-                    atts.addView(tv);
-                }
-            }
+            extras.bind(m, atts, (FlowLayout) v.findViewById(R.id.reactions));
             return v;
         }
     }

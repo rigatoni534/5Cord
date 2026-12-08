@@ -10,6 +10,8 @@ public final class Attachment {
     public String contentType;
     public int width, height;
     public long size;
+    public String videoUrl;  // GIF embeds (Tenor/Giphy): looping MP4
+    public String linkUrl;   // page the embed came from
 
     public static Attachment parse(JSONObject o) {
         Attachment a = new Attachment();
@@ -23,6 +25,8 @@ public final class Attachment {
         a.size = o.optLong("size", 0);
         return a;
     }
+
+    public boolean isGifv() { return "image/gifv".equals(contentType); }
 
     public boolean isImage() {
         if (contentType != null) return contentType.startsWith("image/");

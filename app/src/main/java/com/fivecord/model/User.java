@@ -9,6 +9,8 @@ public final class User {
     public String discriminator;
     public String avatar;
     public boolean bot;
+    /** 0 none, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic (only known for the current user). */
+    public int premiumType;
 
     public static User parse(JSONObject o) {
         if (o == null) return null;
@@ -19,6 +21,7 @@ public final class User {
         u.discriminator = str(o, "discriminator");
         u.avatar = str(o, "avatar");
         u.bot = o.optBoolean("bot", false);
+        u.premiumType = o.optInt("premium_type", 0);
         return u;
     }
 

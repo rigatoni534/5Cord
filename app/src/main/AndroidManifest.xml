@@ -41,6 +41,10 @@
         <activity
             android:name=".ui.ImageActivity"
             android:theme="@style/AppTheme.Image" />
+        <activity
+            android:name=".ui.MediaActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/AppTheme.Image" />
 
         <service
             android:name=".service.GatewayService"

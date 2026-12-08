@@ -3,9 +3,11 @@ package com.fivecord;
 import android.util.LruCache;
 
 import com.fivecord.model.Channel;
+import com.fivecord.model.Emoji;
 import com.fivecord.model.Guild;
 import com.fivecord.model.Message;
 import com.fivecord.model.Role;
+import com.fivecord.model.Sticker;
 import com.fivecord.model.User;
 import com.fivecord.util.Perms;
 import com.fivecord.util.Snowflake;
@@ -35,7 +37,12 @@ public final class Store {
         public void onMessageUpdate(Message m, boolean hasContent) {}
         public void onMessageDelete(String channelId, String messageId) {}
         public void onMembersLoaded(String guildId) {}
+        /** kind: REACTION_ADD / REMOVE / REMOVE_ALL / REMOVE_EMOJI. emoji null for REMOVE_ALL. */
+        public void onReaction(String channelId, String messageId, Emoji emoji, String userId, int kind) {}
+        public void onEmojisChanged(String guildId) {}
     }
+
+    public static final int REACTION_ADD = 0, REACTION_REMOVE = 1, REACTION_REMOVE_ALL = 2, REACTION_REMOVE_EMOJI = 3;
 
     public static final class Member {
         public String nick;
@@ -197,8 +204,56 @@ public final class Store {
         g.icon = partial.icon;
         if (partial.ownerId != null) g.ownerId = partial.ownerId;
         if (!partial.roles.isEmpty()) { g.roles.clear(); g.roles.putAll(partial.roles); }
+        if (!partial.emojis.isEmpty()) { g.emojis.clear(); g.emojis.addAll(partial.emojis); }
+        if (!partial.stickers.isEmpty()) { g.stickers.clear(); g.stickers.addAll(partial.stickers); }
         recomputePerms(g);
         for (Listener l : listeners) { l.onGuildsChanged(); l.onChannelsChanged(g.id); }
+    }
+
+    public void emojisUpdate(String gid, List<Emoji> emojis) {
+        Guild g = guildMap.get(gid);
+        if (g == null) return;
+        g.emojis.clear();
+        g.emojis.addAll(emojis);
+        for (Listener l : listeners) l.onEmojisChanged(gid);
+    }
+
+    public void stickersUpdate(String gid, List<Sticker> stickers) {
+        Guild g = guildMap.get(gid);
+        if (g == null) return;
+        g.stickers.clear();
+        g.stickers.addAll(stickers);
+        for (Listener l : listeners) l.onEmojisChanged(gid);
+    }
+
+    public void reaction(String cid, String mid, Emoji e, String userId, int kind) {
+        for (Listener l : listeners) l.onReaction(cid, mid, e, userId, kind);
+    }
+
+    /** Nitro (any tier) lifts the "only this server's static emoji" rule. */
+    public boolean hasNitro() { return me != null && me.premiumType > 0; }
+
+    /** Whether the current user may send this custom emoji/sticker in a channel of guildId (null = DM). */
+    public boolean canUse(Emoji e, String guildId) {
+        if (!e.isCustom()) return true;
+        if (!e.available) return false;
+        if (hasNitro()) return true;
+        return !e.animated && guildId != null && guildId.equals(e.guildId);
+    }
+
+    public boolean canUse(Sticker s, String guildId) {
+        if (s.guildId == null) return true; // built-in sticker packs
+        if (!s.available) return false;
+        return hasNitro() || (guildId != null && guildId.equals(s.guildId));
+    }
+
+    /** Custom emoji by name for ":name:" typed in a message: this server first, then (Nitro) any. */
+    public Emoji findCustomEmoji(String name, String guildId) {
+        Guild here = guild(guildId);
+        if (here != null) for (Emoji e : here.emojis) if (e.name.equals(name) && canUse(e, guildId)) return e;
+        if (!hasNitro()) return null;
+        for (Guild g : guilds) for (Emoji e : g.emojis) if (e.name.equals(name) && e.available) return e;
+        return null;
     }
 
     public void guildDelete(String id, boolean unavailable) {

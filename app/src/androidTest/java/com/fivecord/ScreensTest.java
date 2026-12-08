@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ScreensTest extends InstrumentationTestCase {
     static final String ME = "100000000000000001", ALICE = "100000000000000002", BOB = "100000000000000003";
     static final String GUILD = "200000000000000001", ROLE_MOD = "200000000000000099";
+    static final String PEPE = "600000000000000001", RICH = "400000000000000051";
     static final String CAT = "300000000000000001", GENERAL = "300000000000000002", NEWS = "300000000000000003",
             SECRET = "300000000000000004", RANDOM = "300000000000000005", DM = "300000000000000010";
 
@@ -207,6 +208,99 @@ public class ScreensTest extends InstrumentationTestCase {
         assertTrue("ack sent", server.acked);
     }
 
+    // ---- embeds, GIFs, emoji, stickers, reactions ------------------------------------
+
+    public void testRichContent() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
+        settle(3000);
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        final int[] richPos = {-1};
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            for (int i = 0; i < list.getCount(); i++) {
+                Object o = list.getItemAtPosition(i);
+                if (o instanceof Message && RICH.equals(((Message) o).id)) richPos[0] = i;
+            }
+            list.setSelectionFromTop(richPos[0], 0);
+        }});
+        assertTrue("rich message loaded", richPos[0] > 0);
+        settle(4000);
+        shot(chat, "12_embed_reactions");
+        // the GIF link text is hidden, only the picture remains
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            Message gif = (Message) list.getItemAtPosition(richPos[0] + 1);
+            assertEquals("", gif.content);
+            assertEquals(1, gif.attachments.size());
+            assertTrue(gif.attachments.get(0).isGifv());
+            list.setSelectionFromTop(richPos[0] + 1, 0);
+        }});
+        settle(4000);
+        shot(chat, "13_gif_emoji_sticker");
+        assertTrue("custom emoji/sticker images requested", server.emojiHits.get() >= 2);
+
+        // tap 👍 (mine) -> DELETE, tap again -> PUT
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelectionFromTop(richPos[0], 0); } });
+        settle(2500);
+        final View[] chip = new View[1];
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (row.getTag() instanceof Message && RICH.equals(((Message) row.getTag()).id)) {
+                    chip[0] = ((android.view.ViewGroup) row.findViewById(R.id.reactions)).getChildAt(0);
+                }
+            }
+            chip[0].performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.reactionCalls.size() >= 1; } }, 60000);
+        assertTrue(server.reactionCalls.get(0), server.reactionCalls.get(0).startsWith("DELETE ") && server.reactionCalls.get(0).endsWith("/reactions/%F0%9F%91%8D/@me"));
+        settle(1500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (row.getTag() instanceof Message && RICH.equals(((Message) row.getTag()).id))
+                    ((android.view.ViewGroup) row.findViewById(R.id.reactions)).getChildAt(0).performClick();
+            }
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.reactionCalls.size() >= 2; } }, 60000);
+        assertTrue(server.reactionCalls.get(1), server.reactionCalls.get(1).startsWith("PUT "));
+
+        // emoji picker: custom server emoji tab is there; pick one into the message box
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.util.EmojiData.peek() != null; } }, 60000);
+        com.fivecord.ui.EmojiPicker.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.emoji).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            com.fivecord.ui.EmojiPicker p = com.fivecord.ui.EmojiPicker.lastShown;
+            return p != null && p.itemCount() > 0;
+        }}, 60000);
+        settle(3000);
+        final com.fivecord.ui.EmojiPicker picker = com.fivecord.ui.EmojiPicker.lastShown;
+        shotView(picker.dialog().getWindow().getDecorView(), "14_emoji_picker");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { picker.pickForTests(0); } });
+        settle(1000);
+        final EditText input = (EditText) chat.findViewById(R.id.input);
+        assertTrue("emoji inserted", input.length() > 0);
+        // typed :aliases: are converted on send
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            input.setText("gg :pepe: :thumbsup:");
+            chat.findViewById(R.id.send).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.posted != null; } }, 60000);
+        JSONObject sent = new JSONObject(server.posted);
+        assertEquals("gg <:pepe:" + PEPE + "> \uD83D\uDC4D", sent.getString("content"));
+        settle(1500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        settle(1500);
+    }
+
     // ---- DM avatars + image upload --------------------------------------------------
 
     public void testDmAvatarsAndUpload() throws Exception {
@@ -322,6 +416,18 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.waitForIdleSync();
     }
 
+    private void shotView(final View root, String name) throws Exception {
+        final Bitmap[] holder = new Bitmap[1];
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            Bitmap bm = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(bm));
+            holder[0] = bm;
+        }});
+        FileOutputStream f = new FileOutputStream(new File(shots, name + ".png"));
+        holder[0].compress(Bitmap.CompressFormat.PNG, 100, f);
+        f.close();
+    }
+
     private void shot(final Activity a, String name) throws Exception {
         final Bitmap[] holder = new Bitmap[1];
         inst.runOnMainSync(new Runnable() { @Override public void run() {
@@ -376,6 +482,9 @@ public class ScreensTest extends InstrumentationTestCase {
         Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY;
         Role mod = new Role(); mod.id = ROLE_MOD; mod.name = "Moderators"; mod.color = 0x2ECC71; mod.position = 1;
         g.roles.put(everyone.id, everyone); g.roles.put(mod.id, mod);
+        com.fivecord.model.Emoji pepe = com.fivecord.model.Emoji.custom(PEPE, "pepe", false);
+        pepe.guildId = GUILD;
+        g.emojis.add(pepe);
         g.myRoles = new ArrayList<>();
         g.channels.add(ch(CAT, Channel.GUILD_CATEGORY, "Text channels", 0, null));
         Channel gen = ch(GENERAL, 0, "general", 0, CAT); gen.lastMessageId = "400000000000000060"; g.channels.add(gen);
@@ -419,7 +528,8 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean olderRequested, acked;
         volatile String posted, uploadPayload, uploadName, uploadType;
         volatile byte[] uploadedFile;
-        final AtomicInteger avatarHits = new AtomicInteger();
+        final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger();
+        final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean customAvatar;
         volatile boolean stopped;
         byte[] png;
@@ -525,6 +635,13 @@ public class ScreensTest extends InstrumentationTestCase {
                 if (path.startsWith("/avatars/" + ALICE + "/a1b2c3d4.png")) customAvatar = true;
                 data = png; type = "image/png";
             }
+            else if (path.startsWith("/emojis/") || path.startsWith("/stickers/")) { emojiHits.incrementAndGet(); data = png; type = "image/png"; }
+            else if (path.contains("/reactions/")) {
+                reactionCalls.add(method + " " + path);
+                if (method.equals("GET")) data = new JSONArray().put(user(BOB, "bob", null)).put(user(ME, "me", "Me")).toString().getBytes("UTF-8");
+                else { code = 204; data = new byte[0]; }
+            }
+            else if (path.endsWith("/sticker-packs")) data = "{\"sticker_packs\":[]}".getBytes("UTF-8");
             else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }
             else if (method.equals("GET") && path.contains("/messages")) {
                 hits.incrementAndGet();
@@ -585,6 +702,31 @@ public class ScreensTest extends InstrumentationTestCase {
             l.add(msg(String.format("4000000000000000%02d", id++), ALICE, "",
                     new JSONObject().put("attachments", new JSONArray().put(file))));
             l.add(msg(String.format("4000000000000000%02d", id++), BOB, "", new JSONObject().put("type", 7)));
+            // rich content: bot embed with reactions, Tenor GIF link, custom + jumbo emoji, sticker
+            JSONObject embed = new JSONObject().put("type", "rich").put("title", "Server status")
+                    .put("url", "https://example.com/status").put("color", 0x57F287)
+                    .put("description", "All systems **operational**. See <#" + RANDOM + "> for details.")
+                    .put("author", new JSONObject().put("name", "Status Bot"))
+                    .put("thumbnail", new JSONObject().put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png").put("width", 600).put("height", 400))
+                    .put("fields", new JSONArray()
+                            .put(new JSONObject().put("name", "Uptime").put("value", "99.98%").put("inline", true))
+                            .put(new JSONObject().put("name", "Latency").put("value", "42 ms").put("inline", true))
+                            .put(new JSONObject().put("name", "Note").put("value", "Maintenance on *Sunday*").put("inline", false)))
+                    .put("footer", new JSONObject().put("text", "Updated")).put("timestamp", "2026-12-08T01:00:00.000000+00:00");
+            JSONArray reacts = new JSONArray()
+                    .put(new JSONObject().put("emoji", new JSONObject().put("name", "\uD83D\uDC4D")).put("count", 3).put("me", true))
+                    .put(new JSONObject().put("emoji", new JSONObject().put("id", PEPE).put("name", "pepe")).put("count", 1).put("me", false));
+            assertEquals(RICH, String.format("4000000000000000%02d", id++));
+            l.add(msg(RICH, BOB, "", new JSONObject().put("embeds", new JSONArray().put(embed)).put("reactions", reacts)));
+            String tenor = "https://tenor.com/view/cat-dance-123";
+            JSONObject gifv = new JSONObject().put("type", "gifv").put("url", tenor)
+                    .put("thumbnail", new JSONObject().put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png").put("width", 600).put("height", 400))
+                    .put("video", new JSONObject().put("url", "http://127.0.0.1:PORT/gif.mp4"));
+            l.add(msg(String.format("4000000000000000%02d", id++), ALICE, tenor, new JSONObject().put("embeds", new JSONArray().put(gifv))));
+            l.add(msg(String.format("4000000000000000%02d", id++), BOB, "nice <:pepe:" + PEPE + "> work", null));
+            l.add(msg(String.format("4000000000000000%02d", id++), BOB, "<:pepe:" + PEPE + "> \uD83C\uDF89", null));
+            l.add(msg(String.format("4000000000000000%02d", id++), ALICE, "", new JSONObject().put("sticker_items",
+                    new JSONArray().put(new JSONObject().put("id", "700000000000000001").put("name", "Wave").put("format_type", 1)))));
             while (l.size() < 50) l.add(msg(String.format("4000000000000000%02d", id++), ME, "Last few messages " + id, null));
             return l;
         }

@@ -74,6 +74,7 @@ public final class Api {
     public void post(String path, JSONObject body, Callback cb) { enqueue("POST", path, body, cb); }
     public void patch(String path, JSONObject body, Callback cb) { enqueue("PATCH", path, body, cb); }
     public void delete(String path, Callback cb) { enqueue("DELETE", path, null, cb); }
+    public void put(String path, JSONObject body, Callback cb) { enqueue("PUT", path, body, cb); }
 
     public void enqueue(final String method, final String path, final JSONObject body, final Callback cb) {
         pool.execute(new Runnable() {
@@ -235,6 +236,8 @@ public final class Api {
             rest = path.substring(m.end());
         }
         rest = SNOWFLAKE.matcher(rest).replaceAll("/:id");
+        // all emoji share one reaction bucket
+        rest = rest.replaceAll("/reactions/[^/]+", "/reactions/:emoji");
         return method + " " + prefix + rest;
     }
 

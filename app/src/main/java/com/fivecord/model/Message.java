@@ -21,6 +21,11 @@ public final class Message {
     public final List<String> mentionRoles = new ArrayList<>();
     public final List<User> mentions = new ArrayList<>();
     public final List<Attachment> attachments = new ArrayList<>();
+    public final List<Embed> embeds = new ArrayList<>();
+    public final List<Sticker> stickers = new ArrayList<>();
+    public final List<Reaction> reactions = new ArrayList<>();
+    public boolean pinned;
+    public String threadId, threadName;  // a thread started from this message
     public Message referenced;     // replied-to message (shallow)
     public String nonce;
     public boolean pending;        // local echo while sending
@@ -59,40 +64,56 @@ public final class Message {
             JSONObject a = at.optJSONObject(i);
             if (a != null) m.attachments.add(Attachment.parse(a));
         }
-        // Image embeds (e.g. a pasted image link) render like attachments.
+        // Image and GIF embeds (a pasted image/Tenor link) render like attachments; the rest are rich embeds.
         JSONArray em = o.optJSONArray("embeds");
+        boolean hideLink = false;
         if (em != null) for (int i = 0; i < em.length(); i++) {
             JSONObject e = em.optJSONObject(i);
             if (e == null) continue;
             String et = e.optString("type");
-            JSONObject img = "image".equals(et) ? e.optJSONObject("thumbnail") : e.optJSONObject("image");
-            if (img == null && "gifv".equals(et)) img = e.optJSONObject("thumbnail");
-            if (img != null && User.str(img, "url") != null) {
-                Attachment a = new Attachment();
-                a.id = m.id + "e" + i;
-                a.filename = "image";
-                a.url = User.str(img, "url");
-                a.proxyUrl = User.str(img, "proxy_url");
-                a.width = img.optInt("width", 0);
-                a.height = img.optInt("height", 0);
-                a.contentType = "image/embed";
-                m.attachments.add(a);
-            } else if (!"image".equals(et) && !"gifv".equals(et)) {
-                // text embed: append title/description so bot/link content is readable
-                String t = User.str(e, "title"), d = User.str(e, "description");
-                if ((t != null || d != null) && !"link".equals(et) && !"article".equals(et) && !"video".equals(et)) {
-                    StringBuilder sb = new StringBuilder(m.content);
-                    if (sb.length() > 0) sb.append('\n');
-                    if (t != null) sb.append("**").append(t).append("**");
-                    if (t != null && d != null) sb.append('\n');
-                    if (d != null) sb.append(d);
-                    m.content = sb.toString();
+            if ("image".equals(et) || "gifv".equals(et)) {
+                Attachment a = Embed.img(e.optJSONObject("thumbnail"), m.id + "e" + i);
+                if (a == null) a = Embed.img(e.optJSONObject("image"), m.id + "e" + i);
+                if (a == null) continue;
+                if ("gifv".equals(et)) {
+                    a.contentType = "image/gifv";
+                    JSONObject v = e.optJSONObject("video");
+                    a.videoUrl = v != null ? (User.str(v, "proxy_url") != null ? User.str(v, "proxy_url") : User.str(v, "url")) : null;
+                    a.filename = "GIF";
                 }
+                a.linkUrl = User.str(e, "url");
+                m.attachments.add(a);
+                // like Discord: a message that is only the GIF/image link shows just the picture
+                if (a.linkUrl != null && m.content.trim().equals(a.linkUrl)) hideLink = true;
+            } else {
+                Embed x = Embed.parse(e, m.id + "e" + i);
+                if (!x.isEmpty()) m.embeds.add(x);
             }
         }
+        if (hideLink) m.content = "";
+        JSONArray st = o.optJSONArray("sticker_items");
+        if (st == null) st = o.optJSONArray("stickers");
+        if (st != null) for (int i = 0; i < st.length(); i++) {
+            Sticker sk = Sticker.parse(st.optJSONObject(i), null);
+            if (sk != null) m.stickers.add(sk);
+        }
+        JSONArray re = o.optJSONArray("reactions");
+        if (re != null) for (int i = 0; i < re.length(); i++) {
+            JSONObject r = re.optJSONObject(i);
+            if (r != null) m.reactions.add(Reaction.parse(r));
+        }
+        m.pinned = o.optBoolean("pinned", false);
+        JSONObject th = o.optJSONObject("thread");
+        if (th != null) m.threadId = User.str(th, "id");
+        m.threadName = th != null ? User.str(th, "name") : null;
         JSONObject ref = o.optJSONObject("referenced_message");
         if (ref != null) m.referenced = parse(ref);
         return m;
+    }
+
+    public Reaction reaction(Emoji e) {
+        for (Reaction r : reactions) if (r.emoji.sameAs(e)) return r;
+        return null;
     }
 
     public boolean isSystem() { return type != 0 && type != 19 && type != 20 && type != 23; }

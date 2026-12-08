@@ -42,6 +42,21 @@ public final class TimeFmt {
         }
     }
 
+    /** ISO-8601 from the API ("2026-12-08T01:00:00.123456+00:00" or "...Z") to epoch ms, or 0. */
+    public static long parseIso(String s) {
+        if (s == null || s.length() < 19) return 0;
+        try {
+            String base = s.substring(0, 19);
+            String zone = "+0000";
+            int z = Math.max(s.lastIndexOf('+'), s.lastIndexOf('-'));
+            if (z > 18) zone = s.substring(z).replace(":", "");
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US);
+            return f.parse(base + zone).getTime();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private static boolean sameDay(Calendar a, Calendar b) {
         return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }

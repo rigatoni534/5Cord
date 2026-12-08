@@ -67,8 +67,12 @@
             android:inputType="textCapSentences|textMultiLine|textShortMessage"
             android:textColor="@color/text_bright" android:textColorHint="@color/text_muted"
             android:textSize="16sp" android:importantForAutofill="no" />
+        <ImageButton android:id="@+id/emoji" android:layout_width="44dp"
+            android:layout_height="48dp" android:layout_marginLeft="4dp"
+            android:background="@drawable/row_bg" android:contentDescription="Emoji and stickers"
+            android:src="@drawable/ic_emoji" />
         <ImageButton android:id="@+id/send" android:layout_width="52dp"
-            android:layout_height="48dp" android:layout_marginLeft="6dp"
+            android:layout_height="48dp" android:layout_marginLeft="2dp"
             android:background="@drawable/row_bg" android:contentDescription="Send"
             android:src="@drawable/ic_send" />
     </LinearLayout>

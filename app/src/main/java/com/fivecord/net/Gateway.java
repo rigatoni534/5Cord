@@ -11,6 +11,7 @@ import android.util.Log;
 
 import com.fivecord.Store;
 import com.fivecord.model.Channel;
+import com.fivecord.model.Emoji;
 import com.fivecord.model.Guild;
 import com.fivecord.model.Message;
 import com.fivecord.model.Role;
@@ -48,7 +49,9 @@ public final class Gateway {
     private static final String TAG = "5Cord/Gateway";
     private static final String DEFAULT_URL = "wss://gateway.discord.gg";
     // GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
-    private static final int INTENTS = (1) | (1 << 9) | (1 << 12) | (1 << 15);
+    // GUILDS, GUILD_EMOJIS_AND_STICKERS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS, GUILD_MESSAGE_TYPING,
+    // DIRECT_MESSAGES, DIRECT_MESSAGE_REACTIONS, DIRECT_MESSAGE_TYPING, MESSAGE_CONTENT
+    private static final int INTENTS = (1) | (1 << 3) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
     // DEDUPE_USER_OBJECTS: users are sent once in READY.users instead of per channel.
     private static final int CAPABILITIES = 1 << 4;
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -509,6 +512,32 @@ public final class Gateway {
                 final String mid = d.optString("message_id");
                 final int mc = d.optInt("mention_count", 0);
                 main.post(new Runnable() { @Override public void run() { store.messageAck(cid, mid, mc); } });
+                break;
+            }
+            case "MESSAGE_REACTION_ADD": case "MESSAGE_REACTION_REMOVE":
+            case "MESSAGE_REACTION_REMOVE_ALL": case "MESSAGE_REACTION_REMOVE_EMOJI": {
+                final String cid = d.optString("channel_id");
+                final String mid = d.optString("message_id");
+                final String uid = User.str(d, "user_id");
+                final Emoji e = Emoji.parse(d.optJSONObject("emoji"), null);
+                final int kind = t.equals("MESSAGE_REACTION_ADD") ? Store.REACTION_ADD
+                        : t.equals("MESSAGE_REACTION_REMOVE") ? Store.REACTION_REMOVE
+                        : t.equals("MESSAGE_REACTION_REMOVE_ALL") ? Store.REACTION_REMOVE_ALL : Store.REACTION_REMOVE_EMOJI;
+                main.post(new Runnable() { @Override public void run() { store.reaction(cid, mid, e, uid, kind); } });
+                break;
+            }
+            case "GUILD_EMOJIS_UPDATE": {
+                final Guild tmp = new Guild();
+                tmp.id = d.optString("guild_id");
+                Guild.parseEmojis(tmp, d.optJSONArray("emojis"));
+                main.post(new Runnable() { @Override public void run() { store.emojisUpdate(tmp.id, tmp.emojis); } });
+                break;
+            }
+            case "GUILD_STICKERS_UPDATE": {
+                final Guild tmp = new Guild();
+                tmp.id = d.optString("guild_id");
+                Guild.parseStickers(tmp, d.optJSONArray("stickers"));
+                main.post(new Runnable() { @Override public void run() { store.stickersUpdate(tmp.id, tmp.stickers); } });
                 break;
             }
             case "GUILD_MEMBERS_CHUNK": {

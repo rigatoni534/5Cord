@@ -16,6 +16,10 @@ public final class Perms {
     public static final long MANAGE_MESSAGES = 1L << 13;
     public static final long ATTACH_FILES = 1L << 15;
     public static final long READ_MESSAGE_HISTORY = 1L << 16;
+    public static final long ADD_REACTIONS = 1L << 6;
+    public static final long MANAGE_THREADS = 1L << 34;
+    public static final long SEND_MESSAGES_IN_THREADS = 1L << 38;
+    public static final long CHANGE_NICKNAME = 1L << 26;
     public static final long ALL = -1L;
 
     private Perms() {}

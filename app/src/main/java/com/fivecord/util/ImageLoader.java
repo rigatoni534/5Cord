@@ -103,7 +103,46 @@ public final class ImageLoader {
         }});
     }
 
-    private Bitmap fetch(String url, int maxW, int maxH, boolean circle) {
+    public interface Got { void got(Bitmap b); }
+
+    /** Cached bitmap with transparency (emoji, stickers), or null. */
+    public Bitmap peek(String url) { return url == null ? null : mem.get(url + "#a"); }
+
+    /** Load a transparent image (emoji/sticker) and hand it to cb on the main thread (not called on failure). */
+    public void get(final String url, final int maxW, final int maxH, final Got cb) {
+        if (url == null) return;
+        final String key = url + "#a";
+        Bitmap cached = mem.get(key);
+        if (cached != null) { cb.got(cached); return; }
+        synchronized (failed) { if (failed.contains(key)) return; }
+        pool.execute(new Runnable() { @Override public void run() {
+            Bitmap b = mem.get(key);
+            if (b == null) {
+                b = fetch(url, maxW, maxH, false, true);
+                if (b == null) { synchronized (failed) { failed.add(key); } return; }
+                mem.put(key, b);
+            }
+            final Bitmap bm = b;
+            main.post(new Runnable() { @Override public void run() { cb.got(bm); } });
+        }});
+    }
+
+    /** Like load(), but keeps transparency (stickers, emoji in grids). */
+    public void loadAlpha(final ImageView iv, final String url, final int maxW, final int maxH) {
+        final String key = url + "#a";
+        iv.setTag(R.id.tag_image_url, key);
+        Bitmap cached = url == null ? null : mem.get(key);
+        if (cached != null) { iv.setImageBitmap(cached); return; }
+        iv.setImageDrawable(null);
+        if (url == null) return;
+        get(url, maxW, maxH, new Got() { @Override public void got(Bitmap b) {
+            if (key.equals(iv.getTag(R.id.tag_image_url))) iv.setImageBitmap(b);
+        }});
+    }
+
+    private Bitmap fetch(String url, int maxW, int maxH, boolean circle) { return fetch(url, maxW, maxH, circle, false); }
+
+    private Bitmap fetch(String url, int maxW, int maxH, boolean circle, boolean alpha) {
         byte[] data;
         try {
             Response r = Http.client(ctx).newCall(new Request.Builder().url(url).build()).execute();
@@ -126,7 +165,7 @@ public final class ImageLoader {
             while (o.outWidth / (sample * 2) >= maxW && o.outHeight / (sample * 2) >= maxH) sample *= 2;
             o = new BitmapFactory.Options();
             o.inSampleSize = sample;
-            o.inPreferredConfig = circle ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+            o.inPreferredConfig = circle || alpha ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
             Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (b == null) return null;
             if (b.getWidth() > maxW * 3 / 2 || b.getHeight() > maxH * 3 / 2) {

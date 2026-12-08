@@ -39,6 +39,10 @@
 
             <LinearLayout android:id="@+id/attachments" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:orientation="vertical" />
+
+            <com.fivecord.ui.FlowLayout android:id="@+id/reactions" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:paddingTop="4dp" android:paddingBottom="2dp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

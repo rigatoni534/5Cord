@@ -47,19 +47,55 @@ public final class Markdown {
     private final Context ctx;
     private final Store store;
     private Message msg;
+    private int emojiPx;
+    private final float density;
+    private static final Pattern CUSTOM_EMOJI = Pattern.compile("<a?:\\w{1,32}:\\d{15,21}>");
 
     public Markdown(Context ctx, Store store) {
         this.ctx = ctx;
         this.store = store;
+        this.density = ctx.getResources().getDisplayMetrics().density;
+    }
+
+    /** True when the text is only emoji (custom or unicode, up to 27): Discord shows these large. */
+    public static boolean onlyEmoji(String s) {
+        if (s == null) return false;
+        String rest = CUSTOM_EMOJI.matcher(s).replaceAll("\u0001");
+        int count = 0;
+        for (int i = 0; i < rest.length(); ) {
+            int cp = rest.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isWhitespace(cp)) continue;
+            if (cp == 1) { count++; continue; }
+            if (cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x1F3FB && cp <= 0x1F3FF) || cp == 0x20E3
+                    || (cp >= 0xE0020 && cp <= 0xE007F)) continue; // joiners, variation selectors, skin tones, keycaps, tags
+            if (cp >= 0x1F1E6 && cp <= 0x1F1FF) { count++; continue; } // flags (pairs count double, fine)
+            if (cp < 0x2100 || Character.isLetterOrDigit(cp)) return false;
+            int type = Character.getType(cp);
+            if (type != Character.OTHER_SYMBOL && type != Character.MATH_SYMBOL && type != Character.UNASSIGNED) return false;
+            count++;
+        }
+        return count > 0 && count <= 27;
     }
 
     public CharSequence render(Message m) {
         msg = m;
         SpannableStringBuilder out = new SpannableStringBuilder();
         String s = m.content == null ? "" : m.content;
+        boolean jumbo = onlyEmoji(s);
+        emojiPx = (int) ((jumbo ? 44 : 22) * density);
         parse(s, 0, s.length(), out, 0, true);
+        if (jumbo) out.setSpan(new RelativeSizeSpan(2f), 0, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         msg = null;
         return out;
+    }
+
+    /** Render arbitrary markdown (embed descriptions and fields) with the same rules. */
+    public CharSequence render(String s, String guildId) {
+        Message m = new Message();
+        m.content = s;
+        m.guildId = guildId;
+        return render(m);
     }
 
     /** Plain one-line preview (reply bar, notifications). */
@@ -242,8 +278,10 @@ public final class Markdown {
             out.append(label);
             span(out, st, new ForegroundColorSpan(MENTION_FG), new BackgroundColorSpan(MENTION_BG));
         } else if (m.group(3) != null) {
+            boolean big = emojiPx > 30 * density;
+            com.fivecord.model.Emoji e = com.fivecord.model.Emoji.custom(m.group(4), m.group(3), m.group(0).startsWith("<a:"));
             out.append(':').append(m.group(3)).append(':');
-            span(out, st, new ForegroundColorSpan(0xFFB5BAC1));
+            span(out, st, new EmojiSpan(e.url(big ? 128 : 64), m.group(3), emojiPx));
         } else if (m.group(5) != null) {
             long secs;
             try { secs = Long.parseLong(m.group(5)); } catch (NumberFormatException e) { secs = 0; }
