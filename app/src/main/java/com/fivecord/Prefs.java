@@ -18,8 +18,8 @@ public final class Prefs {
     public boolean notificationsEnabled() { return sp.getBoolean("notify_service", true); }
     public void setNotificationsEnabled(boolean b) { sp.edit().putBoolean("notify_service", b).apply(); }
 
-    public boolean useIntents() { return sp.getBoolean("use_intents", true); }
-    public void setUseIntents(boolean b) { sp.edit().putBoolean("use_intents", b).apply(); }
+    public boolean useIntents() { return sp.getBoolean("use_intents_v3", false); }
+    public void setUseIntents(boolean b) { sp.edit().putBoolean("use_intents_v3", b).apply(); }
 
     public boolean autoUpdateCheck() { return sp.getBoolean("auto_update", true); }
     public void setAutoUpdateCheck(boolean b) { sp.edit().putBoolean("auto_update", b).apply(); }
@@ -53,6 +53,14 @@ public final class Prefs {
     /** Compact chat: no profile pictures, name and message on tighter rows. */
     public boolean compact() { return sp.getBoolean("compact", false); }
     public void setCompact(boolean b) { sp.edit().putBoolean("compact", b).apply(); }
+
+    /** Play GIFs, animated stickers and GIF videos inline: 0 always, 1 on Wi-Fi only, 2 never. */
+    public int gifMode() { return sp.getInt("gif_mode", 0); }
+    public void setGifMode(int m) { sp.edit().putInt("gif_mode", m).apply(); }
+
+    /** Data saver: on mobile data, pictures load only when tapped. */
+    public boolean dataSaver() { return sp.getBoolean("data_saver", false); }
+    public void setDataSaver(boolean b) { sp.edit().putBoolean("data_saver", b).apply(); }
 
     // ---- accounts ----------------------------------------------------------------
 

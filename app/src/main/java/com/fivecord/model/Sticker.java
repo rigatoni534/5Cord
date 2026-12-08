@@ -23,8 +23,20 @@ public final class Sticker {
         return s;
     }
 
-    /** Lottie stickers (most built-in ones) are vector animations we can't draw. */
-    public boolean drawable() { return format != LOTTIE; }
+    /** Every format can be shown now (Lottie through util.anim.Lottie). */
+    public boolean drawable() { return true; }
+
+    /**
+     * The animated file: Lottie JSON or APNG from the CDN, GIF from the media proxy (GIF
+     * stickers aren't on the CDN).
+     */
+    public String animUrl() {
+        switch (format) {
+            case LOTTIE: return User.cdn + "/stickers/" + id + ".json";
+            case GIF: return (User.cdn.contains("cdn.discordapp.com") ? "https://media.discordapp.net" : User.cdn) + "/stickers/" + id + ".gif";
+            default: return User.cdn + "/stickers/" + id + ".png";
+        }
+    }
 
     /** PNG (first frame for APNG/GIF), via the media proxy so it is resized server-side. */
     public String url(int size) {

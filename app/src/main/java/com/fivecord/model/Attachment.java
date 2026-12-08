@@ -28,6 +28,19 @@ public final class Attachment {
 
     public boolean isGifv() { return "image/gifv".equals(contentType); }
 
+    /** A real .gif file (attachment or image link) that can be animated inline. */
+    public boolean isGif() {
+        if ("image/gif".equals(contentType)) return true;
+        if (filename != null && filename.toLowerCase(java.util.Locale.ROOT).endsWith(".gif")) return true;
+        if ("image/embed".equals(contentType) && url != null) {
+            String u = url.toLowerCase(java.util.Locale.ROOT);
+            int q = u.indexOf('?');
+            if (q >= 0) u = u.substring(0, q);
+            return u.endsWith(".gif");
+        }
+        return false;
+    }
+
     public boolean isImage() {
         if (contentType != null) return contentType.startsWith("image/");
         String f = filename.toLowerCase(java.util.Locale.ROOT);

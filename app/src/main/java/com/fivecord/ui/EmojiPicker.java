@@ -349,7 +349,7 @@ public final class EmojiPicker {
         @Override public int getViewTypeCount() { return 2; }
         @Override public int getItemViewType(int p) {
             Object o = items.get(p);
-            return o instanceof EmojiData.Entry || (o instanceof Sticker && !((Sticker) o).drawable()) ? 0 : 1;
+            return o instanceof EmojiData.Entry ? 0 : 1;
         }
 
         @Override public View getView(int pos, View v, ViewGroup parent) {
@@ -380,7 +380,7 @@ public final class EmojiPicker {
             iv.setBackgroundResource(R.drawable.row_bg);
             if (sticker) {
                 Sticker s = (Sticker) o;
-                app.images.loadAlpha(iv, s.url(160), cell, cell);
+                MessageExtras.bindSticker(act, iv, s, cell);
                 iv.setAlpha(store.canUse(s, guildId) ? 1f : 0.35f);
             } else {
                 Emoji e = (Emoji) o;

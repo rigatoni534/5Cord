@@ -15,6 +15,7 @@ public final class Guild {
     public String ownerId;
     public boolean unavailable;
     public boolean muted;
+    public int memberCount = -1;
     public final Map<String, Role> roles = new HashMap<>();
     public final List<Channel> channels = new ArrayList<>();
     /** Active threads (READY / GUILD_CREATE / THREAD_* events); kept apart from channels. */
@@ -34,6 +35,7 @@ public final class Guild {
         g.name = src.optString("name", o.optString("name", "Server"));
         g.icon = User.str(src, "icon");
         g.ownerId = User.str(src, "owner_id");
+        g.memberCount = o.optInt("member_count", src.optInt("member_count", -1));
         if (g.ownerId == null) g.ownerId = User.str(o, "owner_id");
         JSONArray roles = o.optJSONArray("roles");
         if (roles != null) for (int i = 0; i < roles.length(); i++) {

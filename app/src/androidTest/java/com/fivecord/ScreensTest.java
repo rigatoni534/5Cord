@@ -1029,6 +1029,65 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.waitForIdleSync();
     }
 
+    /** Lottie stickers, APNG and GIF frames render (contact sheet saved as 40_anim.png). */
+    public void testAnimations() throws Exception {
+        android.content.res.AssetManager am = inst.getContext().getAssets();
+        String[] files = am.list("anim");
+        java.util.List<com.fivecord.util.anim.AnimDrawable.Frames> list = new java.util.ArrayList<>();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (String f : files) {
+            java.io.InputStream in = am.open("anim/" + f);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            long t0 = android.os.SystemClock.uptimeMillis();
+            Object[] src = com.fivecord.util.anim.AnimLoader.decode(bo.toByteArray());
+            assertNotNull("decode " + f, src);
+            Object o = src[0];
+            com.fivecord.util.anim.AnimDrawable.Frames fr = o instanceof com.fivecord.util.anim.ApngFrames.Data
+                    ? new com.fivecord.util.anim.ApngFrames((com.fivecord.util.anim.ApngFrames.Data) o)
+                    : (com.fivecord.util.anim.AnimDrawable.Frames) o;
+            assertTrue("animated " + f, fr.duration() > 0);
+            android.util.Log.i("5Cord/AnimTest", f + " parsed in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms, "
+                    + fr.width() + "x" + fr.height() + " " + fr.duration() + " ms");
+            list.add(fr);
+            names.add(f);
+        }
+        int cell = 160, cols = 4;
+        Bitmap sheet = Bitmap.createBitmap(cell * cols, cell * list.size(), Bitmap.Config.ARGB_8888);
+        Canvas sc = new Canvas(sheet);
+        sc.drawColor(0xFF313338);
+        for (int i = 0; i < list.size(); i++) {
+            com.fivecord.util.anim.AnimDrawable.Frames fr = list.get(i);
+            long renderMs = 0;
+            boolean anyDiff = false;
+            int[] prevPx = null;
+            for (int k = 0; k < cols; k++) {
+                long t = (fr.duration() * k / cols + 137 * k) % fr.duration();
+                Bitmap b = Bitmap.createBitmap(fr.width(), fr.height(), Bitmap.Config.ARGB_8888);
+                long t0 = android.os.SystemClock.uptimeMillis();
+                fr.render(new Canvas(b), t);
+                renderMs += android.os.SystemClock.uptimeMillis() - t0;
+                int[] px = new int[b.getWidth() * b.getHeight()];
+                b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+                int opaque = 0;
+                for (int p : px) if ((p >>> 24) != 0) opaque++;
+                assertTrue(names.get(i) + " frame " + k + " is empty", opaque > px.length / 100);
+                if (prevPx != null && !Arrays.equals(prevPx, px)) anyDiff = true;
+                prevPx = px;
+                float s = Math.min(cell / (float) b.getWidth(), cell / (float) b.getHeight());
+                Bitmap sb = Bitmap.createScaledBitmap(b, Math.max(1, (int) (b.getWidth() * s)), Math.max(1, (int) (b.getHeight() * s)), true);
+                sc.drawBitmap(sb, k * cell, i * cell, null);
+            }
+            assertTrue(names.get(i) + " doesn't move", anyDiff);
+            android.util.Log.i("5Cord/AnimTest", names.get(i) + " avg render " + (renderMs / cols) + " ms/frame");
+        }
+        FileOutputStream f = new FileOutputStream(new File(shots, "40_anim.png"));
+        sheet.compress(Bitmap.CompressFormat.PNG, 100, f);
+        f.close();
+    }
+
     private void shotView(final View root, String name) throws Exception {
         final Bitmap[] holder = new Bitmap[1];
         inst.runOnMainSync(new Runnable() { @Override public void run() {

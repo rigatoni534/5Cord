@@ -85,13 +85,14 @@ public final class Gateway {
     private long lastHeartbeat;
     private long backoff = 1000;
     private boolean wantConnected;
-    private boolean useIntents = true;
+    private boolean useIntents = false;
     private boolean networkUp = true;
     private Inflater inflater;
     private final ByteArrayOutputStream zbuf = new ByteArrayOutputStream(64 * 1024);
     private final byte[] inflateChunk = new byte[32 * 1024];
     private final Set<String> requestedMembers = new HashSet<>();
     private String myId;
+    private String lastSubscribed;
 
     public Gateway(Context ctx, Store store, Events events) {
         this.ctx = ctx.getApplicationContext();
@@ -215,8 +216,9 @@ public final class Gateway {
     }
 
     /**
-     * Subscribe to a channel's member sidebar (op 14, what the official client sends when the
-     * member list is opened). ranges: how many blocks of 100 rows to keep (max 3).
+     * Subscribe to a channel's member sidebar, typing, activities and threads (op 37 "guild
+     * subscriptions bulk", which replaced op 14 in the official clients). ranges: how many
+     * blocks of 100 rows to keep (max 3).
      */
     public void requestMemberList(final String guildId, final String channelId, final int blocks) {
         h.post(new Runnable() { @Override public void run() {
@@ -224,14 +226,24 @@ public final class Gateway {
             try {
                 JSONArray ranges = new JSONArray();
                 for (int i = 0; i < Math.min(3, Math.max(1, blocks)); i++) ranges.put(new JSONArray().put(i * 100).put(i * 100 + 99));
-                JSONObject d = new JSONObject();
-                d.put("guild_id", guildId);
-                d.put("typing", true);
-                d.put("activities", true);
-                d.put("threads", true);
-                d.put("channels", new JSONObject().put(channelId, ranges));
-                send(14, d);
-            } catch (Exception e) { Log.w(TAG, "op14", e); }
+                JSONObject g = new JSONObject();
+                g.put("typing", true);
+                g.put("activities", true);
+                g.put("threads", true);
+                if (channelId != null) g.put("channels", new JSONObject().put(channelId, ranges));
+                send(37, new JSONObject().put("subscriptions", new JSONObject().put(guildId, g)));
+                lastSubscribed = guildId;
+            } catch (Exception e) { Log.w(TAG, "op37", e); }
+        }});
+    }
+
+    /** Ask for a channel's member and online counts (op 39 → CHANNEL_MEMBER_COUNT_UPDATE). */
+    public void requestChannelCounts(final String guildId, final String channelId) {
+        h.post(new Runnable() { @Override public void run() {
+            if (ws == null || guildId == null || channelId == null) return;
+            try {
+                send(39, new JSONObject().put("guild_id", guildId).put("channel_id", channelId));
+            } catch (Exception e) { Log.w(TAG, "op39", e); }
         }});
     }
 
@@ -434,7 +446,14 @@ public final class Gateway {
             d.put("capabilities", CAPABILITIES);
             d.put("properties", props);
             d.put("compress", false);
-            d.put("large_threshold", 50);
+            // What the official clients send: no intents for user accounts, the default
+            // large_threshold, and an "unknown" presence so the server keeps the saved status.
+            d.put("large_threshold", 250);
+            d.put("presence", new JSONObject().put("status", "unknown").put("since", 0)
+                    .put("activities", new JSONArray()).put("afk", false));
+            JSONObject cs = new JSONObject();
+            cs.put("guild_versions", new JSONObject());
+            d.put("client_state", cs);
             if (useIntents) d.put("intents", INTENTS);
             send(2, d);
         } catch (Exception e) { Log.e(TAG, "identify", e); }
@@ -679,6 +698,12 @@ public final class Gateway {
                 final String status = d.optString("status", "offline");
                 final String act = activityText(d.optJSONArray("activities"));
                 main.post(new Runnable() { @Override public void run() { store.presenceUpdate(uid, status, act); } });
+                break;
+            }
+            case "CHANNEL_MEMBER_COUNT_UPDATE": {
+                final String gid = User.str(d, "guild_id"), cid = User.str(d, "channel_id");
+                final int mc = d.optInt("member_count", -1), pc = d.optInt("presence_count", -1);
+                if (cid != null) main.post(new Runnable() { @Override public void run() { store.channelCounts(gid, cid, mc, pc); } });
                 break;
             }
             case "READY_SUPPLEMENTAL": {
@@ -956,6 +981,13 @@ public final class Gateway {
             if (rel != null) r.relationships.add(rel);
         }
         readPresences(d.optJSONArray("presences"), r.presences, r.activities);
+        // With DEDUPE_USER_OBJECTS the presences come in merged_presences instead.
+        JSONObject mp = d.optJSONObject("merged_presences");
+        if (mp != null) {
+            readPresences(mp.optJSONArray("friends"), r.presences, r.activities);
+            JSONArray gp = mp.optJSONArray("guilds");
+            if (gp != null) for (int i = 0; i < gp.length() && r.presences.size() < 20000; i++) readPresences(gp.optJSONArray(i), r.presences, r.activities);
+        }
 
         JSONObject us = d.optJSONObject("user_settings");
         if (us != null && us.has("status")) {

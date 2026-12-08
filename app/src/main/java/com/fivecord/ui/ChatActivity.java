@@ -175,8 +175,7 @@ public final class ChatActivity extends Activity {
         setContentView(R.layout.activity_chat);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         getActionBar().setTitle(getIntent().getStringExtra(EXTRA_TITLE));
-        Guild g = store.guild(guildId);
-        if (g != null) getActionBar().setSubtitle(g.name);
+        updateSubtitle();
 
         list = (ListView) findViewById(R.id.messages);
         status = (TextView) findViewById(R.id.status);
@@ -252,8 +251,16 @@ public final class ChatActivity extends Activity {
         }
     }
 
+    /** Typing/activity events and the online count for this channel (what the official client asks for). */
+    private void subscribeGuild() {
+        if (guildId == null || store.state != Store.ConnState.CONNECTED) return;
+        app.gateway.requestMemberList(guildId, channelId, 1);
+        app.gateway.requestChannelCounts(guildId, channelId);
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        subscribeGuild();
         resumed = true;
         store.addListener(listener);
         store.openChannelId = channelId;
@@ -575,13 +582,24 @@ public final class ChatActivity extends Activity {
 
     // ---- live events -------------------------------------------------------------
 
+    /** Server name plus "N online · M members" once the gateway tells us (op 39). */
+    void updateSubtitle() {
+        Guild g = store.guild(guildId);
+        if (g == null) return;
+        String counts = store.countsText(guildId, channelId);
+        getActionBar().setSubtitle(counts != null ? g.name + " · " + counts : g.name);
+    }
+
     private final Store.Listener listener = new Store.Listener() {
+        @Override public void onChannelCounts(String cid) { if (channelId.equals(cid)) updateSubtitle(); }
+        @Override public void onMemberList(String gid) { if (gid.equals(guildId)) updateSubtitle(); }
         @Override public void onTyping(String cid) {
             if (channelId.equals(cid)) updateTyping();
         }
         @Override public void onStateChanged() {
             updateStatus();
             if (store.state == Store.ConnState.CONNECTED) {
+                subscribeGuild();
                 if (wasDisconnected) { wasDisconnected = false; fillGap(); }
             } else if (store.state == Store.ConnState.DISCONNECTED) wasDisconnected = true;
         }

@@ -133,6 +133,9 @@ public final class MembersActivity extends Activity {
             if (ml != null) {
                 for (Store.ListItem x : ml.items) if (x != null) rows.add(x);
                 getActionBar().setTitle("Members — " + ml.memberCount);
+                Channel c = store.channel(channelId);
+                String counts = store.countsText(guildId, channelId);
+                if (counts != null) getActionBar().setSubtitle(c != null ? c.title() + " · " + ml.onlineCount + " online" : ml.onlineCount + " online");
             }
         } else {
             Channel c = store.channel(channelId);

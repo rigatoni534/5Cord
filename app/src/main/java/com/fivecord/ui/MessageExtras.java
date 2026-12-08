@@ -23,6 +23,9 @@ import com.fivecord.model.Reaction;
 import com.fivecord.model.Sticker;
 import com.fivecord.util.EmojiSpan;
 import com.fivecord.util.LinkTouch;
+import com.fivecord.util.Net;
+import com.fivecord.util.anim.AnimLoader;
+import com.fivecord.util.anim.VideoLoop;
 import com.fivecord.util.Markdown;
 import com.fivecord.util.TimeFmt;
 
@@ -58,7 +61,7 @@ final class MessageExtras {
 
     void bind(Message m, LinearLayout atts, FlowLayout reactRow) {
         atts.removeAllViews();
-        boolean loadImages = app.prefs.compactImages();
+        boolean loadImages = Net.autoLoadImages(act);
         for (Attachment a : m.attachments) atts.addView(attachment(a, loadImages, maxW, maxH));
         for (Embed e : m.embeds) atts.addView(embed(e, loadImages));
         for (Sticker s : m.stickers) atts.addView(sticker(s));
@@ -93,41 +96,60 @@ final class MessageExtras {
     // ---- attachments -------------------------------------------------------------
 
     View attachment(final Attachment a, boolean loadImages, int maxW, int maxH) {
-        if (a.isImage() && loadImages) {
+        boolean imagesOn = app.prefs.compactImages();
+        if (a.isImage() && imagesOn) {
             int w = a.width, h = a.height;
             if (w <= 0 || h <= 0) { w = maxW; h = maxW * 3 / 5; }
             float s = Math.min(1f, Math.min(maxW / (float) w, maxH / (float) h));
             if (w * s < 48 * density) s = Math.min(48 * density / w, maxH / (float) h);
-            int dw = Math.max(1, (int) (w * s)), dh = Math.max(1, (int) (h * s));
-            ImageView iv = new ImageView(act);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setBackgroundColor(act.getResources().getColor(R.color.bg_darker));
-            iv.setContentDescription(a.filename);
-            app.images.load(iv, a.sized(dw, dh), dw, dh, false);
-            View out = iv;
-            boolean gif = a.isGifv() || "image/gif".equals(a.contentType) || (a.filename != null && a.filename.toLowerCase().endsWith(".gif"));
-            if (gif) {
-                FrameLayout f = new FrameLayout(act);
-                f.addView(iv, new FrameLayout.LayoutParams(dw, dh));
-                TextView badge = new TextView(act);
-                badge.setText("GIF");
-                badge.setGravity(Gravity.CENTER_VERTICAL);
-                badge.setCompoundDrawables(Icons.get(act, R.drawable.mi_play_arrow, Color.WHITE, 14), null, null, null);
-                badge.setCompoundDrawablePadding(dp(2));
-                badge.setTextColor(Color.WHITE);
-                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                badge.setTypeface(Typeface.DEFAULT_BOLD);
-                badge.setBackgroundResource(R.drawable.badge_dark);
-                badge.setPadding(dp(6), dp(2), dp(6), dp(2));
-                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT);
-                blp.setMargins(dp(4), dp(4), dp(4), dp(4));
-                f.addView(badge, blp);
-                out = f;
+            final int dw = Math.max(1, (int) (w * s)), dh = Math.max(1, (int) (h * s));
+            boolean animate = Net.animate(act);
+            final boolean gif = a.isGifv() || a.isGif();
+            View out;
+            final ImageView iv;
+            if (a.isGifv() && a.videoUrl != null && animate && loadImages) {
+                // Tenor / GIPHY: a muted looping video, the still shows until it plays
+                VideoLoop vl = new VideoLoop(act);
+                vl.setBackgroundColor(act.getResources().getColor(R.color.bg_darker));
+                iv = vl.still;
+                app.images.load(iv, a.sized(dw, dh), dw, dh, false);
+                vl.setVideo(a.videoUrl);
+                out = vl;
+            } else {
+                iv = new ImageView(act);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setBackgroundColor(act.getResources().getColor(R.color.bg_darker));
+                out = iv;
+                if (!loadImages) {
+                    // data saver: a tap loads the picture
+                    iv.setScaleType(ImageView.ScaleType.CENTER);
+                    iv.setImageDrawable(Icons.get(act, R.drawable.mi_photo, 0xFF949BA4, 36));
+                    iv.setContentDescription("Tap to load " + (gif ? "GIF" : "image"));
+                    out.setLayoutParams(sizedLp(dw, dh));
+                    out.setTag(a);
+                    out.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            ViewGroup parent = (ViewGroup) v.getParent();
+                            if (parent == null) return;
+                            int i = parent.indexOfChild(v);
+                            parent.removeViewAt(i);
+                            parent.addView(attachment(a, true, maxWFor(v), maxHFor()), i);
+                        }
+                    });
+                    return out;
+                }
+                if (a.isGif() && animate) {
+                    final String still = a.sized(dw, dh);
+                    app.anim.load(iv, still, new AnimLoader.Fallback() {
+                        @Override public void run() { app.images.load(iv, still, dw, dh, false); }
+                    });
+                } else {
+                    app.images.load(iv, a.sized(dw, dh), dw, dh, false);
+                }
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dw, dh);
-            lp.topMargin = dp(4);
-            lp.bottomMargin = dp(2);
-            out.setLayoutParams(lp);
+            iv.setContentDescription(a.filename);
+            if (gif && !animate) out = withBadge(out, dw, dh);
+            out.setLayoutParams(sizedLp(dw, dh));
             out.setTag(a);
             out.setOnClickListener(attachmentClick);
             return out;
@@ -146,13 +168,43 @@ final class MessageExtras {
         return tv;
     }
 
+    private int maxWFor(View v) { return maxW; }
+    private int maxHFor() { return maxH; }
+
+    private LinearLayout.LayoutParams sizedLp(int dw, int dh) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dw, dh);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(2);
+        return lp;
+    }
+
+    /** "GIF ▶" badge over a still picture (when GIFs don't play by themselves). */
+    private View withBadge(View iv, int dw, int dh) {
+        FrameLayout f = new FrameLayout(act);
+        f.addView(iv, new FrameLayout.LayoutParams(dw, dh));
+        TextView badge = new TextView(act);
+        badge.setText("GIF");
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badge.setCompoundDrawables(Icons.get(act, R.drawable.mi_play_arrow, Color.WHITE, 14), null, null, null);
+        badge.setCompoundDrawablePadding(dp(2));
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackgroundResource(R.drawable.badge_dark);
+        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT);
+        blp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        f.addView(badge, blp);
+        return f;
+    }
+
     private final View.OnClickListener attachmentClick = new View.OnClickListener() {
         @Override public void onClick(View v) {
             Attachment a = (Attachment) v.getTag();
             if (a.contentType != null && a.contentType.startsWith("application/x-5cord")) return; // upload placeholder
             if (a.isGifv() && a.videoUrl != null) {
                 MediaActivity.openVideo(act, a.videoUrl, a.linkUrl);
-            } else if ("image/gif".equals(a.contentType) || (a.filename != null && a.filename.toLowerCase().endsWith(".gif") && a.url != null)) {
+            } else if (a.isGif() && a.url != null) {
                 MediaActivity.openGif(act, a.url, a.url);
             } else if (a.isImage() && (a.width > 0 || "image/embed".equals(a.contentType))) {
                 int maxDim = Math.max(act.getResources().getDisplayMetrics().widthPixels, act.getResources().getDisplayMetrics().heightPixels);
@@ -329,20 +381,39 @@ final class MessageExtras {
 
     // ---- stickers ----------------------------------------------------------------------
 
-    private View sticker(Sticker s) {
-        if (s.drawable() && app.prefs.compactImages()) {
-            ImageView iv = new ImageView(act);
+    private View sticker(final Sticker s) {
+        if (app.prefs.compactImages()) {
+            final ImageView iv = new ImageView(act);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(140), dp(140));
             lp.topMargin = dp(4);
             iv.setLayoutParams(lp);
             iv.setContentDescription("Sticker: " + s.name);
-            app.images.loadAlpha(iv, s.url(160), dp(140), dp(140));
+            bindSticker(act, iv, s, dp(140));
             return iv;
         }
         TextView t = small("[Sticker: " + s.name + "]", 0xFFB5BAC1, false);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         t.setPadding(0, dp(4), 0, dp(4));
         return t;
+    }
+
+    /**
+     * Show a sticker: Lottie ones (most built-in stickers) through the vector player, APNG
+     * and GIF ones animated, otherwise the still PNG.
+     */
+    static void bindSticker(android.content.Context ctx, final ImageView iv, final Sticker s, final int px) {
+        final App app = App.get(ctx);
+        if (s.format == Sticker.LOTTIE) {
+            app.anim.load(iv, s.animUrl(), null);
+            return;
+        }
+        if (s.format != Sticker.PNG && Net.animate(ctx)) {
+            app.anim.load(iv, s.animUrl(), new AnimLoader.Fallback() {
+                @Override public void run() { app.images.loadAlpha(iv, s.url(160), px, px); }
+            });
+            return;
+        }
+        app.images.loadAlpha(iv, s.url(160), px, px);
     }
 
     // ---- reactions ----------------------------------------------------------------------

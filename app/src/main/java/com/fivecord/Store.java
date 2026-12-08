@@ -44,6 +44,7 @@ public final class Store {
         public void onPresence(String userId) {}
         public void onTyping(String channelId) {}
         public void onRelationships() {}
+        public void onChannelCounts(String channelId) {}
     }
 
     /** A friend, blocked user or friend request (Discord "relationship"). */
@@ -682,6 +683,28 @@ public final class Store {
     }
 
     public MemberList memberList(String guildId) { return memberLists.get(guildId); }
+
+    /** Member and online counts per channel from op 39 (int[]{members, online}). */
+    public final Map<String, int[]> channelCounts = new HashMap<>();
+
+    public void channelCounts(String guildId, String channelId, int members, int online) {
+        channelCounts.put(channelId, new int[]{members, online});
+        for (Listener l : listeners) l.onChannelCounts(channelId);
+    }
+
+    /** "1,234 online · 5,678 members" for a guild channel, from whatever counts we have. */
+    public String countsText(String guildId, String channelId) {
+        int[] c = channelId != null ? channelCounts.get(channelId) : null;
+        int members = -1, online = -1;
+        if (c != null) { members = c[0]; online = c[1]; }
+        MemberList l = guildId != null ? memberLists.get(guildId) : null;
+        if (l != null && l.memberCount > 0 && members < 0) { members = l.memberCount; online = l.onlineCount; }
+        Guild g = guildId != null ? guildMap.get(guildId) : null;
+        if (members < 0 && g != null && g.memberCount > 0) members = g.memberCount;
+        if (members < 0) return null;
+        java.text.NumberFormat nf = java.text.NumberFormat.getIntegerInstance();
+        return (online >= 0 ? nf.format(online) + " online · " : "") + nf.format(members) + (members == 1 ? " member" : " members");
+    }
 
     public void memberListUpdate(String guildId, String listId, int memberCount, int onlineCount, List<ListOp> ops) {
         MemberList l = memberLists.get(guildId);

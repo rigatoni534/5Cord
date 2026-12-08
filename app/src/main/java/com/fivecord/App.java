@@ -36,6 +36,7 @@ public final class App extends Application {
     public Api api;
     public Gateway gateway;
     public ImageLoader images;
+    public com.fivecord.util.anim.AnimLoader anim;
     public Notifier notifier;
     public OfflineCache offline;
 
@@ -54,6 +55,7 @@ public final class App extends Application {
         store = new Store();
         api = new Api(this);
         images = new ImageLoader(this);
+        anim = new com.fivecord.util.anim.AnimLoader(this);
         notifier = new Notifier(this);
         offline = new OfflineCache(this);
         api.setToken(prefs.token());
@@ -254,6 +256,7 @@ public final class App extends Application {
         api.setToken(null);
         store.clear();
         images.clear();
+        anim.clear();
         notifier.cancelAll();
         new Thread(new Runnable() { @Override public void run() {
             Http.clearCache();
