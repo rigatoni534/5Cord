@@ -17,6 +17,7 @@ import android.widget.TextView;
 
 import com.fivecord.App;
 import com.fivecord.R;
+import com.fivecord.util.Icons;
 import com.fivecord.Store;
 import com.fivecord.model.Channel;
 import com.fivecord.model.Guild;
@@ -196,7 +197,7 @@ public final class MainActivity extends Activity {
                 initials.setText("");
                 initials.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
                 icon.setTag(R.id.tag_image_url, null);
-                icon.setImageResource(R.drawable.ic_chat);
+                icon.setImageResource(R.drawable.mi_chat);
                 icon.setScaleType(ImageView.ScaleType.CENTER);
                 mentions = store.privateUnreadCount();
                 unread = false;
@@ -242,6 +243,7 @@ public final class MainActivity extends Activity {
             TextView sub = (TextView) v.findViewById(R.id.sub);
             TextView badge = (TextView) v.findViewById(R.id.badge);
             ImageView avatar = (ImageView) v.findViewById(R.id.avatar);
+            Icons.left(name, 0, 0, 0); // recycled rows: only guild channels carry an icon
             if (c.type == Channel.GUILD_CATEGORY) {
                 v.setMinimumHeight((int) (40 * density));
                 v.setPadding((int) (12 * density), (int) (14 * density), (int) (12 * density), 0);
@@ -293,15 +295,18 @@ public final class MainActivity extends Activity {
             } else {
                 avatar.setVisibility(View.GONE);
                 sub.setVisibility(View.GONE);
+                int iconColor = name.getCurrentTextColor();
                 if (c.isThread()) {
                     // joined thread, shown under its channel
                     v.setMinimumHeight((int) (40 * density));
-                    v.setPadding((int) (30 * density), 0, (int) (12 * density), 0);
+                    v.setPadding((int) (24 * density), 0, (int) (12 * density), 0);
                     name.setTextSize(15);
-                    name.setText("└ " + (c.name == null ? "thread" : c.name));
+                    name.setText(c.name == null ? "thread" : c.name);
+                    Icons.left(name, R.drawable.mi_subdirectory_arrow_right, iconColor, 18);
                 } else {
-                    String icon = c.isForum() ? "💬 " : c.type == Channel.GUILD_ANNOUNCEMENT ? "📢 " : "# ";
-                    name.setText(icon + (c.name == null ? "" : c.name));
+                    int icon = c.isForum() ? R.drawable.mi_forum : c.type == Channel.GUILD_ANNOUNCEMENT ? R.drawable.mi_campaign : R.drawable.mi_tag;
+                    name.setText(c.name == null ? "" : c.name);
+                    Icons.left(name, icon, iconColor, 20);
                 }
             }
             badge.setVisibility(c.mentionCount > 0 ? View.VISIBLE : View.GONE);

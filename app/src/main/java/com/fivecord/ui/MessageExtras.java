@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import com.fivecord.App;
 import com.fivecord.R;
+import com.fivecord.util.Icons;
 import com.fivecord.model.Attachment;
 import com.fivecord.model.Embed;
 import com.fivecord.model.Message;
@@ -66,11 +67,15 @@ final class MessageExtras {
         bindReactions(m, reactRow);
     }
 
-    /** "💬 Thread: name ›" under a message that started a thread. */
+    /** "Thread: name ›" chip (with Material icons) under a message that started a thread. */
     private View threadChip(final Message m) {
         TextView t = new TextView(act);
-        t.setText("💬 Thread: " + (m.threadName != null ? m.threadName : "open") + "  ›");
+        t.setText("Thread: " + (m.threadName != null ? m.threadName : "open"));
         t.setTextColor(0xFF00A8FC);
+        t.setCompoundDrawables(Icons.get(act, R.drawable.mi_chat_bubble_outline, 0xFF00A8FC, 18), null,
+                Icons.get(act, R.drawable.mi_chevron_right, 0xFF949BA4, 18), null);
+        t.setCompoundDrawablePadding(dp(6));
+        t.setGravity(Gravity.CENTER_VERTICAL);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setBackgroundResource(R.drawable.embed_bg);
         t.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -105,7 +110,10 @@ final class MessageExtras {
                 FrameLayout f = new FrameLayout(act);
                 f.addView(iv, new FrameLayout.LayoutParams(dw, dh));
                 TextView badge = new TextView(act);
-                badge.setText("GIF ▶");
+                badge.setText("GIF");
+                badge.setGravity(Gravity.CENTER_VERTICAL);
+                badge.setCompoundDrawables(Icons.get(act, R.drawable.mi_play_arrow, Color.WHITE, 14), null, null, null);
+                badge.setCompoundDrawablePadding(dp(2));
                 badge.setTextColor(Color.WHITE);
                 badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 badge.setTypeface(Typeface.DEFAULT_BOLD);
@@ -126,9 +134,10 @@ final class MessageExtras {
         }
         TextView tv = new TextView(act);
         boolean video = a.contentType != null && a.contentType.startsWith("video/");
-        String icon = a.isGifv() ? "🎞 " : a.isImage() ? "🖼 " : video ? "🎬 " : "📎 ";
-        tv.setText(icon + a.filename + (a.size > 0 ? "  (" + size(a.size) + ")" : ""));
+        int icon = a.isGifv() ? R.drawable.mi_gif : a.isImage() ? R.drawable.mi_photo : video ? R.drawable.mi_movie : R.drawable.mi_insert_drive_file;
+        tv.setText(a.filename + (a.size > 0 ? "  (" + size(a.size) + ")" : ""));
         tv.setTextColor(0xFF00A8FC);
+        Icons.left(tv, icon, 0xFF949BA4, 22);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setMinHeight(dp(44));
         tv.setGravity(Gravity.CENTER_VERTICAL);
@@ -268,12 +277,14 @@ final class MessageExtras {
                 f.setLayoutParams(ilp);
                 iv.setLayoutParams(new FrameLayout.LayoutParams(ilp.width, ilp.height));
                 f.addView(iv);
-                TextView play = new TextView(act);
-                play.setText("▶");
-                play.setTextColor(Color.WHITE);
-                play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-                play.setGravity(Gravity.CENTER);
-                play.setBackgroundResource(R.drawable.badge_dark);
+                ImageView play = new ImageView(act);
+                play.setImageResource(R.drawable.mi_play_arrow);
+                play.setPadding(dp(12), dp(12), dp(12), dp(12));
+                android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+                circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                circle.setColor(0xB3000000);
+                play.setBackground(circle);
+                play.setContentDescription("Play video");
                 f.addView(play, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
                 iv.setOnClickListener(null);
                 iv.setClickable(false);
@@ -369,15 +380,14 @@ final class MessageExtras {
             chip.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { reactions.showWho(m, r); return true; } });
             row.addView(chip, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         }
-        TextView add = new TextView(act);
-        add.setText("+☺");
-        add.setTextColor(0xFFB5BAC1);
-        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        add.setGravity(Gravity.CENTER);
+        ImageView add = new ImageView(act);
+        add.setImageResource(R.drawable.mi_add_reaction);
+        add.setColorFilter(0xFFB5BAC1);
+        add.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         add.setBackgroundResource(R.drawable.react_bg);
         add.setPadding(dp(10), 0, dp(10), 0);
         add.setContentDescription("Add reaction");
         add.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reactions.addReaction(m); } });
-        row.addView(add, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        row.addView(add, new ViewGroup.LayoutParams(dp(44), dp(34)));
     }
 }

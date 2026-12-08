@@ -167,6 +167,21 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { msgList.setSelectionFromTop(36, 0); } });
         settle(3000);
         shot(chat, "3c_reply_image");
+        // long-press a message: Material bottom sheet with icons
+        com.fivecord.ui.BottomSheet.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            for (int i = 0; i < msgList.getChildCount(); i++) {
+                View row = msgList.getChildAt(i);
+                if (row.getTag() instanceof com.fivecord.model.Message) { row.performLongClick(); return; }
+            }
+        }});
+        settle(1500);
+        android.app.Dialog sheetDlg = com.fivecord.ui.BottomSheet.lastShown;
+        assertNotNull(sheetDlg);
+        shotView(sheetDlg.getWindow().getDecorView(), "3d_message_sheet");
+        final android.app.Dialog sd = sheetDlg;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sd.dismiss(); } });
+        settle(500);
 
         // scroll to top -> older page via ?before=
         final ListView list = (ListView) chat.findViewById(R.id.messages);
@@ -501,7 +516,9 @@ public class ScreensTest extends InstrumentationTestCase {
         shot(forum, "26_forum");
 
         // new post: fill the dialog and press Post
-        assertTrue(inst.invokeMenuActionSync(forum, 1, 0));
+        final View fab = forum.getWindow().getDecorView().findViewWithTag("fab");
+        assertNotNull(fab);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { fab.performClick(); } });
         settle(1000);
         final android.app.AlertDialog dlg = com.fivecord.ui.ThreadsActivity.lastDialog;
         assertNotNull(dlg);

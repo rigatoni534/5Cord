@@ -6,11 +6,14 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
+import com.fivecord.util.Icons;
+import android.graphics.Color;
+import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -85,7 +88,8 @@ public final class ThreadsActivity extends Activity {
         parent = store.channel(getIntent().getStringExtra(EXTRA_CHANNEL));
         if (parent == null) { finish(); return; }
         getActionBar().setDisplayHomeAsUpEnabled(true);
-        getActionBar().setTitle((parent.isForum() ? "💬 " : "#") + parent.name);
+        getActionBar().setTitle((parent.isForum() ? "" : "#") + parent.name);
+        getActionBar().setIcon(Icons.get(this, parent.isForum() ? R.drawable.mi_forum : R.drawable.mi_tag, Color.WHITE, 24));
         getActionBar().setSubtitle(parent.isForum() ? "Forum posts" : "Threads");
 
         FrameLayout root = new FrameLayout(this);
@@ -119,6 +123,24 @@ public final class ThreadsActivity extends Activity {
         progress = new ProgressBar(this);
         root.addView(progress, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        if (canCreate()) {
+            // Material floating action button for the screen's main action
+            ImageButton fab = new ImageButton(this);
+            fab.setTag("fab");
+            fab.setBackgroundResource(R.drawable.fab_bg);
+            fab.setImageDrawable(Icons.get(this, R.drawable.mi_add, Color.WHITE, 24));
+            fab.setScaleType(ImageView.ScaleType.CENTER);
+            fab.setElevation(dp(6));
+            fab.setContentDescription(parent.isForum() ? "New post" : "New thread");
+            fab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (parent.isForum()) newPost(); else newThread(); }
+            });
+            FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.RIGHT);
+            fl.setMargins(dp(16), dp(16), dp(16), dp(16));
+            root.addView(fab, fl);
+            list.setClipToPadding(false);
+            list.setPadding(0, 0, 0, dp(88));
+        }
         setContentView(root);
 
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -135,17 +157,8 @@ public final class ThreadsActivity extends Activity {
 
     private int dp(float v) { return (int) (v * density); }
 
-    @Override public boolean onCreateOptionsMenu(Menu m) {
-        if (canCreate()) {
-            MenuItem it = m.add(0, 1, 0, parent.isForum() ? "New post" : "New thread");
-            it.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
-        }
-        return true;
-    }
-
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) { finish(); return true; }
-        if (item.getItemId() == 1) { if (parent.isForum()) newPost(); else newThread(); return true; }
         return super.onOptionsItemSelected(item);
     }
 
@@ -443,9 +456,11 @@ public final class ThreadsActivity extends Activity {
                 Channel.Tag tag = parent.tag(id);
                 if (tag == null) continue;
                 if (ts.length() > 0) ts.append("  ");
-                ts.append(tag.emoji != null ? tag.emoji + " " : "🏷 ").append(tag.name);
+                if (tag.emoji != null) ts.append(tag.emoji).append(' ');
+                ts.append(tag.name);
             }
             tags.setText(ts);
+            Icons.left(tags, R.drawable.mi_label, getResources().getColor(R.color.text_muted), 14);
             tags.setVisibility(ts.length() == 0 ? View.GONE : View.VISIBLE);
             TextView preview = (TextView) v.findViewWithTag("preview");
             Message first = firstMessages.get(t.id);
@@ -457,13 +472,16 @@ public final class ThreadsActivity extends Activity {
                 preview.setVisibility(View.VISIBLE);
             } else preview.setVisibility(View.GONE);
             StringBuilder meta = new StringBuilder();
-            meta.append("💬 ").append(t.messageCount);
+            meta.append(t.messageCount).append(t.messageCount == 1 ? " message" : " messages");
             String last = t.lastMessageId != null ? t.lastMessageId : t.id;
             meta.append("  ·  ").append(TimeFmt.message(ThreadsActivity.this, Snowflake.time(last)));
-            if (t.locked) meta.append("  ·  🔒 locked");
+            if (t.locked) meta.append("  ·  locked");
             else if (t.archived) meta.append("  ·  archived");
             if (t.joined) meta.append("  ·  joined");
-            ((TextView) v.findViewWithTag("meta")).setText(meta);
+            TextView mt = (TextView) v.findViewWithTag("meta");
+            mt.setText(meta);
+            Icons.left(mt, t.locked ? R.drawable.mi_lock : R.drawable.mi_chat_bubble_outline,
+                    getResources().getColor(R.color.text_muted), 14);
             return v;
         }
     }

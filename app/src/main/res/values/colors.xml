@@ -9,10 +9,12 @@
     <color name="text_muted">#FF949BA4</color>
     <color name="text_link">#FF00A8FC</color>
     <color name="accent">#FF5865F2</color>
+    <color name="accent_light">#FF949CF7</color>
     <color name="danger">#FFF23F43</color>
     <color name="warning_bg">#FF4A2B1E</color>
     <color name="mention_row">#1AFAA81A</color>
     <color name="mention_bar">#FFF0B132</color>
     <color name="pressed">#22FFFFFF</color>
+    <color name="ripple">#33FFFFFF</color>
     <color name="selected">#33FFFFFF</color>
 </resources>

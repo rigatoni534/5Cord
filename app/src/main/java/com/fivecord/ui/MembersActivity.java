@@ -213,9 +213,10 @@ public final class MembersActivity extends Activity {
             app.images.load(av, x.user.avatarOrDefault(128), dp(38), dp(38), true);
             String n = x.nick != null ? x.nick : x.user.displayName();
             Channel c = store.channel(channelId);
-            if (guildId == null && c != null && x.user.id.equals(c.ownerId)) n += "  👑";
+            boolean owner = guildId == null && c != null && x.user.id.equals(c.ownerId);
             if (x.user.bot) n += "  [BOT]";
             name.setText(n);
+            com.fivecord.util.Icons.right(name, owner ? R.drawable.mi_star : 0, 0xFFFAA61A, 16); // group owner
             int color = guildId != null ? store.roleColor(guildId, x.user.id, x.roles) : 0;
             name.setTextColor(color != 0 ? color : getResources().getColor(R.color.text_bright));
             boolean offline = "offline".equals(x.status);

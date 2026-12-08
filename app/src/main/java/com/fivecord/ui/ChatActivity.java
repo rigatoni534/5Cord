@@ -1003,19 +1003,16 @@ public final class ChatActivity extends Activity {
             return;
         }
         final boolean hasCamera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager()) != null;
-        final List<String> items = new ArrayList<>();
-        items.add("Photos & videos");
-        if (hasCamera) items.add("Take photo");
-        items.add("File");
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Attach")
-                .setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int which) {
-                        String it = items.get(which);
-                        if ("Take photo".equals(it)) takePhoto();
-                        else pick("File".equals(it));
-                    }
-                }).show();
+        BottomSheet sheet = new BottomSheet(this).title("Attach");
+        sheet.add(R.drawable.mi_photo_library, "Photos & videos");
+        if (hasCamera) sheet.add(R.drawable.mi_photo_camera, "Take photo");
+        sheet.add(R.drawable.mi_insert_drive_file, "File");
+        sheet.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String it) {
+                if ("Take photo".equals(it)) takePhoto();
+                else pick("File".equals(it));
+            }
+        });
     }
 
     private void pick(boolean anyFile) {
@@ -1173,6 +1170,8 @@ public final class ChatActivity extends Activity {
                 int dot = r.fileName.lastIndexOf('.');
                 String ext = dot > 0 && r.fileName.length() - dot <= 6 ? r.fileName.substring(dot + 1).toUpperCase(java.util.Locale.ROOT) : "FILE";
                 t.setText(ext + "\n" + r.fileName);
+                t.setCompoundDrawables(null, com.fivecord.util.Icons.get(this, R.drawable.mi_insert_drive_file,
+                        getResources().getColor(R.color.text_muted), 20), null, null);
                 t.setTextColor(getResources().getColor(R.color.text));
                 t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
                 t.setGravity(Gravity.CENTER);
@@ -1182,11 +1181,11 @@ public final class ChatActivity extends Activity {
                 t.setPadding(pad, pad, pad, pad);
                 cell.addView(t, new FrameLayout.LayoutParams(size, size));
             }
-            TextView x = new TextView(this);
-            x.setText("✕");
-            x.setTextColor(0xFFFFFFFF);
-            x.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            x.setGravity(Gravity.CENTER);
+            ImageView x = new ImageView(this);
+            x.setImageResource(R.drawable.mi_close);
+            int xp = (int) (4 * density);
+            x.setPadding(xp, xp, xp, xp);
+            x.setContentDescription("Remove " + r.fileName);
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
             bg.setColor(0xCC000000);
@@ -1239,41 +1238,41 @@ public final class ChatActivity extends Activity {
     private void showMenu(final Message m) {
         if (m.pending) return;
         final boolean mine = store.me != null && m.author != null && store.me.id.equals(m.author.id);
-        final List<String> items = new ArrayList<>();
         Channel c = store.channel(channelId);
         boolean canSend = input.isEnabled();
-        if (canSend && !m.isSystem()) items.add("Reply");
-        if (!m.isSystem() && canReact()) items.add("Add reaction");
-        items.add("Copy text");
+        BottomSheet sheet = new BottomSheet(this);
+        String preview = Markdown.plain(m.content);
+        if (m.author != null) sheet.title(store.displayName(guildId, m.author, m.nick) + (preview.length() > 0 ? ": " + preview : ""));
+        if (canSend && !m.isSystem()) sheet.add(R.drawable.mi_reply, "Reply");
+        if (!m.isSystem() && canReact()) sheet.add(R.drawable.mi_add_reaction, "Add reaction");
+        sheet.add(R.drawable.mi_content_copy, "Copy text");
         boolean moderate = c != null && !c.isPrivate() && (c.myPerms == -1 || Perms.has(c.myPerms, Perms.MANAGE_MESSAGES));
         boolean canPin = c == null || c.isPrivate() || moderate || Perms.has(c.myPerms, Perms.PIN_MESSAGES);
-        if (canPin && !m.isSystem()) items.add(m.pinned ? "Unpin" : "Pin");
-        if (m.threadId != null) items.add("Open thread");
+        if (canPin && !m.isSystem()) sheet.add(R.drawable.mi_push_pin, m.pinned ? "Unpin" : "Pin");
+        if (m.threadId != null) sheet.add(R.drawable.mi_chat_bubble_outline, "Open thread");
         else if (c != null && c.isText() && !m.isSystem()
-                && (c.myPerms == -1 || Perms.has(c.myPerms, ThreadsActivity.CREATE_PUBLIC_THREADS))) items.add("Create thread");
-        if (mine && !m.isSystem()) items.add("Edit");
-        if (mine || moderate) items.add("Delete");
-        new AlertDialog.Builder(this)
-                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        String a = items.get(which);
-                        if (a.equals("Reply")) { setMode(m, null); input.requestFocus(); }
-                        else if (a.equals("Add reaction")) reactionHandler.addReaction(m);
-                        else if (a.equals("Copy text")) {
-                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                            cm.setPrimaryClip(ClipData.newPlainText("message", m.content));
-                            Toast.makeText(ChatActivity.this, "Copied", Toast.LENGTH_SHORT).show();
-                        } else if (a.equals("Edit")) {
-                            setMode(null, m);
-                            input.setText(m.content);
-                            input.setSelection(input.length());
-                            input.requestFocus();
-                        } else if (a.equals("Delete")) confirmDelete(m);
-                        else if (a.equals("Pin") || a.equals("Unpin")) setPinned(m, a.equals("Pin"));
-                        else if (a.equals("Open thread")) openThread(m.threadId, m.threadName);
-                        else if (a.equals("Create thread")) createThread(m);
-                    }
-                }).show();
+                && (c.myPerms == -1 || Perms.has(c.myPerms, ThreadsActivity.CREATE_PUBLIC_THREADS))) sheet.add(R.drawable.mi_chat_bubble_outline, "Create thread");
+        if (mine && !m.isSystem()) sheet.add(R.drawable.mi_edit, "Edit");
+        if (mine || moderate) sheet.add(R.drawable.mi_delete, "Delete");
+        sheet.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String a) {
+                if (a.equals("Reply")) { setMode(m, null); input.requestFocus(); }
+                else if (a.equals("Add reaction")) reactionHandler.addReaction(m);
+                else if (a.equals("Copy text")) {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("message", m.content));
+                    Toast.makeText(ChatActivity.this, "Copied", Toast.LENGTH_SHORT).show();
+                } else if (a.equals("Edit")) {
+                    setMode(null, m);
+                    input.setText(m.content);
+                    input.setSelection(input.length());
+                    input.requestFocus();
+                } else if (a.equals("Delete")) confirmDelete(m);
+                else if (a.equals("Pin") || a.equals("Unpin")) setPinned(m, a.equals("Pin"));
+                else if (a.equals("Open thread")) openThread(m.threadId, m.threadName);
+                else if (a.equals("Create thread")) createThread(m);
+            }
+        });
     }
 
     private void setPinned(final Message m, final boolean pin) {

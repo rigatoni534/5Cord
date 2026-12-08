@@ -1,28 +1,86 @@
 #!/usr/bin/env python3
-"""Generate the PNG launcher icons (Android 5 launchers handle PNG best)."""
-import os
-from PIL import Image, ImageDraw, ImageFont
+"""Fetch Google's Material Icons (Apache 2.0) and write them as Android VectorDrawables.
 
-ROOT = os.path.join(os.path.dirname(__file__), "..")
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    python3 tools/make_icons.py
 
-def icon(size):
-    s = size * 4  # supersample
-    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    pad = s * 0.06
-    d.rounded_rectangle([pad, pad, s - pad, s - pad], radius=s * 0.24, fill=(88, 101, 242, 255))
-    # speech-bubble tail
-    d.polygon([(s * 0.30, s * 0.80), (s * 0.30, s * 0.97), (s * 0.48, s * 0.80)], fill=(88, 101, 242, 255))
-    f = ImageFont.truetype(FONT, int(s * 0.62))
-    t = "5"
-    b = d.textbbox((0, 0), t, font=f)
-    w, h = b[2] - b[0], b[3] - b[1]
-    d.text(((s - w) / 2 - b[0], (s - h) / 2 - b[1] - s * 0.02), t, font=f, fill=(255, 255, 255, 255))
-    return im.resize((size, size), Image.LANCZOS)
+Icons land in app/src/main/res/drawable/mi_<name>.xml, filled white; views tint them.
+"""
+import os, re, sys, urllib.request
 
-for name, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
-    d = os.path.join(ROOT, "app", "src", "main", "res", "mipmap-" + name)
-    os.makedirs(d, exist_ok=True)
-    icon(px).save(os.path.join(d, "ic_launcher.png"), optimize=True)
-print("icons written")
+BASE = "https://raw.githubusercontent.com/google/material-design-icons/master/src/{cat}/{name}/{style}/24px.svg"
+CATS = ["action", "alert", "av", "communication", "content", "device", "editor", "file",
+        "hardware", "image", "maps", "navigation", "notification", "places", "social", "toggle"]
+
+ICONS = [
+    "search", "send", "attach_file", "add_circle", "insert_emoticon", "add_reaction", "close",
+    "settings", "chat", "push_pin", "people", "group", "person", "refresh", "arrow_downward",
+    "forum", "lock", "photo", "movie", "insert_drive_file", "photo_camera", "photo_library",
+    "reply", "edit", "delete", "content_copy", "tag", "play_arrow", "gif", "account_circle",
+    "share", "chevron_right", "subdirectory_arrow_right", "add", "campaign", "star",
+    "volume_up", "chat_bubble_outline", "link", "logout", "check", "label", "notifications",
+]
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "drawable")
+
+
+def fetch(name):
+    for cat in CATS:
+        url = BASE.format(cat=cat, name=name, style="materialicons")
+        try:
+            with urllib.request.urlopen(url, timeout=20) as r:
+                return r.read().decode("utf-8")
+        except Exception:
+            continue
+    return None
+
+
+TOKEN = re.compile(r"[MmZzLlHhVvCcSsQqTtAa]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def normalize(d):
+    """Android 5.0's path parser mishandles compact SVG numbers like ".5.5" or "1-2":
+    re-emit every command and number separated by a space."""
+    return " ".join(TOKEN.findall(d))
+
+
+def to_vector(svg):
+    paths = []
+    for m in re.finditer(r"<path([^>]*)/?>", svg):
+        attrs = m.group(1)
+        d = re.search(r'\sd="([^"]+)"', attrs)
+        if not d or 'fill="none"' in attrs:
+            continue
+        op = re.search(r'opacity="([0-9.]+)"', attrs)
+        paths.append((d.group(1), op.group(1) if op else None))
+    for m in re.finditer(r"<circle([^>]*)/?>", svg):
+        a = dict(re.findall(r'(\w+)="([^"]+)"', m.group(1)))
+        cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
+        paths.append(("M%s,%sm-%s,0a%s,%s 0 1,0 %s,0a%s,%s 0 1,0 -%s,0" % (cx, cy, r, r, r, 2 * r, r, r, 2 * r), None))
+    body = ""
+    for d, op in paths:
+        alpha = ' android:fillAlpha="%s"' % op if op else ""
+        body += '    <path android:fillColor="#FFFFFFFF"%s android:pathData="%s" />\n' % (alpha, normalize(d))
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<!-- Material Icons by Google, Apache License 2.0 -->\n'
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            '    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">\n'
+            + body + '</vector>\n')
+
+
+def main():
+    missing = []
+    for name in ICONS:
+        svg = fetch(name)
+        if svg is None:
+            missing.append(name)
+            continue
+        with open(os.path.join(OUT, "mi_%s.xml" % name), "w") as f:
+            f.write(to_vector(svg))
+    if missing:
+        print("not found:", ", ".join(missing))
+        sys.exit(1)
+    print("wrote %d icons" % len(ICONS))
+
+
+if __name__ == "__main__":
+    main()
