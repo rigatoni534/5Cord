@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <TextView android:id="@+id/status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:background="@color/warning_bg"
+        android:gravity="center" android:padding="6dp" android:textColor="@color/text_bright"
+        android:textSize="14sp" android:visibility="gone" />
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+        <ListView android:id="@+id/messages" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:cacheColorHint="@android:color/transparent"
+            android:divider="@null" android:stackFromBottom="true"
+            android:transcriptMode="normal" android:paddingBottom="6dp" android:clipToPadding="false" />
+        <ProgressBar android:id="@+id/progress" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center" />
+        <TextView android:id="@+id/empty" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_gravity="center"
+            android:gravity="center" android:padding="24dp" android:textColor="@color/text_muted"
+            android:textSize="15sp" android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout android:id="@+id/mode_bar" android:layout_width="match_parent"
+        android:layout_height="44dp" android:background="@color/bg_dark"
+        android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingLeft="14dp" android:visibility="gone">
+        <TextView android:id="@+id/mode_text" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:ellipsize="end" android:singleLine="true"
+            android:textColor="@color/text_muted" android:textSize="14sp" />
+        <ImageButton android:id="@+id/mode_cancel" android:layout_width="48dp"
+            android:layout_height="44dp" android:background="@drawable/row_bg"
+            android:contentDescription="Cancel" android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@color/bg" android:gravity="bottom" android:orientation="horizontal"
+        android:padding="8dp">
+        <EditText android:id="@+id/input" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:minHeight="48dp" android:maxLines="5" android:background="@drawable/input_bg"
+            android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="10dp"
+            android:paddingBottom="10dp" android:hint="@string/message_hint"
+            android:inputType="textCapSentences|textMultiLine|textShortMessage"
+            android:textColor="@color/text_bright" android:textColorHint="@color/text_muted"
+            android:textSize="16sp" android:importantForAutofill="no" />
+        <ImageButton android:id="@+id/send" android:layout_width="52dp"
+            android:layout_height="48dp" android:layout_marginLeft="6dp"
+            android:background="@drawable/row_bg" android:contentDescription="Send"
+            android:src="@drawable/ic_send" />
+    </LinearLayout>
+</LinearLayout>

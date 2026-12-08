@@ -1,0 +1,284 @@
+package com.fivecord.ui;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.ImageView;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import com.fivecord.App;
+import com.fivecord.R;
+import com.fivecord.Store;
+import com.fivecord.model.Channel;
+import com.fivecord.model.Guild;
+import com.fivecord.model.User;
+import com.fivecord.update.Updater;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Server strip on the left, channels (or DMs) on the right. */
+public final class MainActivity extends Activity {
+    private App app;
+    private Store store;
+    private ListView guildList, channelList;
+    private TextView sectionTitle, status, empty;
+    private final GuildAdapter guildAdapter = new GuildAdapter();
+    private final ChannelAdapter channelAdapter = new ChannelAdapter();
+    /** null = Direct Messages. */
+    private String selectedGuild;
+    private float density;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        app = App.get(this);
+        if (!app.loggedIn()) {
+            startActivity(new Intent(this, LoginActivity.class));
+            finish();
+            return;
+        }
+        store = app.store;
+        density = getResources().getDisplayMetrics().density;
+        setContentView(R.layout.activity_main);
+        guildList = (ListView) findViewById(R.id.guilds);
+        channelList = (ListView) findViewById(R.id.channels);
+        sectionTitle = (TextView) findViewById(R.id.section_title);
+        status = (TextView) findViewById(R.id.status);
+        empty = (TextView) findViewById(R.id.empty);
+        guildList.setAdapter(guildAdapter);
+        channelList.setAdapter(channelAdapter);
+        selectedGuild = app.prefs.lastGuild();
+
+        guildList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
+                Guild g = pos == 0 ? null : guildAdapter.getItem(pos);
+                selectGuild(g == null ? null : g.id);
+            }
+        });
+        channelList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
+                Channel c = channelAdapter.getItem(pos);
+                if (c != null && c.type != Channel.GUILD_CATEGORY) ChatActivity.open(MainActivity.this, c);
+            }
+        });
+        app.connectIfLoggedIn();
+        if (b == null) Updater.autoCheck(this);
+    }
+
+    private final Store.Listener listener = new Store.Listener() {
+        @Override public void onStateChanged() { updateStatus(); refreshChannels(); }
+        @Override public void onGuildsChanged() { guildAdapter.notifyDataSetChanged(); refreshChannels(); }
+        @Override public void onChannelsChanged(String guildId) {
+            if (guildId == null ? selectedGuild == null : guildId.equals(selectedGuild)) refreshChannels();
+        }
+        @Override public void onUnreadChanged() {
+            guildAdapter.notifyDataSetChanged();
+            channelAdapter.notifyDataSetChanged();
+        }
+    };
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (store == null) return;
+        store.addListener(listener);
+        guildAdapter.notifyDataSetChanged();
+        refreshChannels();
+        updateStatus();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        if (store != null) store.removeListener(listener);
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) app.images.trim();
+    }
+
+    private void selectGuild(String id) {
+        selectedGuild = id;
+        app.prefs.setLastGuild(id);
+        guildAdapter.notifyDataSetChanged();
+        refreshChannels();
+        channelList.setSelection(0);
+    }
+
+    private void refreshChannels() {
+        List<Channel> rows;
+        Guild g = store.guild(selectedGuild);
+        if (selectedGuild != null && g == null && store.ready) selectedGuild = null;
+        if (g == null) {
+            sectionTitle.setText(R.string.direct_messages);
+            rows = new ArrayList<>(store.privates);
+        } else {
+            sectionTitle.setText(g.name);
+            if (g.myRoles == null && store.me != null && !store.me.id.equals(g.ownerId)) {
+                // we don't know our roles here yet -> ask (channels shown unfiltered meanwhile)
+                app.gateway.requestMembers(g.id, Collections.singletonList(store.me.id));
+            }
+            rows = g.unavailable ? new ArrayList<Channel>() : store.channelRows(g);
+        }
+        channelAdapter.set(rows);
+        if (!rows.isEmpty()) empty.setVisibility(View.GONE);
+        else {
+            empty.setVisibility(View.VISIBLE);
+            if (!store.ready) empty.setText(app.isNetworkUp() ? "Connecting to Discord…" : "No network connection.\nWaiting for Wi-Fi or mobile data…");
+            else if (g != null && g.unavailable) empty.setText("This server is temporarily unavailable.");
+            else empty.setText(g == null ? "No direct messages yet." : "No text channels you can see.");
+        }
+    }
+
+    private void updateStatus() {
+        String s = statusText(app);
+        status.setText(s);
+        status.setVisibility(s == null ? View.GONE : View.VISIBLE);
+        if (store.me != null) getActionBar().setSubtitle(store.me.username);
+    }
+
+    static String statusText(App app) {
+        Store st = app.store;
+        if (st.state == Store.ConnState.CONNECTED) return null;
+        if (!app.isNetworkUp()) return "No network connection";
+        if (st.state == Store.ConnState.CONNECTING) return st.stateDetail != null ? st.stateDetail : "Connecting…";
+        return st.stateDetail != null && !"Paused".equals(st.stateDetail) ? st.stateDetail : "Disconnected";
+    }
+
+    @Override public boolean onCreateOptionsMenu(Menu m) {
+        getMenuInflater().inflate(R.menu.main, m);
+        return true;
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.action_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    // ---- adapters ----------------------------------------------------------
+
+    private final class GuildAdapter extends BaseAdapter {
+        @Override public int getCount() { return 1 + store.guilds.size(); }
+        @Override public Guild getItem(int p) { return p == 0 ? null : store.guilds.get(p - 1); }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override public View getView(int pos, View v, ViewGroup parent) {
+            if (v == null) v = LayoutInflater.from(MainActivity.this).inflate(R.layout.item_guild, parent, false);
+            TextView initials = (TextView) v.findViewById(R.id.initials);
+            ImageView icon = (ImageView) v.findViewById(R.id.icon);
+            View frame = v.findViewById(R.id.icon_frame);
+            View pill = v.findViewById(R.id.pill);
+            TextView badge = (TextView) v.findViewById(R.id.badge);
+            Guild g = getItem(pos);
+            boolean selected;
+            int mentions;
+            boolean unread;
+            if (g == null) {
+                selected = selectedGuild == null;
+                initials.setText("");
+                initials.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+                icon.setTag(R.id.tag_image_url, null);
+                icon.setImageResource(R.drawable.ic_chat);
+                icon.setScaleType(ImageView.ScaleType.CENTER);
+                mentions = store.privateUnreadCount();
+                unread = false;
+                v.setContentDescription(getString(R.string.direct_messages));
+            } else {
+                selected = g.id.equals(selectedGuild);
+                initials.setText(g.initials());
+                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                String url = g.iconUrl(64);
+                if (url != null) app.images.load(icon, url, (int) (52 * density), (int) (52 * density), true);
+                else { icon.setTag(R.id.tag_image_url, null); icon.setImageDrawable(null); }
+                mentions = store.guildMentions(g);
+                unread = store.guildUnread(g);
+                v.setContentDescription(g.name);
+                frame.setAlpha(g.unavailable ? 0.4f : 1f);
+            }
+            frame.setBackgroundResource(selected ? R.drawable.guild_bg_selected : R.drawable.guild_bg);
+            pill.setVisibility(selected || unread ? View.VISIBLE : View.GONE);
+            ViewGroup.LayoutParams lp = pill.getLayoutParams();
+            lp.height = (int) ((selected ? 36 : 10) * density);
+            pill.setLayoutParams(lp);
+            badge.setVisibility(mentions > 0 ? View.VISIBLE : View.GONE);
+            badge.setText(mentions > 99 ? "99+" : String.valueOf(mentions));
+            return v;
+        }
+    }
+
+    private final class ChannelAdapter extends BaseAdapter {
+        private List<Channel> rows = new ArrayList<>();
+
+        void set(List<Channel> r) { rows = r; notifyDataSetChanged(); }
+
+        @Override public int getCount() { return rows.size(); }
+        @Override public Channel getItem(int p) { return rows.get(p); }
+        @Override public long getItemId(int p) { return p; }
+        @Override public boolean isEnabled(int p) { return rows.get(p).type != Channel.GUILD_CATEGORY; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+
+        @Override public View getView(int pos, View v, ViewGroup parent) {
+            if (v == null) v = LayoutInflater.from(MainActivity.this).inflate(R.layout.item_channel, parent, false);
+            Channel c = rows.get(pos);
+            TextView name = (TextView) v.findViewById(R.id.name);
+            TextView sub = (TextView) v.findViewById(R.id.sub);
+            TextView badge = (TextView) v.findViewById(R.id.badge);
+            ImageView avatar = (ImageView) v.findViewById(R.id.avatar);
+            if (c.type == Channel.GUILD_CATEGORY) {
+                v.setMinimumHeight((int) (40 * density));
+                v.setPadding((int) (12 * density), (int) (14 * density), (int) (12 * density), 0);
+                name.setText(c.name == null ? "" : c.name.toUpperCase(java.util.Locale.ROOT));
+                name.setTextSize(13);
+                name.setTypeface(null, Typeface.BOLD);
+                name.setTextColor(getResources().getColor(R.color.text_muted));
+                sub.setVisibility(View.GONE);
+                badge.setVisibility(View.GONE);
+                avatar.setVisibility(View.GONE);
+                return v;
+            }
+            v.setMinimumHeight((int) (52 * density));
+            v.setPadding((int) (12 * density), 0, (int) (12 * density), 0);
+            boolean unread = c.isUnread() && !c.muted;
+            name.setTextSize(17);
+            name.setTypeface(null, unread || c.mentionCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
+            name.setTextColor(getResources().getColor(unread || c.mentionCount > 0 ? R.color.text_bright : R.color.text_muted));
+            name.setAlpha(c.muted ? 0.5f : 1f);
+            if (c.isPrivate()) {
+                name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
+                avatar.setVisibility(View.VISIBLE);
+                String url = null;
+                if (c.type == Channel.DM && !c.recipients.isEmpty()) url = c.recipients.get(0).avatarUrl(64);
+                else if (c.icon != null) url = "https://cdn.discordapp.com/channel-icons/" + c.id + "/" + c.icon + ".png?size=64";
+                if (url != null) app.images.load(avatar, url, (int) (36 * density), (int) (36 * density), true);
+                else { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
+                if (c.type == Channel.GROUP_DM) {
+                    sub.setVisibility(View.VISIBLE);
+                    sub.setText((c.recipients.size() + 1) + " members");
+                } else if (!c.recipients.isEmpty()) {
+                    User u = c.recipients.get(0);
+                    sub.setVisibility(u.globalName != null ? View.VISIBLE : View.GONE);
+                    sub.setText(u.username);
+                } else sub.setVisibility(View.GONE);
+            } else {
+                avatar.setVisibility(View.GONE);
+                name.setText((c.type == Channel.GUILD_ANNOUNCEMENT ? "📢 " : "# ") + (c.name == null ? "" : c.name));
+                sub.setVisibility(View.GONE);
+            }
+            badge.setVisibility(c.mentionCount > 0 ? View.VISIBLE : View.GONE);
+            badge.setText(c.mentionCount > 99 ? "99+" : String.valueOf(c.mentionCount));
+            return v;
+        }
+    }
+}

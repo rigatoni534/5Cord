@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <TextView android:id="@+id/status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:background="@color/warning_bg"
+        android:gravity="center" android:padding="6dp" android:textColor="@color/text_bright"
+        android:textSize="14sp" android:visibility="gone" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal">
+
+        <ListView android:id="@+id/guilds" android:layout_width="76dp"
+            android:layout_height="match_parent" android:background="@color/bg_darker"
+            android:cacheColorHint="@android:color/transparent" android:divider="@null"
+            android:scrollbars="none" android:paddingTop="6dp" android:clipToPadding="false" />
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:orientation="vertical"
+            android:background="@color/bg_dark">
+
+            <TextView android:id="@+id/section_title" android:layout_width="match_parent"
+                android:layout_height="52dp" android:gravity="center_vertical"
+                android:paddingLeft="16dp" android:paddingRight="16dp" android:singleLine="true"
+                android:ellipsize="end" android:textColor="@color/text_bright"
+                android:textSize="18sp" android:textStyle="bold" />
+
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="@color/bg_darker" />
+
+            <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent">
+                <ListView android:id="@+id/channels" android:layout_width="match_parent"
+                    android:layout_height="match_parent" android:cacheColorHint="@android:color/transparent"
+                    android:divider="@null" android:fastScrollEnabled="false" />
+                <TextView android:id="@+id/empty" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:gravity="center"
+                    android:padding="24dp" android:textColor="@color/text_muted" android:textSize="15sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

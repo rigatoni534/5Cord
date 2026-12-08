@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+
+        <TextView android:id="@+id/account" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:paddingBottom="12dp"
+            android:textColor="@color/text_bright" android:textSize="17sp" />
+
+        <Switch android:id="@+id/notify" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="56dp"
+            android:text="Stay connected in background (notifications for DMs &amp; mentions)"
+            android:textColor="@color/text_bright" android:textSize="16sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingBottom="12dp"
+            android:text="Keeps a small foreground service with the gateway open. Turn off to save battery; you'll only get messages while the app is open."
+            android:textColor="@color/text_muted" android:textSize="13sp" />
+
+        <Switch android:id="@+id/images" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="56dp"
+            android:text="Load image previews" android:textColor="@color/text_bright"
+            android:textSize="16sp" />
+
+        <Switch android:id="@+id/auto_update" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="56dp"
+            android:text="Check for app updates on start" android:textColor="@color/text_bright"
+            android:textSize="16sp" />
+
+        <Button android:id="@+id/check_update" android:layout_width="match_parent"
+            android:layout_height="56dp" android:layout_marginTop="8dp"
+            android:text="Check for updates now" />
+
+        <Button android:id="@+id/clear_cache" android:layout_width="match_parent"
+            android:layout_height="56dp" android:layout_marginTop="8dp"
+            android:text="Clear image cache" />
+
+        <Button android:id="@+id/logout" android:layout_width="match_parent"
+            android:layout_height="56dp" android:layout_marginTop="24dp"
+            android:text="Log out and wipe data" android:textColor="@color/danger" />
+
+        <TextView android:id="@+id/about" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:paddingTop="20dp"
+            android:textColor="@color/text_muted" android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

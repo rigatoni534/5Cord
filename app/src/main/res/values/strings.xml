@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">5Cord</string>
+    <string name="token_warning">⚠ Your token is the key to your whole Discord account. Anyone who has it can read your messages, send messages as you and change your account. Never share it, never paste it into websites, and only use it on a phone you control.\n\nUsing third-party clients is against Discord\'s Terms of Service and could get your account suspended. You accepted that risk.</string>
+    <string name="token_help">How to get it: log in to discord.com in a desktop browser, open Developer Tools → Network, click any request to discord.com/api and copy the value of the \"Authorization\" request header.</string>
+    <string name="token_hint">Paste your token here</string>
+    <string name="login">Log in</string>
+    <string name="direct_messages">Direct Messages</string>
+    <string name="settings">Settings</string>
+    <string name="message_hint">Message</string>
+    <string name="no_send_perm">You can\'t send messages here</string>
+</resources>
