@@ -10,6 +10,7 @@ public final class Role {
     public int color;
     public int position;
     public long permissions;
+    public boolean mentionable;
 
     public static Role parse(JSONObject o) {
         Role r = new Role();
@@ -18,6 +19,7 @@ public final class Role {
         r.color = o.optInt("color", 0);
         r.position = o.optInt("position", 0);
         r.permissions = Perms.parse(o.optString("permissions", "0"));
+        r.mentionable = o.optBoolean("mentionable", false);
         return r;
     }
 }

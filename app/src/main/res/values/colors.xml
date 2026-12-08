@@ -7,6 +7,7 @@
     <color name="text">#FFDBDEE1</color>
     <color name="text_bright">#FFF2F3F5</color>
     <color name="text_muted">#FF949BA4</color>
+    <color name="text_link">#FF00A8FC</color>
     <color name="accent">#FF5865F2</color>
     <color name="danger">#FFF23F43</color>
     <color name="warning_bg">#FF4A2B1E</color>

@@ -20,6 +20,8 @@ public final class Perms {
     public static final long MANAGE_THREADS = 1L << 34;
     public static final long SEND_MESSAGES_IN_THREADS = 1L << 38;
     public static final long CHANGE_NICKNAME = 1L << 26;
+    public static final long MENTION_EVERYONE = 1L << 17;
+    public static final long PIN_MESSAGES = 1L << 51;
     public static final long ALL = -1L;
 
     private Perms() {}

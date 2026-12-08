@@ -106,17 +106,42 @@ public final class Api {
      * Send a message with one file attached (multipart/form-data, as Discord expects:
      * "payload_json" + "files[0]"). Same rate-limit handling as every other call.
      */
-    public void upload(final String path, final JSONObject payload, final String fileName, final String mime,
-                       final byte[] data, final Callback cb) {
+    /** One file of a multipart message upload: bytes in memory or a file on disk. */
+    public static final class Part {
+        public final String fileName, mime;
+        public final byte[] data;
+        public final java.io.File file;
+        public Part(String fileName, String mime, byte[] data, java.io.File file) {
+            this.fileName = fileName;
+            this.mime = mime;
+            this.data = data;
+            this.file = file;
+        }
+    }
+
+    public void upload(String path, JSONObject payload, String fileName, String mime, byte[] data, Callback cb) {
+        upload(path, payload, java.util.Collections.singletonList(new Part(fileName, mime, data, null)), cb);
+    }
+
+    /** POSTs payload_json plus files[0..n] as multipart/form-data. */
+    public void upload(final String path, final JSONObject payload, final java.util.List<Part> parts, final Callback cb) {
         pool.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    RequestBody body = new MultipartBody.Builder()
+                    MultipartBody.Builder mb = new MultipartBody.Builder()
                             .setType(MultipartBody.FORM)
-                            .addFormDataPart("payload_json", payload.toString())
-                            .addFormDataPart("files[0]", fileName, RequestBody.create(MediaType.parse(mime), data))
-                            .build();
-                    final String r = execute("POST", path, body, token, true);
+                            .addFormDataPart("payload_json", payload.toString());
+                    for (int i = 0; i < parts.size(); i++) {
+                        Part p = parts.get(i);
+                        MediaType mt = MediaType.parse(p.mime != null ? p.mime : "application/octet-stream");
+                        if (mt == null) mt = MediaType.parse("application/octet-stream");
+                        RequestBody rb = p.file != null ? RequestBody.create(mt, p.file) : RequestBody.create(mt, p.data);
+                        // OkHttp only allows ASCII in part headers; the real (UTF-8) name travels
+                        // in payload_json's attachments[i].filename, which Discord prefers.
+                        String ascii = p.fileName.replaceAll("[^\\x20-\\x7e]", "_").replace('"', '_');
+                        mb.addFormDataPart("files[" + i + "]", ascii, rb);
+                    }
+                    final String r = execute("POST", path, mb.build(), token, true);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });

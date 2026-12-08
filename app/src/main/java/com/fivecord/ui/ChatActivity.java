@@ -29,7 +29,9 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -46,6 +48,7 @@ import com.fivecord.model.Reaction;
 import com.fivecord.model.Sticker;
 import com.fivecord.model.User;
 import com.fivecord.net.Api;
+import com.fivecord.util.CameraProvider;
 import com.fivecord.net.ApiException;
 import com.fivecord.util.EmojiData;
 import com.fivecord.util.EmojiSpan;
@@ -71,11 +74,18 @@ import java.util.Set;
 
 public final class ChatActivity extends Activity {
     private static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_TITLE = "title";
+    /** Open the chat scrolled to this message id instead of the newest ones. */
+    static final String EXTRA_JUMP = "jump_to";
+    /** From the share sheet: text for the message box and files to attach (nothing is sent automatically). */
+    static final String EXTRA_SHARE_TEXT = "share_text", EXTRA_SHARE_FILES = "share_files";
     private static final int PAGE = 50;
     private static final int MAX_KEEP = 400;
     private static final long GROUP_MS = 7 * 60 * 1000;
     private static final long ACK_MIN_INTERVAL = 3000;
-    private static final int REQ_PICK_IMAGE = 41;
+    private static final int REQ_PICK = 41, REQ_CAMERA = 42, REQ_FIND = 43;
+    private static final int MAX_FILES = 10;
+    /** One at a time: preparing several photos at once would not fit in the S4's memory. */
+    private static final java.util.concurrent.ExecutorService PREP = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private App app;
     private Store store;
@@ -88,11 +98,22 @@ public final class ChatActivity extends Activity {
     private EditText input;
     private ImageButton send, attach;
     private View attachBar;
-    private ImageView attachThumb;
+    private LinearLayout attachList;
     private TextView attachText;
-    /** Image picked and prepared, waiting for Send. */
-    private ImagePrep.Result pendingImage;
-    private int preparing; // generation counter: a newer pick or remove cancels an older one
+    /** Files picked and prepared, waiting for Send. */
+    private final List<ImagePrep.Result> pending = new ArrayList<>();
+    private int preparingCount;
+    private int attachGen; // "Remove all" bumps this so preparations still running are dropped
+    private Uri cameraUri;
+    private TextView typingBar;
+    private Autocomplete auto;
+    /** For tests: the chat created most recently. */
+    public static volatile ChatActivity lastCreated;
+    /** false while showing an older stretch of history (after a jump): newer pages load on scroll. */
+    private boolean atLatest = true, loadingNewer;
+    private String highlightId;
+    private View jumpBar;
+    private long lastTypingSent;
     private boolean canAttach, showAvatars;
     private int avatarPx;
     private Markdown md;
@@ -122,8 +143,12 @@ public final class ChatActivity extends Activity {
         return i;
     }
 
+    /** For tests. */
+    public String channelId() { return channelId; }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        lastCreated = this;
         app = App.get(this);
         if (!app.loggedIn()) { startActivity(new Intent(this, LoginActivity.class)); finish(); return; }
         store = app.store;
@@ -158,7 +183,18 @@ public final class ChatActivity extends Activity {
         send = (ImageButton) findViewById(R.id.send);
         attach = (ImageButton) findViewById(R.id.attach);
         attachBar = findViewById(R.id.attach_bar);
-        attachThumb = (ImageView) findViewById(R.id.attach_thumb);
+        attachList = (LinearLayout) findViewById(R.id.attach_list);
+        typingBar = (TextView) findViewById(R.id.typing);
+        auto = new Autocomplete(this, input, (ListView) findViewById(R.id.autocomplete), guildId, channelId, pickedEmoji,
+                new Autocomplete.Source() { @Override public List<Message> loadedMessages() { return messages; } });
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int before, int count) {
+                if (count > 0) sendTyping();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        if (b != null && b.getString("camera_uri") != null) cameraUri = Uri.parse(b.getString("camera_uri"));
         attachText = (TextView) findViewById(R.id.attach_text);
 
         header = new TextView(this);
@@ -172,6 +208,7 @@ public final class ChatActivity extends Activity {
             @Override public void onScrollStateChanged(AbsListView v, int s) {}
             @Override public void onScroll(AbsListView v, int first, int visible, int total) {
                 if (loaded && first <= 1 && !loadingOlder && !reachedTop && !messages.isEmpty()) loadOlder();
+                if (loaded && !atLatest && !loadingNewer && total > 0 && first + visible >= total - 1 && !messages.isEmpty()) loadNewer();
             }
         });
 
@@ -190,13 +227,24 @@ public final class ChatActivity extends Activity {
             @Override public void onClick(View v) { openPicker(); }
         });
         attach.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { pickImage(); }
+            @Override public void onClick(View v) { chooseAttachment(); }
         });
         findViewById(R.id.attach_remove).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { clearAttachment(); }
         });
+        jumpBar = findViewById(R.id.jump_present);
+        jumpBar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { loadInitial(); }
+        });
         updatePermissions();
-        loadInitial();
+        String jump = getIntent().getStringExtra(EXTRA_JUMP);
+        if (jump != null) jumpTo(jump); else loadInitial();
+        if (b == null) {
+            String shared = getIntent().getStringExtra(EXTRA_SHARE_TEXT);
+            if (shared != null) { input.setText(shared); input.setSelection(input.length()); }
+            List<Uri> files = getIntent().getParcelableArrayListExtra(EXTRA_SHARE_FILES);
+            if (files != null && !files.isEmpty()) attach(files);
+        }
     }
 
     @Override protected void onResume() {
@@ -207,6 +255,7 @@ public final class ChatActivity extends Activity {
         app.notifier.cancel(channelId);
         updateStatus();
         scheduleAck();
+        updateTyping();
     }
 
     @Override protected void onPause() {
@@ -215,6 +264,50 @@ public final class ChatActivity extends Activity {
         store.removeListener(listener);
         if (channelId.equals(store.openChannelId)) store.openChannelId = null;
         handler.removeCallbacks(ackRunnable);
+        handler.removeCallbacks(typingTick);
+    }
+
+    // ---- typing indicator ------------------------------------------------------------
+
+    /** Tells Discord we're typing at most every 8 s (each one lasts ~10 s), only while text is being entered. */
+    private void sendTyping() {
+        if (editing != null || !input.isEnabled() || store.me == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (lastTypingSent != 0 && now - lastTypingSent < 8000) return;
+        lastTypingSent = now;
+        app.api.post("/channels/" + channelId + "/typing", new JSONObject(), null);
+    }
+
+    private final Runnable typingTick = new Runnable() { @Override public void run() { updateTyping(); } };
+
+    private void updateTyping() {
+        handler.removeCallbacks(typingTick);
+        List<String> names = store.typingNames(channelId);
+        if (names.isEmpty()) {
+            typingBar.setVisibility(View.GONE);
+            return;
+        }
+        String text;
+        if (names.size() == 1) text = names.get(0) + " is typing…";
+        else if (names.size() == 2) text = names.get(0) + " and " + names.get(1) + " are typing…";
+        else if (names.size() == 3) text = names.get(0) + ", " + names.get(1) + " and " + names.get(2) + " are typing…";
+        else text = "Several people are typing…";
+        android.text.SpannableString sp = new android.text.SpannableString(text);
+        int bold = names.size() <= 3 ? text.lastIndexOf(names.size() == 1 ? " is typing" : " are typing") : 0;
+        if (bold > 0) sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, bold, 0);
+        typingBar.setText(sp);
+        typingBar.setVisibility(View.VISIBLE);
+        handler.postDelayed(typingTick, 1000); // drop names whose 10 s ran out
+    }
+
+    @Override public void onBackPressed() {
+        if (auto != null && auto.isShowing()) { auto.hide(); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (isFinishing()) clearAttachment(); // drop copies of files that were never sent
     }
 
     @Override public void onTrimMemory(int level) {
@@ -229,6 +322,7 @@ public final class ChatActivity extends Activity {
 
     private void loadInitial() {
         loaded = false;
+        setAtLatest(true);
         progress.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
         header.setText("");
@@ -290,6 +384,7 @@ public final class ChatActivity extends Activity {
 
     /** After a reconnect, fetch whatever we missed. */
     private void fillGap() {
+        if (!atLatest) return; // loadNewer catches up when scrolled down
         if (!loaded || messages.isEmpty()) { loadInitial(); return; }
         String last = null;
         for (int i = messages.size() - 1; i >= 0; i--) if (!messages.get(i).pending) { last = messages.get(i).id; break; }
@@ -304,6 +399,95 @@ public final class ChatActivity extends Activity {
                 scheduleAck();
             }
             @Override public void onError(ApiException e) {}
+        });
+    }
+
+    /** Show a message: scroll to it if loaded, else load the history around it. */
+    public void jumpTo(final String id) {
+        int i = indexOf(id);
+        if (i >= 0 && loaded) {
+            scrollToMessage(i, id);
+            return;
+        }
+        loaded = false;
+        progress.setVisibility(View.VISIBLE);
+        empty.setVisibility(View.GONE);
+        app.api.get("/channels/" + channelId + "/messages?limit=" + PAGE + "&around=" + id, new Api.Callback() {
+            @Override public void onResult(String body) {
+                progress.setVisibility(View.GONE);
+                List<Message> page = parsePage(body);
+                messages.clear();
+                messages.addAll(page);
+                reachedTop = false;
+                Channel c = store.channel(channelId);
+                setAtLatest(page.isEmpty() || (c != null && c.lastMessageId != null && indexOf(c.lastMessageId) >= 0));
+                loaded = true;
+                updateHeader();
+                adapter.notifyDataSetChanged();
+                int at = indexOf(id);
+                if (at >= 0) scrollToMessage(at, id);
+                else {
+                    list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+                    Toast.makeText(ChatActivity.this, "That message was deleted", Toast.LENGTH_SHORT).show();
+                }
+                requestMembers(page);
+            }
+            @Override public void onError(ApiException e) {
+                progress.setVisibility(View.GONE);
+                Toast.makeText(ChatActivity.this, "Couldn't load that message: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                if (messages.isEmpty()) loadInitial(); else loaded = true;
+            }
+        });
+    }
+
+    /** While showing old history the list must not jump to the bottom when rows are added. */
+    private void setAtLatest(boolean v) {
+        atLatest = v;
+        list.setTranscriptMode(v ? AbsListView.TRANSCRIPT_MODE_NORMAL : AbsListView.TRANSCRIPT_MODE_DISABLED);
+        if (jumpBar != null) jumpBar.setVisibility(v ? View.GONE : View.VISIBLE);
+    }
+
+    private void scrollToMessage(int index, String id) {
+        highlightId = id;
+        adapter.notifyDataSetChanged();
+        list.setSelectionFromTop(index + list.getHeaderViewsCount(), list.getHeight() / 4);
+        handler.postDelayed(new Runnable() { @Override public void run() {
+            highlightId = null;
+            adapter.notifyDataSetChanged();
+        }}, 2500);
+    }
+
+    private void loadNewer() {
+        String after = null;
+        for (int i = messages.size() - 1; i >= 0; i--) if (!messages.get(i).pending) { after = messages.get(i).id; break; }
+        if (after == null) return;
+        loadingNewer = true;
+        app.api.get("/channels/" + channelId + "/messages?limit=" + PAGE + "&after=" + after, new Api.Callback() {
+            @Override public void onResult(String body) {
+                loadingNewer = false;
+                List<Message> page = parsePage(body);
+                // keep the scroll position: appended rows go below, dropped ones above
+                int first = list.getFirstVisiblePosition();
+                View top = list.getChildAt(0);
+                int offset = top == null ? 0 : top.getTop();
+                for (Message m : page) if (indexOf(m.id) < 0) messages.add(m);
+                int drop = Math.max(0, messages.size() - MAX_KEEP);
+                if (drop > 0) {
+                    messages.subList(0, drop).clear();
+                    reachedTop = false;
+                }
+                adapter.notifyDataSetChanged();
+                list.setSelectionFromTop(Math.max(0, first - drop), offset);
+                if (page.size() < PAGE) {
+                    setAtLatest(true);
+                    scheduleAck();
+                }
+                updateHeader();
+                requestMembers(page);
+            }
+            @Override public void onError(ApiException e) {
+                handler.postDelayed(new Runnable() { @Override public void run() { loadingNewer = false; } }, 5000);
+            }
         });
     }
 
@@ -353,6 +537,9 @@ public final class ChatActivity extends Activity {
     // ---- live events -------------------------------------------------------------
 
     private final Store.Listener listener = new Store.Listener() {
+        @Override public void onTyping(String cid) {
+            if (channelId.equals(cid)) updateTyping();
+        }
         @Override public void onStateChanged() {
             updateStatus();
             if (store.state == Store.ConnState.CONNECTED) {
@@ -362,6 +549,11 @@ public final class ChatActivity extends Activity {
         @Override public void onMessageCreate(Message m) {
             if (!channelId.equals(m.channelId) || !loaded) return;
             if (indexOf(m.id) >= 0) return;
+            if (!atLatest) { // not showing the newest messages: they'll come with loadNewer
+                boolean pendingHere = false;
+                for (Message p : messages) if (p.pending && m.nonce != null && m.nonce.equals(p.nonce)) pendingHere = true;
+                if (!pendingHere) return;
+            }
             int pend = -1;
             if (m.nonce != null) for (int i = messages.size() - 1; i >= 0; i--) {
                 Message p = messages.get(i);
@@ -442,6 +634,7 @@ public final class ChatActivity extends Activity {
             if (gid.equals(guildId)) {
                 for (Message m : messages) m.rendered = null;
                 adapter.notifyDataSetChanged();
+                if (auto.isShowing()) auto.refresh();
             }
         }
         @Override public void onChannelsChanged(String gid) {
@@ -459,13 +652,15 @@ public final class ChatActivity extends Activity {
     private void updatePermissions() {
         Channel c = store.channel(channelId);
         boolean canSend = c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.SEND_MESSAGES);
+        boolean lockedThread = c != null && c.isThread() && c.locked && !(c.myPerms == -1 || Perms.has(c.myPerms, Perms.MANAGE_THREADS));
+        if (lockedThread) canSend = false;
         canAttach = canSend && (c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.ATTACH_FILES));
         input.setEnabled(canSend);
         send.setEnabled(canSend);
         send.setAlpha(canSend ? 1f : 0.4f);
         if (!canAttach) clearAttachment();
         updateAttachButton();
-        input.setHint(canSend ? getString(R.string.message_hint) + " " + getIntent().getStringExtra(EXTRA_TITLE) : getString(R.string.no_send_perm));
+        input.setHint(lockedThread ? "This thread is locked" : canSend ? getString(R.string.message_hint) + " " + getIntent().getStringExtra(EXTRA_TITLE) : getString(R.string.no_send_perm));
     }
 
     // ---- read acks (only for what the user actually looked at) -----------------
@@ -510,12 +705,12 @@ public final class ChatActivity extends Activity {
     }
 
     private void send() {
-        final String text = convertEmoji(input.getText().toString().trim());
-        if (preparing > 0 && pendingImage == null && attachBar.getVisibility() == View.VISIBLE) {
-            Toast.makeText(this, "Still preparing the image…", Toast.LENGTH_SHORT).show();
+        final String text = convertEmoji(auto.convert(input.getText().toString().trim()));
+        if (preparingCount > 0 && editing == null) {
+            Toast.makeText(this, "Still preparing attachments…", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (text.length() == 0 && (pendingImage == null || editing != null)) return;
+        if (text.length() == 0 && (pending.isEmpty() || editing != null)) return;
         if (text.length() > 2000) {
             Toast.makeText(this, "Message too long (" + text.length() + "/2000)", Toast.LENGTH_SHORT).show();
             return;
@@ -545,7 +740,8 @@ public final class ChatActivity extends Activity {
                 Toast.makeText(this, "Still connecting, try again in a moment", Toast.LENGTH_SHORT).show();
                 return;
             }
-            final ImagePrep.Result img = pendingImage;
+            if (!atLatest) loadInitial(); // sending returns to the newest messages
+            final List<ImagePrep.Result> files = new ArrayList<>(pending);
             final Message local = new Message();
             local.id = local.nonce = Snowflake.now();
             local.channelId = channelId;
@@ -559,17 +755,22 @@ public final class ChatActivity extends Activity {
             body.put("content", text);
             body.put("nonce", local.nonce);
             body.put("tts", false);
-            if (img != null) {
-                Attachment ph = new Attachment();
-                ph.filename = "Uploading " + img.fileName + "…";
-                ph.contentType = "application/x-5cord-uploading";
-                ph.size = img.data.length;
-                local.attachments.add(ph);
+            final List<Api.Part> parts = new ArrayList<>();
+            if (!files.isEmpty()) {
                 JSONArray atts = new JSONArray();
-                JSONObject a0 = new JSONObject();
-                a0.put("id", 0);
-                a0.put("filename", img.fileName);
-                atts.put(a0);
+                for (int i = 0; i < files.size(); i++) {
+                    ImagePrep.Result f = files.get(i);
+                    Attachment ph = new Attachment();
+                    ph.filename = "Uploading " + f.fileName + "…";
+                    ph.contentType = "application/x-5cord-uploading";
+                    ph.size = f.length();
+                    local.attachments.add(ph);
+                    JSONObject a = new JSONObject();
+                    a.put("id", i);
+                    a.put("filename", f.fileName);
+                    atts.put(a);
+                    parts.add(new Api.Part(f.fileName, f.mime, f.data, f.file));
+                }
                 body.put("attachments", atts);
             }
             if (replyTo != null) {
@@ -581,35 +782,42 @@ public final class ChatActivity extends Activity {
                 body.put("message_reference", ref);
             }
             messages.add(local);
+            lastTypingSent = 0; // a sent message ends "typing"; the next keystroke starts it again
             adapter.notifyDataSetChanged();
             list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
             empty.setVisibility(View.GONE);
             input.setText("");
             setMode(null, null);
-            if (img != null) hideAttachment(); // keep img itself until the upload succeeds
+            if (!files.isEmpty()) { pending.clear(); refreshAttachBar(); } // files stay on disk until the upload succeeds
             Api.Callback cb = new Api.Callback() {
                 @Override public void onResult(String r) {
                     try {
                         Message m = Message.parse(new JSONObject(r));
                         int i = messages.indexOf(local);
                         if (i >= 0) {
+                            boolean wasLast = i == messages.size() - 1
+                                    && list.getLastVisiblePosition() >= adapter.getCount() + list.getHeaderViewsCount() - 2;
                             if (indexOf(m.id) >= 0) messages.remove(i); else messages.set(i, m);
                             adapter.notifyDataSetChanged();
+                            // the real message (with its pictures) is taller than the placeholder
+                            if (wasLast) list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
                         }
                     } catch (Exception ignored) {}
+                    for (ImagePrep.Result f : files) f.discard();
                 }
                 @Override public void onError(ApiException e) {
                     messages.remove(local);
                     adapter.notifyDataSetChanged();
                     if (input.length() == 0) input.setText(text);
-                    if (img != null && pendingImage == null && attachBar.getVisibility() == View.GONE && editing == null) {
-                        showAttachment(img); // give the picture back so Send can retry
+                    if (!files.isEmpty() && pending.isEmpty() && preparingCount == 0 && editing == null && !isFinishing()) {
+                        pending.addAll(files); // give the files back so Send can retry
+                        refreshAttachBar();
                         if (replyFor != null && replyTo == null) setMode(replyFor, null);
                     }
                     Toast.makeText(ChatActivity.this, "Not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
                 }
             };
-            if (img != null) app.api.upload("/channels/" + channelId + "/messages", body, img.fileName, img.mime, img.data, cb);
+            if (!parts.isEmpty()) app.api.upload("/channels/" + channelId + "/messages", body, parts, cb);
             else app.api.post("/channels/" + channelId + "/messages", body, cb);
         } catch (Exception e) {
             Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -787,82 +995,246 @@ public final class ChatActivity extends Activity {
         attach.setAlpha(on ? 1f : 0.35f);
     }
 
-    private void pickImage() {
+    private long uploadLimit() { return store.hasNitro() ? 50L * 1024 * 1024 : ImagePrep.MAX_UPLOAD; }
+
+    private void chooseAttachment() {
+        if (pending.size() + preparingCount >= MAX_FILES) {
+            Toast.makeText(this, "You can attach up to " + MAX_FILES + " files", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final boolean hasCamera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager()) != null;
+        final List<String> items = new ArrayList<>();
+        items.add("Photos & videos");
+        if (hasCamera) items.add("Take photo");
+        items.add("File");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Attach")
+                .setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int which) {
+                        String it = items.get(which);
+                        if ("Take photo".equals(it)) takePhoto();
+                        else pick("File".equals(it));
+                    }
+                }).show();
+    }
+
+    private void pick(boolean anyFile) {
         Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-        i.setType("image/*");
+        i.setType(anyFile ? "*/*" : "image/*");
+        if (!anyFile) i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "image/*", "video/*" });
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         try {
-            startActivityForResult(Intent.createChooser(i, "Attach image"), REQ_PICK_IMAGE);
+            startActivityForResult(Intent.createChooser(i, anyFile ? "Attach file" : "Attach photo or video"), REQ_PICK);
         } catch (Exception e) {
             Toast.makeText(this, "No gallery or file app found", Toast.LENGTH_SHORT).show();
         }
     }
 
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req == REQ_PICK_IMAGE && res == RESULT_OK && data != null && data.getData() != null) attachImage(data.getData());
+    private void takePhoto() {
+        cameraUri = CameraProvider.newPhoto(this);
+        Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+        i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, cameraUri);
+        // the system copies EXTRA_OUTPUT into ClipData and grants the camera app these flags
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(i, REQ_CAMERA);
+        } catch (Exception e) {
+            cameraUri = null;
+            Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    /** Prepare (resize/rotate) the picked image off the main thread, then show it above the input. */
-    public void attachImage(final Uri uri) {
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (cameraUri != null) out.putString("camera_uri", cameraUri.toString());
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FIND && res == RESULT_OK && data != null && data.getStringExtra(SearchActivity.RESULT_MESSAGE) != null) {
+            jumpTo(data.getStringExtra(SearchActivity.RESULT_MESSAGE));
+        } else if (req == REQ_PICK && res == RESULT_OK && data != null) {
+            List<Uri> uris = new ArrayList<>();
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null && !uris.contains(u)) uris.add(u);
+                }
+            }
+            if (uris.isEmpty() && data.getData() != null) uris.add(data.getData());
+            attach(uris);
+        } else if (req == REQ_CAMERA) {
+            final Uri u = cameraUri;
+            cameraUri = null;
+            if (u == null) return;
+            if (res != RESULT_OK) {
+                try { //noinspection ResultOfMethodCallIgnored
+                    CameraProvider.file(this, u).delete();
+                } catch (Exception ignored) {}
+                return;
+            }
+            // Some camera apps ignore EXTRA_OUTPUT and only return a small preview bitmap.
+            Object preview = data != null && data.getExtras() != null ? data.getExtras().get("data") : null;
+            try {
+                java.io.File f = CameraProvider.file(this, u);
+                if (f.length() == 0 && preview instanceof android.graphics.Bitmap) {
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+                    try { ((android.graphics.Bitmap) preview).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); }
+                    finally { out.close(); }
+                }
+            } catch (Exception ignored) {}
+            attach(Collections.singletonList(u));
+        }
+    }
+
+    /** For tests and the share sheet: attach one file. */
+    public void attachImage(Uri uri) { attach(Collections.singletonList(uri)); }
+
+    /** Prepare (resize/rotate images, copy other files) off the main thread, then show them above the input. */
+    public void attach(List<Uri> uris) {
+        if (uris.isEmpty()) return;
         if (!canAttach || editing != null) {
             Toast.makeText(this, "You can't attach files here", Toast.LENGTH_SHORT).show();
             return;
         }
-        final int gen = ++preparing;
-        pendingImage = null;
-        attachBar.setVisibility(View.VISIBLE);
-        attachThumb.setImageDrawable(null);
-        attachText.setText("Preparing image…");
+        int room = MAX_FILES - pending.size() - preparingCount;
+        if (uris.size() > room) {
+            Toast.makeText(this, "Only " + MAX_FILES + " files per message; extra ones were skipped", Toast.LENGTH_LONG).show();
+            uris = uris.subList(0, Math.max(0, room));
+        }
         final Context ctx = getApplicationContext();
-        new Thread(new Runnable() { @Override public void run() {
-            ImagePrep.Result r = null;
-            String err = null;
-            try {
-                r = ImagePrep.prepare(ctx, uri);
-            } catch (OutOfMemoryError e) {
-                err = "Not enough memory to prepare this image";
-            } catch (SecurityException e) {
-                err = "No permission to read this file";
-            } catch (Exception e) {
-                err = e.getMessage() != null ? e.getMessage() : "Couldn't read this image";
-            }
-            final ImagePrep.Result fr = r;
-            final String ferr = err;
-            handler.post(new Runnable() { @Override public void run() {
-                if (gen != preparing || isFinishing()) return; // superseded or removed
-                if (fr == null) {
-                    clearAttachment();
-                    Toast.makeText(ChatActivity.this, ferr, Toast.LENGTH_LONG).show();
-                } else showAttachment(fr);
+        final long limit = uploadLimit();
+        final int gen = attachGen;
+        for (final Uri uri : uris) {
+            preparingCount++;
+            PREP.execute(new Runnable() { @Override public void run() {
+                ImagePrep.Result r = null;
+                String err = null;
+                if (gen == attachGen) {
+                    try {
+                        r = ImagePrep.prepareAny(ctx, uri, limit);
+                    } catch (OutOfMemoryError e) {
+                        err = "Not enough memory to prepare this file";
+                    } catch (SecurityException e) {
+                        err = "No permission to read this file";
+                    } catch (Exception e) {
+                        err = e.getMessage() != null ? e.getMessage() : "Couldn't read this file";
+                    }
+                    if ("content".equals(uri.getScheme()) && (ctx.getPackageName() + ".camera").equals(uri.getAuthority())) {
+                        try { //noinspection ResultOfMethodCallIgnored
+                            CameraProvider.file(ctx, uri).delete();
+                        } catch (Exception ignored) {}
+                    }
+                }
+                final ImagePrep.Result fr = r;
+                final String ferr = err;
+                handler.post(new Runnable() { @Override public void run() {
+                    if (gen != attachGen || isFinishing()) { // removed meanwhile
+                        if (fr != null) fr.discard();
+                        return;
+                    }
+                    preparingCount--;
+                    if (fr != null) pending.add(fr);
+                    else Toast.makeText(ChatActivity.this, ferr, Toast.LENGTH_LONG).show();
+                    refreshAttachBar();
+                }});
             }});
-        }}, "image-prep").start();
+        }
+        refreshAttachBar();
     }
 
-    private void showAttachment(ImagePrep.Result r) {
-        pendingImage = r;
+    private void refreshAttachBar() {
+        if (attachBar == null) return;
+        attachList.removeAllViews();
+        if (pending.isEmpty() && preparingCount == 0) {
+            attachBar.setVisibility(View.GONE);
+            return;
+        }
         attachBar.setVisibility(View.VISIBLE);
-        attachThumb.setImageBitmap(r.thumb);
-        String info = r.fileName + "\n" + ImagePrep.humanSize(r.data.length);
-        if (r.width > 0) info += " · " + r.width + "×" + r.height;
-        if (r.resized) info += " (resized)";
+        int size = (int) (64 * density);
+        long total = 0;
+        for (final ImagePrep.Result r : pending) {
+            total += r.length();
+            FrameLayout cell = new FrameLayout(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.rightMargin = (int) (8 * density);
+            cell.setLayoutParams(lp);
+            cell.setBackgroundColor(getResources().getColor(R.color.bg_darker));
+            cell.setContentDescription(r.fileName);
+            if (r.thumb != null) {
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setImageBitmap(r.thumb);
+                cell.addView(iv, new FrameLayout.LayoutParams(size, size));
+            } else {
+                TextView t = new TextView(this);
+                int dot = r.fileName.lastIndexOf('.');
+                String ext = dot > 0 && r.fileName.length() - dot <= 6 ? r.fileName.substring(dot + 1).toUpperCase(java.util.Locale.ROOT) : "FILE";
+                t.setText(ext + "\n" + r.fileName);
+                t.setTextColor(getResources().getColor(R.color.text));
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                t.setGravity(Gravity.CENTER);
+                t.setMaxLines(3);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                int pad = (int) (4 * density);
+                t.setPadding(pad, pad, pad, pad);
+                cell.addView(t, new FrameLayout.LayoutParams(size, size));
+            }
+            TextView x = new TextView(this);
+            x.setText("✕");
+            x.setTextColor(0xFFFFFFFF);
+            x.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            x.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            bg.setColor(0xCC000000);
+            x.setBackgroundDrawable(bg);
+            int xs = (int) (24 * density);
+            FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(xs, xs, Gravity.TOP | Gravity.RIGHT);
+            cell.addView(x, xl);
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pending.remove(r);
+                    r.discard();
+                    refreshAttachBar();
+                }
+            });
+            attachList.addView(cell);
+        }
+        for (int i = 0; i < preparingCount; i++) {
+            FrameLayout cell = new FrameLayout(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.rightMargin = (int) (8 * density);
+            cell.setLayoutParams(lp);
+            cell.setBackgroundColor(getResources().getColor(R.color.bg_darker));
+            ProgressBar pb = new ProgressBar(this);
+            int ps = (int) (28 * density);
+            cell.addView(pb, new FrameLayout.LayoutParams(ps, ps, Gravity.CENTER));
+            attachList.addView(cell);
+        }
+        String info = pending.size() == 1 ? pending.get(0).fileName + " · " + ImagePrep.humanSize(total)
+                : pending.size() + " files · " + ImagePrep.humanSize(total);
+        if (pending.size() == 1 && pending.get(0).width > 0) info += " · " + pending.get(0).width + "×" + pending.get(0).height + (pending.get(0).resized ? " (resized)" : "");
+        if (pending.isEmpty()) info = "Preparing…";
+        else if (preparingCount > 0) info += " · preparing " + preparingCount + "…";
         attachText.setText(info);
     }
 
-    private void hideAttachment() {
-        preparing++;
-        pendingImage = null;
-        attachThumb.setImageDrawable(null);
-        attachBar.setVisibility(View.GONE);
-    }
-
     private void clearAttachment() {
-        if (attachBar == null) return;
-        hideAttachment();
+        attachGen++;
+        preparingCount = 0;
+        for (ImagePrep.Result r : pending) r.discard();
+        pending.clear();
+        refreshAttachBar();
     }
 
-    /** For tests: whether a prepared image is waiting to be sent. */
-    public boolean hasPendingImage() { return pendingImage != null; }
+    /** For tests: whether a prepared file is waiting to be sent. */
+    public boolean hasPendingImage() { return !pending.isEmpty(); }
+
+    /** For tests: how many files are attached and ready. */
+    public int pendingCount() { return pending.size(); }
 
     private void showMenu(final Message m) {
         if (m.pending) return;
@@ -873,8 +1245,14 @@ public final class ChatActivity extends Activity {
         if (canSend && !m.isSystem()) items.add("Reply");
         if (!m.isSystem() && canReact()) items.add("Add reaction");
         items.add("Copy text");
+        boolean moderate = c != null && !c.isPrivate() && (c.myPerms == -1 || Perms.has(c.myPerms, Perms.MANAGE_MESSAGES));
+        boolean canPin = c == null || c.isPrivate() || moderate || Perms.has(c.myPerms, Perms.PIN_MESSAGES);
+        if (canPin && !m.isSystem()) items.add(m.pinned ? "Unpin" : "Pin");
+        if (m.threadId != null) items.add("Open thread");
+        else if (c != null && c.isText() && !m.isSystem()
+                && (c.myPerms == -1 || Perms.has(c.myPerms, ThreadsActivity.CREATE_PUBLIC_THREADS))) items.add("Create thread");
         if (mine && !m.isSystem()) items.add("Edit");
-        if (mine) items.add("Delete");
+        if (mine || moderate) items.add("Delete");
         new AlertDialog.Builder(this)
                 .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
@@ -891,8 +1269,25 @@ public final class ChatActivity extends Activity {
                             input.setSelection(input.length());
                             input.requestFocus();
                         } else if (a.equals("Delete")) confirmDelete(m);
+                        else if (a.equals("Pin") || a.equals("Unpin")) setPinned(m, a.equals("Pin"));
+                        else if (a.equals("Open thread")) openThread(m.threadId, m.threadName);
+                        else if (a.equals("Create thread")) createThread(m);
                     }
                 }).show();
+    }
+
+    private void setPinned(final Message m, final boolean pin) {
+        String path = "/channels/" + channelId + "/pins/" + m.id;
+        Api.Callback cb = new Api.Callback() {
+            @Override public void onResult(String r) {
+                m.pinned = pin;
+                Toast.makeText(ChatActivity.this, pin ? "Pinned" : "Unpinned", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(ApiException e) {
+                Toast.makeText(ChatActivity.this, (pin ? "Couldn't pin: " : "Couldn't unpin: ") + e.userMessage(), Toast.LENGTH_LONG).show();
+            }
+        };
+        if (pin) app.api.put(path, null, cb); else app.api.delete(path, cb);
     }
 
     private void confirmDelete(final Message m) {
@@ -914,7 +1309,91 @@ public final class ChatActivity extends Activity {
 
     @Override public boolean onCreateOptionsMenu(Menu m) {
         getMenuInflater().inflate(R.menu.chat, m);
+        Channel c = store.channel(channelId);
+        if (c != null && c.isText()) m.add(0, MENU_THREADS, 0, "Threads");
+        if (c != null && c.isThread()) m.add(0, MENU_JOIN, 0, c.joined ? "Leave thread" : "Join thread");
         return true;
+    }
+
+    @Override public boolean onPrepareOptionsMenu(Menu m) {
+        Channel c = store.channel(channelId);
+        MenuItem j = m.findItem(MENU_JOIN);
+        if (j != null && c != null) j.setTitle(c.joined ? "Leave thread" : "Join thread");
+        return super.onPrepareOptionsMenu(m);
+    }
+
+    private static final int MENU_THREADS = 101, MENU_JOIN = 102;
+
+    private void setJoined(final boolean join) {
+        String path = "/channels/" + channelId + "/thread-members/@me";
+        Api.Callback cb = new Api.Callback() {
+            @Override public void onResult(String r) {
+                store.threadMembership(channelId, join);
+                Toast.makeText(ChatActivity.this, join ? "Joined thread" : "Left thread", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(ApiException e) {
+                Toast.makeText(ChatActivity.this, "Couldn't " + (join ? "join" : "leave") + ": " + e.userMessage(), Toast.LENGTH_LONG).show();
+            }
+        };
+        if (join) app.api.put(path, null, cb); else app.api.delete(path, cb);
+    }
+
+    /** Open the thread started from a message (it may not be in the store yet). */
+    void openThread(String threadId, String name) {
+        Channel t = store.channel(threadId);
+        if (t == null) {
+            t = new Channel();
+            t.id = threadId;
+            t.name = name;
+            t.type = Channel.PUBLIC_THREAD;
+            t.guildId = guildId;
+            t.parentId = channelId;
+            store.cacheThread(t);
+        }
+        ChatActivity.open(this, t);
+    }
+
+    private void createThread(final Message m) {
+        final EditText name = new EditText(this);
+        String suggestion = Markdown.plain(m.content).replace('\n', ' ').trim();
+        if (suggestion.length() == 0) suggestion = "Thread";
+        if (suggestion.length() > 40) suggestion = suggestion.substring(0, 40).trim() + "…";
+        name.setText(suggestion);
+        name.setSingleLine(true);
+        name.setSelectAllOnFocus(true);
+        name.setTextColor(getResources().getColor(R.color.text_bright));
+        LinearLayout box = new LinearLayout(this);
+        int pad = (int) (16 * density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this).setTitle("Create thread").setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String n = name.getText().toString().trim();
+                        if (n.length() == 0) return;
+                        try {
+                            JSONObject body = new JSONObject().put("name", n.length() > 100 ? n.substring(0, 100) : n)
+                                    .put("auto_archive_duration", 1440);
+                            app.api.post("/channels/" + channelId + "/messages/" + m.id + "/threads", body, new Api.Callback() {
+                                @Override public void onResult(String r) {
+                                    try {
+                                        Channel t = Channel.parse(new JSONObject(r), guildId);
+                                        t.joined = true;
+                                        store.threadUpsert(t);
+                                        m.threadId = t.id;
+                                        m.threadName = t.name;
+                                        adapter.notifyDataSetChanged();
+                                        ChatActivity.open(ChatActivity.this, t);
+                                    } catch (Exception ignored) {}
+                                }
+                                @Override public void onError(ApiException e) {
+                                    Toast.makeText(ChatActivity.this, "Couldn't create thread: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        } catch (Exception ignored) {}
+                    }
+                }).show();
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {
@@ -922,7 +1401,15 @@ public final class ChatActivity extends Activity {
         if (id == android.R.id.home) { finish(); return true; }
         if (id == R.id.action_refresh) { loadInitial(); return true; }
         if (id == R.id.action_members) { MembersActivity.open(this, channelId, guildId); return true; }
-        if (id == R.id.action_bottom) { list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1); return true; }
+        if (id == MENU_THREADS) { Channel c = store.channel(channelId); if (c != null) ThreadsActivity.open(this, c); return true; }
+        if (id == MENU_JOIN) { Channel c = store.channel(channelId); if (c != null) setJoined(!c.joined); return true; }
+        if (id == R.id.action_pins) { SearchActivity.openPins(this, channelId, guildId, REQ_FIND); return true; }
+        if (id == R.id.action_search) { SearchActivity.openSearch(this, channelId, guildId, REQ_FIND); return true; }
+        if (id == R.id.action_bottom) {
+            if (!atLatest) loadInitial();
+            else list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+            return true;
+        }
         return super.onOptionsItemSelected(item);
     }
 
@@ -1018,7 +1505,15 @@ public final class ChatActivity extends Activity {
                     String rc = Markdown.plain(m.referenced.content);
                     if (rc.length() == 0 && !m.referenced.attachments.isEmpty()) rc = "[attachment]";
                     reply.setText("↪ @" + rn + ": " + rc);
-                } else reply.setText("↪ Original message was deleted");
+                    final String refId = m.referenced.id;
+                    reply.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View x) { if (refId != null) jumpTo(refId); }
+                    });
+                } else {
+                    reply.setText("↪ Original message was deleted");
+                    reply.setOnClickListener(null);
+                    reply.setClickable(false);
+                }
             } else reply.setVisibility(View.GONE);
 
             if (!showAvatars) {
@@ -1055,7 +1550,9 @@ public final class ChatActivity extends Activity {
             content.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
             EmojiSpan.bind(content, app.images);
             v.setAlpha(m.pending ? 0.55f : 1f);
-            if (!m.isSystem() && store.mentionsMe(m) && (store.me == null || m.author == null || !store.me.id.equals(m.author.id))) {
+            if (m.id.equals(highlightId)) {
+                v.setBackgroundColor(0x335865F2);
+            } else if (!m.isSystem() && store.mentionsMe(m) && (store.me == null || m.author == null || !store.me.id.equals(m.author.id))) {
                 v.setBackgroundColor(getResources().getColor(R.color.mention_row));
             } else {
                 v.setBackgroundResource(R.drawable.row_bg);

@@ -41,9 +41,57 @@ public final class ImagePrep {
         public int width, height;
         public boolean resized;
         public Bitmap thumb;
+        /** Set instead of {@link #data} for non-image files: streamed from disk when sending. */
+        public File file;
+
+        public long length() { return data != null ? data.length : file != null ? file.length() : 0; }
+        public boolean isImage() { return thumb != null || (mime != null && mime.startsWith("image/")); }
+        /** Deletes the on-disk copy, if any. */
+        public void discard() {
+            //noinspection ResultOfMethodCallIgnored
+            if (file != null) file.delete();
+        }
     }
 
     private ImagePrep() {}
+
+    /**
+     * Any picked file: images go through {@link #prepare}; everything else is copied
+     * as-is to the cache, refusing files over {@code limit} bytes.
+     */
+    public static Result prepareAny(Context ctx, Uri uri, long limit) throws IOException {
+        ContentResolver cr = ctx.getContentResolver();
+        String mime = cr.getType(uri);
+        String raw = rawName(cr, uri);
+        if (mime == null && raw != null) mime = mimeFromName(raw);
+        boolean image = mime != null && mime.startsWith("image/") && !mime.contains("svg");
+        if (image) {
+            try {
+                Result r = prepare(ctx, uri);
+                if (r.length() <= limit) return r;
+            } catch (OutOfMemoryError ignored) {
+                // fall through: send the original if it fits
+            }
+        }
+        File dir = new File(ctx.getCacheDir(), "upload");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File f = File.createTempFile("file", ".bin", dir);
+        long size;
+        try {
+            size = copy(cr, uri, f, limit);
+        } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            throw e;
+        }
+        Result r = new Result();
+        r.file = f;
+        r.fileName = safeName(raw != null ? raw : "file");
+        r.mime = mime != null ? mime : "application/octet-stream";
+        if (size == 0) { r.discard(); throw new IOException("This file is empty"); }
+        return r;
+    }
 
     public static Result prepare(Context ctx, Uri uri) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
@@ -56,8 +104,15 @@ public final class ImagePrep {
         File dir = new File(ctx.getCacheDir(), "upload");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
-        File src = new File(dir, "source");
-        long size = copy(cr, uri, src);
+        File src = File.createTempFile("source", ".img", dir);
+        long size;
+        try {
+            size = copy(cr, uri, src, MAX_SOURCE);
+        } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            src.delete();
+            throw e;
+        }
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -141,9 +196,9 @@ public final class ImagePrep {
         try { return BitmapFactory.decodeFile(path, o); } catch (OutOfMemoryError e) { return null; }
     }
 
-    private static long copy(ContentResolver cr, Uri uri, File dst) throws IOException {
+    private static long copy(ContentResolver cr, Uri uri, File dst, long limit) throws IOException {
         InputStream in = cr.openInputStream(uri);
-        if (in == null) throw new IOException("Couldn't open the image");
+        if (in == null) throw new IOException("Couldn't open the file");
         OutputStream out = new FileOutputStream(dst);
         long total = 0;
         try {
@@ -151,7 +206,7 @@ public final class ImagePrep {
             int n;
             while ((n = in.read(buf)) > 0) {
                 total += n;
-                if (total > MAX_SOURCE) throw new IOException("File is too large");
+                if (total > limit) throw new IOException("File is larger than " + humanSize(limit));
                 out.write(buf, 0, n);
             }
         } finally {
@@ -198,6 +253,19 @@ public final class ImagePrep {
     }
 
     private static String displayName(ContentResolver cr, Uri uri) {
+        String name = rawName(cr, uri);
+        if (name == null || name.length() == 0) name = "image";
+        name = safeName(name);
+        if (name.indexOf('.') < 0) name += ".jpg";
+        return name;
+    }
+
+    private static String safeName(String name) {
+        name = name.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
+        return name.length() > 0 ? name : "file";
+    }
+
+    private static String rawName(ContentResolver cr, Uri uri) {
         String name = null;
         if ("content".equals(uri.getScheme())) {
             Cursor c = null;
@@ -210,10 +278,13 @@ public final class ImagePrep {
             }
         }
         if (name == null) name = uri.getLastPathSegment();
-        if (name == null || name.length() == 0) name = "image";
-        name = name.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
-        if (name.indexOf('.') < 0) name += ".jpg";
         return name;
+    }
+
+    private static String mimeFromName(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return null;
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT));
     }
 
     private static String withExtension(String name, String ext) {

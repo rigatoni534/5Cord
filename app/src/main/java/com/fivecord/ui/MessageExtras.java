@@ -61,8 +61,28 @@ final class MessageExtras {
         for (Attachment a : m.attachments) atts.addView(attachment(a, loadImages, maxW, maxH));
         for (Embed e : m.embeds) atts.addView(embed(e, loadImages));
         for (Sticker s : m.stickers) atts.addView(sticker(s));
+        if (m.threadId != null && act instanceof ChatActivity) atts.addView(threadChip(m));
         atts.setVisibility(atts.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         bindReactions(m, reactRow);
+    }
+
+    /** "💬 Thread: name ›" under a message that started a thread. */
+    private View threadChip(final Message m) {
+        TextView t = new TextView(act);
+        t.setText("💬 Thread: " + (m.threadName != null ? m.threadName : "open") + "  ›");
+        t.setTextColor(0xFF00A8FC);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setBackgroundResource(R.drawable.embed_bg);
+        t.setPadding(dp(10), dp(8), dp(10), dp(8));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { ((ChatActivity) act).openThread(m.threadId, m.threadName); }
+        });
+        return t;
     }
 
     // ---- attachments -------------------------------------------------------------
@@ -105,7 +125,8 @@ final class MessageExtras {
             return out;
         }
         TextView tv = new TextView(act);
-        String icon = a.isGifv() ? "🎞 " : a.isImage() ? "🖼 " : "📎 ";
+        boolean video = a.contentType != null && a.contentType.startsWith("video/");
+        String icon = a.isGifv() ? "🎞 " : a.isImage() ? "🖼 " : video ? "🎬 " : "📎 ";
         tv.setText(icon + a.filename + (a.size > 0 ? "  (" + size(a.size) + ")" : ""));
         tv.setTextColor(0xFF00A8FC);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -127,6 +148,9 @@ final class MessageExtras {
             } else if (a.isImage() && (a.width > 0 || "image/embed".equals(a.contentType))) {
                 int maxDim = Math.max(act.getResources().getDisplayMetrics().widthPixels, act.getResources().getDisplayMetrics().heightPixels);
                 ImageActivity.open(act, a.sized(maxDim, maxDim), a.url, a.filename);
+            } else if (a.url != null && a.contentType != null && a.contentType.startsWith("video/")
+                    && (a.contentType.contains("mp4") || a.contentType.contains("webm") || a.contentType.contains("3gpp"))) {
+                MediaActivity.openVideo(act, a.url, a.url);
             } else if (a.url != null) {
                 LinkTouch.open(act, a.url);
             }

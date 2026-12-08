@@ -42,6 +42,7 @@ public final class Store {
         public void onEmojisChanged(String guildId) {}
         public void onMemberList(String guildId) {}
         public void onPresence(String userId) {}
+        public void onTyping(String channelId) {}
     }
 
     /** One row of a server's member sidebar: a group header (role/online/offline) or a member. */
@@ -181,6 +182,7 @@ public final class Store {
         if (old != null) {
             if (g.myRoles == null) { g.myRoles = old.myRoles; g.myNick = old.myNick; }
             for (Channel c : old.channels) channelMap.remove(c.id);
+            for (Channel c : old.threads) channelMap.remove(c.id);
             int i = guilds.indexOf(old);
             guilds.set(i, g);
         } else {
@@ -190,6 +192,7 @@ public final class Store {
         Boolean gm = mutedGuilds.get(g.id);
         g.muted = gm != null && gm;
         for (Channel c : g.channels) addChannelInternal(c);
+        for (Channel c : g.threads) addChannelInternal(c);
         recomputePerms(g);
     }
 
@@ -224,10 +227,21 @@ public final class Store {
         if (me == null) return;
         if (g.myRoles == null && !me.id.equals(g.ownerId)) {
             for (Channel c : g.channels) c.myPerms = -1;
+            for (Channel c : g.threads) c.myPerms = -1;
             return;
         }
         long base = Perms.base(g, me.id);
         for (Channel c : g.channels) c.myPerms = Perms.channel(g, c, me.id, base);
+        for (Channel t : g.threads) t.myPerms = threadPerms(g.channel(t.parentId));
+    }
+
+    /** A thread uses its parent's permissions; "send" there means SEND_MESSAGES_IN_THREADS. */
+    public static long threadPerms(Channel parent) {
+        if (parent == null || parent.myPerms == -1) return -1;
+        long p = parent.myPerms;
+        if (Perms.has(p, Perms.SEND_MESSAGES_IN_THREADS)) p |= Perms.SEND_MESSAGES;
+        else p &= ~Perms.SEND_MESSAGES;
+        return p;
     }
 
     public void guildCreate(Guild g) {
@@ -316,6 +330,7 @@ public final class Store {
     }
 
     public void channelUpsert(Channel c) {
+        if (c.isThread()) { threadUpsert(c); return; }
         if (c.guildId != null) {
             Guild g = guildMap.get(c.guildId);
             if (g == null) return;
@@ -335,12 +350,83 @@ public final class Store {
         }
     }
 
+    // ---- threads ---------------------------------------------------------------------
+
+    public void threadUpsert(Channel t) {
+        Guild g = guildMap.get(t.guildId);
+        if (g == null) return;
+        Channel old = g.thread(t.id);
+        if (old != null) {
+            if (!t.joined) t.joined = old.joined; // THREAD_UPDATE doesn't repeat membership
+            g.threads.remove(old);
+        }
+        if (t.archived && !t.joined) { channelMap.remove(t.id); notifyChannels(g.id); return; }
+        g.threads.add(t);
+        addChannelInternal(t);
+        t.myPerms = me == null ? -1 : threadPerms(g.channel(t.parentId));
+        notifyChannels(g.id);
+    }
+
+    /** Remember a thread seen in a list (e.g. archived) so the chat can find it and its permissions. */
+    public void cacheThread(Channel t) {
+        if (channelMap.containsKey(t.id) && guildMap.get(t.guildId) != null && guildMap.get(t.guildId).thread(t.id) != null) return;
+        Guild g = guildMap.get(t.guildId);
+        addChannelInternal(t);
+        t.myPerms = me == null || g == null ? -1 : threadPerms(g.channel(t.parentId));
+    }
+
+    /** THREAD_LIST_SYNC: the full set of active threads for some parents. */
+    public void threadListSync(String guildId, List<String> parentIds, List<Channel> threads) {
+        Guild g = guildMap.get(guildId);
+        if (g == null) return;
+        for (java.util.Iterator<Channel> it = g.threads.iterator(); it.hasNext(); ) {
+            Channel t = it.next();
+            if (parentIds == null || parentIds.contains(t.parentId)) { it.remove(); channelMap.remove(t.id); }
+        }
+        for (Channel t : threads) {
+            g.threads.add(t);
+            addChannelInternal(t);
+            t.myPerms = me == null ? -1 : threadPerms(g.channel(t.parentId));
+        }
+        notifyChannels(guildId);
+    }
+
+    public void threadMembership(String threadId, boolean joined) {
+        Channel t = channelMap.get(threadId);
+        if (t == null || !t.isThread() || t.joined == joined) return;
+        t.joined = joined;
+        notifyChannels(t.guildId);
+    }
+
+    private void notifyChannels(String guildId) {
+        for (Listener l : listeners) l.onChannelsChanged(guildId);
+    }
+
+    /** Active threads under a channel, newest activity first. */
+    public List<Channel> threadsOf(String parentId, boolean joinedOnly) {
+        List<Channel> out = new ArrayList<>();
+        Channel parent = channelMap.get(parentId);
+        Guild g = parent != null ? guildMap.get(parent.guildId) : null;
+        if (g == null) return out;
+        for (Channel t : g.threads) {
+            if (!parentId.equals(t.parentId) || t.archived || (joinedOnly && !t.joined)) continue;
+            out.add(t);
+        }
+        Collections.sort(out, new Comparator<Channel>() {
+            @Override public int compare(Channel a, Channel b) {
+                String x = a.lastMessageId != null ? a.lastMessageId : a.id, y = b.lastMessageId != null ? b.lastMessageId : b.id;
+                return Snowflake.compare(y, x);
+            }
+        });
+        return out;
+    }
+
     public void channelDelete(String id) {
         Channel c = channelMap.remove(id);
         if (c == null) return;
         if (c.guildId != null) {
             Guild g = guildMap.get(c.guildId);
-            if (g != null) g.channels.remove(c);
+            if (g != null) { g.channels.remove(c); g.threads.remove(c); }
         } else privates.remove(c);
         for (Listener l : listeners) { l.onChannelsChanged(c.guildId); l.onUnreadChanged(); }
     }
@@ -354,7 +440,47 @@ public final class Store {
         for (Listener l : listeners) l.onChannelsChanged(guildId);
     }
 
+    // ---- typing ----------------------------------------------------------------------
+
+    /** Discord shows someone as typing for ~10 s after each TYPING_START. */
+    public static final long TYPING_MS = 10000;
+    private final Map<String, java.util.LinkedHashMap<String, Long>> typing = new HashMap<>();
+    private final Map<String, String> typingNames = new HashMap<>();
+
+    public void typingStart(String channelId, String userId, String name) {
+        if (me != null && me.id.equals(userId)) return;
+        java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
+        if (t == null) typing.put(channelId, t = new java.util.LinkedHashMap<>());
+        t.remove(userId);
+        t.put(userId, android.os.SystemClock.uptimeMillis() + TYPING_MS);
+        if (name != null) typingNames.put(userId, name);
+        for (Listener l : listeners) l.onTyping(channelId);
+    }
+
+    private void typingStop(String channelId, String userId) {
+        java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
+        if (t != null && t.remove(userId) != null) for (Listener l : listeners) l.onTyping(channelId);
+    }
+
+    /** Names of people typing in a channel right now, oldest first. */
+    public List<String> typingNames(String channelId) {
+        List<String> out = new ArrayList<>();
+        java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
+        if (t == null) return out;
+        long now = android.os.SystemClock.uptimeMillis();
+        Channel c = channelMap.get(channelId);
+        for (java.util.Iterator<Map.Entry<String, Long>> it = t.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Long> e = it.next();
+            if (e.getValue() < now) { it.remove(); continue; }
+            String name = typingNames.get(e.getKey());
+            if (name == null && c != null) for (User u : c.recipients) if (u.id.equals(e.getKey())) name = u.displayName();
+            out.add(name != null ? name : "Someone");
+        }
+        return out;
+    }
+
     public void messageCreate(Message m) {
+        if (m.author != null) typingStop(m.channelId, m.author.id);
         Channel c = channelMap.get(m.channelId);
         if (c != null) {
             c.lastMessageId = m.id;
@@ -405,7 +531,34 @@ public final class Store {
         for (Listener l : listeners) l.onUnreadChanged();
     }
 
+    /** Users seen in member chunks and member lists, for @mention suggestions. */
+    private final Map<String, User> knownUsers = new HashMap<>();
+
+    public void rememberUser(User u) {
+        if (u != null && u.id != null && knownUsers.size() < 5000) knownUsers.put(u.id, u);
+    }
+
+    /** Known members of a server whose name, nickname or username starts with q (case-insensitive). */
+    public List<User> searchMembers(String guildId, String q, int max) {
+        q = q.toLowerCase(java.util.Locale.ROOT);
+        List<User> out = new ArrayList<>();
+        for (User u : knownUsers.values()) {
+            Member mem = member(guildId, u.id);
+            if (mem == null) continue;
+            if (matches(q, mem.nick) || matches(q, u.globalName) || matches(q, u.username)) {
+                out.add(u);
+                if (out.size() >= max) break;
+            }
+        }
+        return out;
+    }
+
+    private static boolean matches(String q, String name) {
+        return name != null && name.toLowerCase(java.util.Locale.ROOT).startsWith(q);
+    }
+
     public void membersLoaded(String guildId, Map<String, Member> loaded, List<User> users) {
+        if (users != null) for (User u : users) rememberUser(u);
         for (Map.Entry<String, Member> e : loaded.entrySet()) members.put(guildId + ":" + e.getKey(), e.getValue());
         if (me != null && loaded.containsKey(me.id)) {
             Member mine = loaded.get(me.id);
@@ -469,6 +622,7 @@ public final class Store {
             mem.nick = x.nick;
             mem.roles = x.roles;
             members.put(guildId + ":" + x.user.id, mem);
+            rememberUser(x.user);
             if (x.status != null) presences.put(x.user.id, x.status);
             if (x.activity != null) activities.put(x.user.id, x.activity); else activities.remove(x.user.id);
         }
@@ -550,7 +704,7 @@ public final class Store {
         Map<String, List<Channel>> byParent = new HashMap<>();
         for (Channel c : g.channels) {
             if (c.type == Channel.GUILD_CATEGORY) { cats.add(c); continue; }
-            if (!c.isText() || !canView(c)) continue;
+            if (!(c.isText() || c.isForum()) || !canView(c)) continue;
             String p = c.parentId == null ? "" : c.parentId;
             List<Channel> l = byParent.get(p);
             if (l == null) { l = new ArrayList<>(); byParent.put(p, l); }
@@ -565,15 +719,23 @@ public final class Store {
         Collections.sort(cats, pos);
         List<Channel> out = new ArrayList<>();
         List<Channel> top = byParent.get("");
-        if (top != null) { Collections.sort(top, pos); out.addAll(top); }
+        if (top != null) { Collections.sort(top, pos); addWithThreads(out, top); }
         for (Channel cat : cats) {
             List<Channel> kids = byParent.get(cat.id);
             if (kids == null || kids.isEmpty()) continue;
             Collections.sort(kids, pos);
             out.add(cat);
-            out.addAll(kids);
+            addWithThreads(out, kids);
         }
         return out;
+    }
+
+    /** Channels followed by the threads I've joined in them (forum posts stay inside the forum). */
+    private void addWithThreads(List<Channel> out, List<Channel> chans) {
+        for (Channel c : chans) {
+            out.add(c);
+            if (c.isText()) out.addAll(threadsOf(c.id, true));
+        }
     }
 
     public boolean guildUnread(Guild g) {

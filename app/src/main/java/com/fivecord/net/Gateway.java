@@ -197,6 +197,21 @@ public final class Gateway {
         }});
     }
 
+    /** Ask for up to 10 members whose name starts with query (the client's @mention lookup). */
+    public void searchMembers(final String guildId, final String query) {
+        h.post(new Runnable() { @Override public void run() {
+            if (ws == null || guildId == null) return;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("guild_id", new JSONArray().put(guildId));
+                d.put("query", query);
+                d.put("limit", 10);
+                d.put("presences", false);
+                send(8, d);
+            } catch (Exception e) { Log.w(TAG, "op8 query", e); }
+        }});
+    }
+
     /**
      * Subscribe to a channel's member sidebar (op 14, what the official client sends when the
      * member list is opened). ranges: how many blocks of 100 rows to keep (max 3).
@@ -495,6 +510,59 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() { store.channelUpsert(c); } });
                 break;
             }
+            case "THREAD_CREATE": case "THREAD_UPDATE": {
+                final Channel c = Channel.parse(d, null);
+                main.post(new Runnable() { @Override public void run() { store.threadUpsert(c); } });
+                break;
+            }
+            case "THREAD_DELETE": {
+                final String id = d.optString("id");
+                main.post(new Runnable() { @Override public void run() { store.channelDelete(id); } });
+                break;
+            }
+            case "THREAD_LIST_SYNC": {
+                final String gid = d.optString("guild_id");
+                final List<String> parents = d.has("channel_ids") ? strings(d.optJSONArray("channel_ids")) : null;
+                final List<Channel> threads = new ArrayList<>();
+                java.util.Set<String> mine = new java.util.HashSet<>();
+                JSONArray mem = d.optJSONArray("members");
+                if (mem != null) for (int i = 0; i < mem.length(); i++) {
+                    JSONObject m = mem.optJSONObject(i);
+                    if (m != null) mine.add(m.optString("id"));
+                }
+                JSONArray ta = d.optJSONArray("threads");
+                if (ta != null) for (int i = 0; i < ta.length(); i++) {
+                    JSONObject to = ta.optJSONObject(i);
+                    if (to == null) continue;
+                    Channel c = Channel.parse(to, gid);
+                    if (mine.contains(c.id)) c.joined = true;
+                    threads.add(c);
+                }
+                main.post(new Runnable() { @Override public void run() { store.threadListSync(gid, parents, threads); } });
+                break;
+            }
+            case "THREAD_MEMBER_UPDATE": {
+                final String tid = d.optString("id");
+                main.post(new Runnable() { @Override public void run() { store.threadMembership(tid, true); } });
+                break;
+            }
+            case "THREAD_MEMBERS_UPDATE": {
+                final String tid = d.optString("id");
+                final String me = store.me != null ? store.me.id : null;
+                if (me == null) break;
+                Boolean change = null;
+                JSONArray added = d.optJSONArray("added_members");
+                if (added != null) for (int i = 0; i < added.length(); i++) {
+                    JSONObject m = added.optJSONObject(i);
+                    if (m != null && me.equals(User.str(m, "user_id"))) change = true;
+                }
+                JSONArray removed = d.optJSONArray("removed_member_ids");
+                if (removed != null) for (int i = 0; i < removed.length(); i++) if (me.equals(removed.optString(i))) change = false;
+                if (change == null) break;
+                final boolean joined = change;
+                main.post(new Runnable() { @Override public void run() { store.threadMembership(tid, joined); } });
+                break;
+            }
             case "CHANNEL_DELETE": {
                 final String id = d.optString("id");
                 main.post(new Runnable() { @Override public void run() { store.channelDelete(id); } });
@@ -584,6 +652,21 @@ public final class Gateway {
                     ops.add(op);
                 }
                 main.post(new Runnable() { @Override public void run() { store.memberListUpdate(gid, lid, mc, oc, ops); } });
+                break;
+            }
+            case "TYPING_START": {
+                final String cid = d.optString("channel_id");
+                final String uid = User.str(d, "user_id");
+                if (uid == null) break;
+                JSONObject mem = d.optJSONObject("member");
+                String name = null;
+                if (mem != null) {
+                    name = User.str(mem, "nick");
+                    User u = User.parse(mem.optJSONObject("user"));
+                    if (name == null && u != null) name = u.displayName();
+                }
+                final String fname = name;
+                main.post(new Runnable() { @Override public void run() { store.typingStart(cid, uid, fname); } });
                 break;
             }
             case "PRESENCE_UPDATE": {

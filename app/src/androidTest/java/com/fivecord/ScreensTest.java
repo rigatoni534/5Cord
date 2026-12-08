@@ -16,6 +16,7 @@ import android.text.style.StyleSpan;
 import android.text.style.URLSpan;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.ImageView;
 import android.widget.ListView;
 
@@ -60,7 +61,8 @@ public class ScreensTest extends InstrumentationTestCase {
     static final String GUILD = "200000000000000001", ROLE_MOD = "200000000000000099";
     static final String PEPE = "600000000000000001", RICH = "400000000000000051";
     static final String CAT = "300000000000000001", GENERAL = "300000000000000002", NEWS = "300000000000000003",
-            SECRET = "300000000000000004", RANDOM = "300000000000000005", DM = "300000000000000010";
+            SECRET = "300000000000000004", RANDOM = "300000000000000005", DM = "300000000000000010",
+            FORUM = "300000000000000006", THREAD = "300000000000000030", NEW_POST = "300000000000000031";
 
     private Mock server;
     private App app;
@@ -303,6 +305,252 @@ public class ScreensTest extends InstrumentationTestCase {
 
     // ---- member lists, group DM collage, profiles ----------------------------------------
 
+    // ---- typing, autocomplete, pins, search, jump, share -----------------------------
+
+    public void testChatTools() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setDmAvatars(true);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+            List<Store.ListOp> ops = new ArrayList<>();
+            Store.ListOp sync = new Store.ListOp();
+            sync.op = "SYNC";
+            sync.start = 0;
+            sync.end = 99;
+            sync.items = new ArrayList<>();
+            sync.items.add(group("online", 3));
+            sync.items.add(member(ALICE, "alice", "Alice", "Alice (mod)", ROLE_MOD, "online", null));
+            sync.items.add(member(BOB, "bob", null, null, null, "online", null));
+            sync.items.add(member("100000000000000004", "alfred", "Alfred", null, null, "online", null));
+            ops.add(sync);
+            app.store.memberListUpdate(GUILD, "everyone", 3, 3, ops);
+        }});
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
+        settle(3000);
+
+        // someone else typing
+        final TextView typing = (TextView) chat.findViewById(R.id.typing);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.typingStart(GENERAL, BOB, "bob");
+            app.store.typingStart(GENERAL, ALICE, "Alice (mod)");
+        }});
+        settle(500);
+        assertEquals(View.VISIBLE, typing.getVisibility());
+        assertEquals("bob and Alice (mod) are typing…", typing.getText().toString());
+
+        // me typing: one POST /typing, then autocomplete for @al
+        final EditText input = (EditText) chat.findViewById(R.id.input);
+        final ListView auto = (ListView) chat.findViewById(R.id.autocomplete);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            input.requestFocus();
+            input.setText("hey @al");
+            input.setSelection(input.length());
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.typingHits.get() == 1; } }, 20000);
+        settle(800);
+        assertEquals(View.VISIBLE, auto.getVisibility());
+        assertTrue("suggestions: " + auto.getCount(), auto.getCount() >= 2); // Alice (mod), Alfred
+        shot(chat, "19_typing_autocomplete");
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            auto.performItemClick(auto.getChildAt(0), 0, 0);
+        }});
+        settle(300);
+        assertEquals("hey @Alice (mod) ", input.getText().toString());
+        assertEquals(View.GONE, auto.getVisibility());
+        // :pe → custom emoji
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            input.append(":pe");
+        }});
+        settle(800);
+        assertEquals(View.VISIBLE, auto.getVisibility());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { auto.performItemClick(auto.getChildAt(0), 0, 0); } });
+        settle(300);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.send).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.posted != null; } }, 30000);
+        assertTrue(server.posted, server.posted.contains("hey <@" + ALICE + "> <:pepe:" + PEPE + ">"));
+        assertEquals(1, server.typingHits.get()); // no second typing call within 8 s
+
+        // pins
+        Intent pi = new Intent(app, com.fivecord.ui.SearchActivity.class).putExtra("channel_id", GENERAL)
+                .putExtra("guild_id", GUILD).putExtra("pins", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity pins = inst.startActivitySync(pi);
+        final ListView pinList = findList(pins);
+        waitFor(new Check() { @Override public boolean ok() { return pinList.getCount() == 1; } }, 30000);
+        settle(1500);
+        shot(pins, "20_pins");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { pins.finish(); } });
+
+        // search: the first answer is "still indexing", the client retries
+        Intent si = new Intent(app, com.fivecord.ui.SearchActivity.class).putExtra("channel_id", GENERAL)
+                .putExtra("guild_id", GUILD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity search = inst.startActivitySync(si);
+        final EditText q = (EditText) search.findViewById(R.id.search_query);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            q.setText("S4");
+            q.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        }});
+        final ListView results = findList(search);
+        waitFor(new Check() { @Override public boolean ok() { return results.getCount() == 2; } }, 30000);
+        assertEquals(2, server.searchHits.get());
+        assertTrue(server.lastSearch, server.lastSearch.contains("/guilds/" + GUILD + "/messages/search?content=S4&channel_id=" + GENERAL));
+        settle(1500);
+        shot(search, "21_search");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { search.finish(); } });
+
+        // jump to an old message that isn't loaded
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.jumpTo("400000000000000003"); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.aroundRequested; } }, 30000);
+        settle(2000);
+        assertEquals(View.VISIBLE, chat.findViewById(R.id.jump_present).getVisibility());
+        shot(chat, "22_jumped");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+
+        // share sheet: text + a picture → pick the DM → chat opens with both, nothing sent
+        File dir = com.fivecord.util.CameraProvider.dir(app);
+        File photo = new File(dir, "photo_123.jpg");
+        Bitmap bm = Bitmap.createBitmap(300, 200, Bitmap.Config.RGB_565);
+        new Canvas(bm).drawColor(Color.rgb(230, 126, 34));
+        FileOutputStream fo = new FileOutputStream(photo);
+        bm.compress(Bitmap.CompressFormat.JPEG, 90, fo);
+        fo.close();
+        Intent share = new Intent(Intent.ACTION_SEND).setType("image/jpeg")
+                .putExtra(Intent.EXTRA_TEXT, "look at this")
+                .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://com.fivecord.camera/photo_123.jpg"))
+                .setClassName(app.getPackageName(), "com.fivecord.ui.ShareActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity sheet = inst.startActivitySync(share);
+        final ListView targets = findList(sheet);
+        settle(1500);
+        shot(sheet, "23_share_sheet");
+        int dmRow = -1;
+        for (int k = 0; k < targets.getCount(); k++) {
+            if (((com.fivecord.model.Channel) targets.getItemAtPosition(k)).id.equals(DM)) dmRow = k;
+        }
+        assertTrue("DM listed", dmRow >= 0);
+        final int row = dmRow;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            targets.performItemClick(targets.getChildAt(row - targets.getFirstVisiblePosition()), row, 0);
+        }});
+        waitFor(new Check() { @Override public boolean ok() {
+            ChatActivity c = ChatActivity.lastCreated;
+            return c != null && DM.equals(c.channelId());
+        }}, 20000);
+        final ChatActivity shared = ChatActivity.lastCreated;
+        waitFor(new Check() { @Override public boolean ok() { return shared.pendingCount() == 1; } }, 30000);
+        assertEquals("look at this", ((EditText) shared.findViewById(R.id.input)).getText().toString());
+        settle(2000);
+        shot(shared, "24_shared_into_chat");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { shared.finish(); } });
+    }
+
+    // ---- threads and forums ------------------------------------------------------------
+
+    public void testThreadsAndForums() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+            Channel forum = ch(FORUM, Channel.GUILD_FORUM, "help", 4, CAT);
+            forum.topic = "Ask anything about your **S4**. One question per post.";
+            Channel.Tag q = new Channel.Tag();
+            q.id = "800000000000000001"; q.name = "Question"; q.emoji = "❓";
+            forum.availableTags.add(q);
+            app.store.channelUpsert(forum);
+            Channel t = ch(THREAD, Channel.PUBLIC_THREAD, "S4 battery tips", 0, GENERAL);
+            t.joined = true;
+            t.lastMessageId = "400000000000000061";
+            app.store.channelUpsert(t); // routed to threadUpsert
+        }});
+        // the joined thread is listed right under #general, the forum with the channels
+        List<Channel> rows = app.store.channelRows(app.store.guild(GUILD));
+        int gen = -1, th = -1, fo = -1;
+        for (int k = 0; k < rows.size(); k++) {
+            if (rows.get(k).id.equals(GENERAL)) gen = k;
+            if (rows.get(k).id.equals(THREAD)) th = k;
+            if (rows.get(k).id.equals(FORUM)) fo = k;
+        }
+        assertTrue("thread after #general", gen >= 0 && th == gen + 1);
+        assertTrue("forum listed", fo >= 0);
+        assertTrue("can send in threads", Perms.has(app.store.channel(THREAD).myPerms, Perms.SEND_MESSAGES));
+
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setClassName(app.getPackageName(), MainActivity.class.getName());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity main = inst.startActivitySync(i);
+        settle(1500);
+        final ListView guilds = (ListView) main.findViewById(R.id.guilds);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { guilds.performItemClick(guilds.getChildAt(1), 1, 0); } });
+        settle(2500);
+        shot(main, "25_threads_in_list");
+
+        // forum posts
+        final Activity forum = inst.startActivitySync(new Intent(app, com.fivecord.ui.ThreadsActivity.class)
+                .putExtra("channel_id", FORUM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final ListView posts = findList(forum);
+        waitFor(new Check() { @Override public boolean ok() { return posts.getCount() == 2; } }, 30000);
+        settle(1500);
+        shot(forum, "26_forum");
+
+        // new post: fill the dialog and press Post
+        assertTrue(inst.invokeMenuActionSync(forum, 1, 0));
+        settle(1000);
+        final android.app.AlertDialog dlg = com.fivecord.ui.ThreadsActivity.lastDialog;
+        assertNotNull(dlg);
+        final List<EditText> fields = new ArrayList<>();
+        collectEdits(dlg.getWindow().getDecorView(), fields);
+        assertEquals(2, fields.size());
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            fields.get(0).setText("Screen burn-in fix?");
+            fields.get(1).setText("My AMOLED has a ghost of the nav bar.");
+        }});
+        shotView(dlg.getWindow().getDecorView(), "27_new_post");
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.createdThread != null; } }, 30000);
+        JSONObject body = new JSONObject(server.createdThread);
+        assertEquals("Screen burn-in fix?", body.getString("name"));
+        assertEquals("My AMOLED has a ghost of the nav bar.", body.getJSONObject("message").getString("content"));
+        waitFor(new Check() { @Override public boolean ok() {
+            ChatActivity c = ChatActivity.lastCreated;
+            return c != null && NEW_POST.equals(c.channelId());
+        }}, 20000);
+        final ChatActivity post = ChatActivity.lastCreated;
+        settle(2000);
+        assertTrue("post chat can send", post.findViewById(R.id.input).isEnabled());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { post.finish(); forum.finish(); } });
+
+        // a joined thread: chat opens, then leave it from the menu
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(ChatActivity.intent(app, THREAD, GUILD, "# S4 battery tips")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 60000);
+        settle(2500);
+        assertTrue(chat.findViewById(R.id.input).isEnabled());
+        shot(chat, "28_thread_chat");
+        assertTrue(inst.invokeMenuActionSync(chat, 102, 0));
+        waitFor(new Check() { @Override public boolean ok() { return server.threadMembership.contains("DELETE"); } }, 20000);
+        settle(500);
+        assertFalse(app.store.channel(THREAD).joined);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); main.finish(); } });
+    }
+
+    private static void collectEdits(View v, List<EditText> out) {
+        if (v instanceof EditText) out.add((EditText) v);
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int k = 0; k < g.getChildCount(); k++) collectEdits(g.getChildAt(k), out);
+        }
+    }
+
     public void testMembersAndProfiles() throws Exception {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");
@@ -447,8 +695,15 @@ public class ScreensTest extends InstrumentationTestCase {
         assertTrue("custom avatar fetched", server.customAvatar);
 
         final Uri uri = Uri.fromFile(pick);
-        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.attachImage(uri); } });
-        waitFor(new Check() { @Override public boolean ok() { return chat.hasPendingImage(); } }, 60000);
+        File notes = new File(app.getCacheDir(), "notes ü.txt");
+        FileOutputStream no = new FileOutputStream(notes);
+        no.write("hello from 5Cord".getBytes("UTF-8"));
+        no.close();
+        final Uri notesUri = Uri.fromFile(notes);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            chat.attach(java.util.Arrays.asList(uri, notesUri));
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return chat.pendingCount() == 2; } }, 60000);
         inst.runOnMainSync(new Runnable() { @Override public void run() {
             list.setSelection(list.getCount() - 1);
             ((EditText) chat.findViewById(R.id.input)).setText("photo from my S4");
@@ -466,6 +721,11 @@ public class ScreensTest extends InstrumentationTestCase {
         BitmapFactory.decodeByteArray(server.uploadedFile, 0, server.uploadedFile.length, o);
         assertEquals(2048, o.outWidth);
         assertEquals(1365, o.outHeight);
+        // second file: sent as-is, real name in payload_json, ASCII-safe name in the part header
+        assertTrue(server.uploadPayload, server.uploadPayload.contains("\"filename\":\"notes_ü.txt\""));
+        assertEquals("notes__.txt", server.upload2Name);
+        assertEquals("text/plain", server.upload2Type);
+        assertEquals("hello from 5Cord", new String(server.upload2, "UTF-8"));
         settle(4000);
         shot(chat, "10_uploaded");
         assertFalse(chat.hasPendingImage());
@@ -573,12 +833,20 @@ public class ScreensTest extends InstrumentationTestCase {
         return m;
     }
 
+    static JSONObject threadJson(String id, String parent, String name, int count) throws Exception {
+        return new JSONObject().put("id", id).put("type", 11).put("guild_id", GUILD).put("parent_id", parent).put("name", name)
+                .put("owner_id", ALICE).put("message_count", count).put("last_message_id", id)
+                .put("thread_metadata", new JSONObject().put("archived", false).put("locked", false)
+                        .put("archive_timestamp", "2026-12-07T10:00:00.000000+00:00"));
+    }
+
     static Store.ReadyData ready() {
         Store.ReadyData r = new Store.ReadyData();
         r.me = new User(); r.me.id = ME; r.me.username = "me"; r.me.globalName = "Me";
         Guild g = new Guild();
         g.id = GUILD; g.name = "Galaxy S4 Club"; g.ownerId = ALICE;
-        Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY | Perms.ADD_REACTIONS | Perms.ATTACH_FILES;
+        Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY | Perms.ADD_REACTIONS | Perms.ATTACH_FILES
+                | Perms.SEND_MESSAGES_IN_THREADS | (1L << 35) /* CREATE_PUBLIC_THREADS */;
         Role mod = new Role(); mod.id = ROLE_MOD; mod.name = "Moderators"; mod.color = 0x2ECC71; mod.position = 1;
         g.roles.put(everyone.id, everyone); g.roles.put(mod.id, mod);
         com.fivecord.model.Emoji pepe = com.fivecord.model.Emoji.custom(PEPE, "pepe", false);
@@ -625,8 +893,14 @@ public class ScreensTest extends InstrumentationTestCase {
         final int port;
         final AtomicInteger hits = new AtomicInteger();
         volatile boolean olderRequested, acked;
-        volatile String posted, uploadPayload, uploadName, uploadType;
-        volatile byte[] uploadedFile;
+        volatile String posted, uploadPayload, uploadName, uploadType, upload2Name, upload2Type;
+        volatile byte[] uploadedFile, upload2;
+        final java.util.concurrent.atomic.AtomicInteger typingHits = new java.util.concurrent.atomic.AtomicInteger(),
+                searchHits = new java.util.concurrent.atomic.AtomicInteger();
+        volatile String lastSearch;
+        volatile boolean aroundRequested;
+        volatile String createdThread;
+        final List<String> threadMembership = java.util.Collections.synchronizedList(new ArrayList<String>());
         final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean customAvatar;
@@ -705,6 +979,14 @@ public class ScreensTest extends InstrumentationTestCase {
                     int nl = type.indexOf('\r');
                     if (nl >= 0) type = type.substring(0, nl);
                     file = data.getBytes("ISO-8859-1");
+                } else if (head.contains("name=\"files[1]\"")) {
+                    int f = head.indexOf("filename=\"") + 10;
+                    upload2Name = head.substring(f, head.indexOf('"', f));
+                    int t = head.toLowerCase().indexOf("content-type:");
+                    String ty = head.substring(t + 13).trim();
+                    int nl = ty.indexOf('\r');
+                    upload2Type = nl >= 0 ? ty.substring(0, nl) : ty;
+                    upload2 = data.getBytes("ISO-8859-1");
                 }
             }
             uploadPayload = payload;
@@ -747,12 +1029,52 @@ public class ScreensTest extends InstrumentationTestCase {
                         .put("mutual_guilds", new JSONArray().put(new JSONObject().put("id", GUILD)))
                         .toString().getBytes("UTF-8");
             }
+            else if (path.contains("/threads/search")) {
+                JSONObject t1 = threadJson("300000000000000032", FORUM, "Battery drains overnight?", 14).put("applied_tags", new JSONArray().put("800000000000000001"));
+                JSONObject t2 = threadJson("300000000000000033", FORUM, "Best custom ROM for the S4", 3);
+                JSONArray first = new JSONArray()
+                        .put(msg("300000000000000032", ALICE, "Mine drops 30% at night, any ideas?", null).put("channel_id", "300000000000000032"))
+                        .put(msg("300000000000000033", BOB, "LineageOS or stock?", null).put("channel_id", "300000000000000033"));
+                data = new JSONObject().put("threads", new JSONArray().put(t1).put(t2))
+                        .put("members", new JSONArray().put(new JSONObject().put("id", "300000000000000032").put("user_id", ME)))
+                        .put("first_messages", first).put("has_more", false).put("total_results", 2).toString().getBytes("UTF-8");
+            }
+            else if (method.equals("POST") && path.endsWith("/threads")) {
+                createdThread = body;
+                data = threadJson(NEW_POST, FORUM, new JSONObject(body).optString("name"), 1).toString().getBytes("UTF-8");
+            }
+            else if (path.contains("/thread-members/@me")) { threadMembership.add(method); code = 204; data = new byte[0]; }
+            else if (path.contains("/typing")) { typingHits.incrementAndGet(); code = 204; data = new byte[0]; }
+            else if (path.endsWith("/pins")) {
+                data = new JSONArray().put(msg("400000000000000005", ALICE, "Pinned: the rules live in **#announcements**", null).put("pinned", true))
+                        .toString().getBytes("UTF-8");
+            }
+            else if (path.contains("/messages/search")) {
+                lastSearch = path;
+                if (searchHits.incrementAndGet() == 1) {
+                    code = 202; // still indexing
+                    data = "{\"message\":\"Index not yet available. Try again later\",\"code\":110000,\"retry_after\":1}".getBytes("UTF-8");
+                } else {
+                    JSONArray res = new JSONArray()
+                            .put(new JSONArray().put(msg("400000000000000003", BOB, "the S4 battery lasts forever", null).put("hit", true)))
+                            .put(new JSONArray().put(msg("400000000000000007", ALICE, "my S4 still works", null).put("hit", true)));
+                    data = new JSONObject().put("total_results", 2).put("messages", res).toString().getBytes("UTF-8");
+                }
+            }
             else if (path.endsWith("/sticker-packs")) data = "{\"sticker_packs\":[]}".getBytes("UTF-8");
             else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }
             else if (method.equals("GET") && path.contains("/messages")) {
                 hits.incrementAndGet();
                 JSONArray arr = new JSONArray();
-                if (path.contains("before=")) {
+                if (path.contains("after=")) {
+                    // after a jump into old history: one full page of newer messages, then nothing
+                    if (path.contains("after=40000000000000000")) {
+                        for (int i = 59; i >= 10; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Newer message #" + i, null));
+                    }
+                } else if (path.contains("around=")) {
+                    aroundRequested = true;
+                    for (int i = 9; i >= 0; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Older message #" + i, null));
+                } else if (path.contains("before=")) {
                     olderRequested = true;
                     for (int i = 9; i >= 0; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Older message #" + i, null));
                 } else {

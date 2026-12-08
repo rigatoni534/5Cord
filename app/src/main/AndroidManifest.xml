@@ -39,6 +39,34 @@
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" />
         <activity android:name=".ui.MembersActivity" />
+        <activity android:name=".ui.ThreadsActivity" />
+        <activity
+            android:name=".ui.ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="5Cord"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.SearchActivity"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
             android:name=".ui.EditProfileActivity"
             android:windowSoftInputMode="adjustResize" />
@@ -57,6 +85,11 @@
         <provider
             android:name=".update.ApkProvider"
             android:authorities="com.fivecord.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".util.CameraProvider"
+            android:authorities="com.fivecord.camera"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

@@ -8,7 +8,8 @@ import java.util.List;
 
 public final class Channel {
     public static final int GUILD_TEXT = 0, DM = 1, GUILD_VOICE = 2, GROUP_DM = 3,
-            GUILD_CATEGORY = 4, GUILD_ANNOUNCEMENT = 5;
+            GUILD_CATEGORY = 4, GUILD_ANNOUNCEMENT = 5,
+            ANNOUNCEMENT_THREAD = 10, PUBLIC_THREAD = 11, PRIVATE_THREAD = 12, GUILD_FORUM = 15, GUILD_MEDIA = 16;
 
     public String id;
     public String guildId;
@@ -31,7 +32,30 @@ public final class Channel {
     /** Computed permissions for the current user (guild channels). -1 = unknown. */
     public long myPerms = -1;
 
+    // threads
+    public boolean archived, locked, joined;
+    public int messageCount, memberCount;
+    public long archiveTimestamp;
+    public final List<String> appliedTags = new ArrayList<>();
+    /** Forum channels: the tags posts can carry. */
+    public final List<Tag> availableTags = new ArrayList<>();
+    public boolean requireTag;
+
+    public static final class Tag {
+        public String id, name, emoji;
+        public boolean moderated;
+    }
+
     public boolean isText() { return type == GUILD_TEXT || type == GUILD_ANNOUNCEMENT; }
+    public boolean isThread() { return type == ANNOUNCEMENT_THREAD || type == PUBLIC_THREAD || type == PRIVATE_THREAD; }
+    public boolean isForum() { return type == GUILD_FORUM || type == GUILD_MEDIA; }
+    /** Channels that open as a chat. */
+    public boolean isChat() { return isText() || isThread() || isPrivate(); }
+
+    public Tag tag(String id) {
+        for (Tag t : availableTags) if (t.id.equals(id)) return t;
+        return null;
+    }
     public boolean isPrivate() { return type == DM || type == GROUP_DM; }
 
     public static Channel parse(JSONObject o, String guildId) {
@@ -46,6 +70,29 @@ public final class Channel {
         c.lastMessageId = User.str(o, "last_message_id");
         c.icon = User.str(o, "icon");
         c.ownerId = User.str(o, "owner_id");
+        JSONObject meta = o.optJSONObject("thread_metadata");
+        if (meta != null) {
+            c.archived = meta.optBoolean("archived", false);
+            c.locked = meta.optBoolean("locked", false);
+            c.archiveTimestamp = com.fivecord.util.TimeFmt.parseIso(meta.optString("archive_timestamp", null));
+        }
+        c.messageCount = o.optInt("message_count", o.optInt("total_message_sent", 0));
+        c.memberCount = o.optInt("member_count", 0);
+        if (o.has("member") && !o.isNull("member")) c.joined = true;
+        JSONArray at = o.optJSONArray("applied_tags");
+        if (at != null) for (int i = 0; i < at.length(); i++) c.appliedTags.add(at.optString(i));
+        JSONArray tags = o.optJSONArray("available_tags");
+        if (tags != null) for (int i = 0; i < tags.length(); i++) {
+            JSONObject t = tags.optJSONObject(i);
+            if (t == null) continue;
+            Tag tag = new Tag();
+            tag.id = t.optString("id");
+            tag.name = t.optString("name");
+            tag.emoji = User.str(t, "emoji_name");
+            tag.moderated = t.optBoolean("moderated", false);
+            c.availableTags.add(tag);
+        }
+        c.requireTag = (o.optInt("flags", 0) & (1 << 4)) != 0;
         JSONArray ow = o.optJSONArray("permission_overwrites");
         if (ow != null) for (int i = 0; i < ow.length(); i++) {
             JSONObject w = ow.optJSONObject(i);
@@ -78,6 +125,7 @@ public final class Channel {
             }
             return sb.length() == 0 ? "Group DM" : sb.toString();
         }
+        if (isThread()) return "# " + (name == null ? "thread" : name);
         return "#" + (name == null ? "channel" : name);
     }
 

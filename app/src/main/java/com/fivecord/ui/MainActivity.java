@@ -68,7 +68,9 @@ public final class MainActivity extends Activity {
         channelList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 Channel c = channelAdapter.getItem(pos);
-                if (c != null && c.type != Channel.GUILD_CATEGORY) ChatActivity.open(MainActivity.this, c);
+                if (c == null || c.type == Channel.GUILD_CATEGORY) return;
+                if (c.isForum()) ThreadsActivity.open(MainActivity.this, c);
+                else ChatActivity.open(MainActivity.this, c);
             }
         });
         app.connectIfLoggedIn();
@@ -290,8 +292,17 @@ public final class MainActivity extends Activity {
                 } else sub.setVisibility(View.GONE);
             } else {
                 avatar.setVisibility(View.GONE);
-                name.setText((c.type == Channel.GUILD_ANNOUNCEMENT ? "📢 " : "# ") + (c.name == null ? "" : c.name));
                 sub.setVisibility(View.GONE);
+                if (c.isThread()) {
+                    // joined thread, shown under its channel
+                    v.setMinimumHeight((int) (40 * density));
+                    v.setPadding((int) (30 * density), 0, (int) (12 * density), 0);
+                    name.setTextSize(15);
+                    name.setText("└ " + (c.name == null ? "thread" : c.name));
+                } else {
+                    String icon = c.isForum() ? "💬 " : c.type == Channel.GUILD_ANNOUNCEMENT ? "📢 " : "# ";
+                    name.setText(icon + (c.name == null ? "" : c.name));
+                }
             }
             badge.setVisibility(c.mentionCount > 0 ? View.VISIBLE : View.GONE);
             badge.setText(c.mentionCount > 99 ? "99+" : String.valueOf(c.mentionCount));

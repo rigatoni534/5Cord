@@ -131,7 +131,7 @@ public final class EmojiData {
 
     private static Set<String> unsupported(Context ctx, List<String[]> rows) {
         SharedPreferences sp = ctx.getSharedPreferences("emoji_support", Context.MODE_PRIVATE);
-        String key = Build.FINGERPRINT + "/" + rows.size();
+        String key = "v2/" + Build.FINGERPRINT + "/" + rows.size();
         Set<String> out = new HashSet<>();
         if (key.equals(sp.getString("key", null))) {
             String v = sp.getString("unsupported", "");
@@ -141,17 +141,26 @@ public final class EmojiData {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTextSize(24);
         float base = p.measureText("😀"); // 😀, in every emoji font
-        Bitmap tofuBm = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
         Bitmap bm = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
-        int[] tofu = render(p, "󿿽", tofuBm); // private-use code point: the font's "missing" box
+        // code points no font has: whatever they draw is the "missing glyph" box (or nothing)
+        List<int[]> tofus = new ArrayList<>();
+        for (String probe : new String[] { "\uDB3F\uDFFD", "\uD83E\uDFFF", "\uD83F\uDFFE", "\uD83E\uDEFF" }) {
+            tofus.add(render(p, probe, Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)));
+        }
         for (String[] f : rows) {
             String ch = f[2];
             boolean ok;
             if (Build.VERSION.SDK_INT >= 23) {
                 ok = p.hasGlyph(ch);
+            } else if (p.measureText(ch) > base * 1.5f) {
+                ok = false; // a sequence the font doesn't know is drawn as several glyphs side by side
             } else {
-                // a sequence the font doesn't know is drawn as several glyphs side by side
-                ok = p.measureText(ch) <= base * 1.5f && !Arrays.equals(render(p, ch, bm), tofu);
+                int[] px = render(p, ch, bm);
+                ok = colored(px); // the emoji font draws in colour; the missing-glyph box is plain
+                if (!ok) {
+                    ok = !blank(px);
+                    for (int[] t : tofus) if (ok && Arrays.equals(px, t)) ok = false;
+                }
             }
             if (!ok) out.add(ch);
         }
@@ -159,6 +168,20 @@ public final class EmojiData {
         for (String s : out) { if (sb.length() > 0) sb.append(' '); sb.append(s); }
         sp.edit().putString("key", key).putString("unsupported", sb.toString()).apply();
         return out;
+    }
+
+    private static boolean colored(int[] px) {
+        for (int c : px) {
+            if ((c >>> 24) < 0x40) continue;
+            int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+            if (Math.abs(r - g) > 24 || Math.abs(g - b) > 24 || Math.abs(r - b) > 24) return true;
+        }
+        return false;
+    }
+
+    private static boolean blank(int[] px) {
+        for (int c : px) if ((c >>> 24) != 0) return false;
+        return true;
     }
 
     private static int[] render(Paint p, String s, Bitmap bm) {

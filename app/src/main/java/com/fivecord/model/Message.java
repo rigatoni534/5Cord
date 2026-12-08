@@ -110,6 +110,17 @@ public final class Message {
         m.threadName = th != null ? User.str(th, "name") : null;
         JSONObject ref = o.optJSONObject("referenced_message");
         if (ref != null) m.referenced = parse(ref);
+        if (m.type == 21 && m.referenced != null) {
+            // first message of a thread started from a channel message: show that message
+            Message r = m.referenced;
+            m.content = r.content;
+            m.attachments.addAll(r.attachments);
+            m.embeds.addAll(r.embeds);
+            m.stickers.addAll(r.stickers);
+            if (r.author != null) m.author = r.author;
+            m.referenced = null;
+            m.type = 0;
+        }
         return m;
     }
 

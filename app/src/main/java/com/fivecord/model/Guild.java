@@ -17,6 +17,8 @@ public final class Guild {
     public boolean muted;
     public final Map<String, Role> roles = new HashMap<>();
     public final List<Channel> channels = new ArrayList<>();
+    /** Active threads (READY / GUILD_CREATE / THREAD_* events); kept apart from channels. */
+    public final List<Channel> threads = new ArrayList<>();
     public final List<Emoji> emojis = new ArrayList<>();
     public final List<Sticker> stickers = new ArrayList<>();
     /** Current user's member info in this guild (null until known). */
@@ -44,6 +46,11 @@ public final class Guild {
         if (chans != null) for (int i = 0; i < chans.length(); i++) {
             JSONObject c = chans.optJSONObject(i);
             if (c != null) g.channels.add(Channel.parse(c, g.id));
+        }
+        JSONArray th = o.optJSONArray("threads");
+        if (th != null) for (int i = 0; i < th.length(); i++) {
+            JSONObject t = th.optJSONObject(i);
+            if (t != null) g.threads.add(Channel.parse(t, g.id));
         }
         return g;
     }
@@ -82,6 +89,11 @@ public final class Guild {
 
     public Channel channel(String id) {
         for (Channel c : channels) if (c.id.equals(id)) return c;
+        return null;
+    }
+
+    public Channel thread(String id) {
+        for (Channel c : threads) if (c.id.equals(id)) return c;
         return null;
     }
 }
