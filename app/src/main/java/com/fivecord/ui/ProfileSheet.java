@@ -1,0 +1,306 @@
+package com.fivecord.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.fivecord.App;
+import com.fivecord.R;
+import com.fivecord.Store;
+import com.fivecord.model.Channel;
+import com.fivecord.model.Guild;
+import com.fivecord.model.Role;
+import com.fivecord.model.User;
+import com.fivecord.net.Api;
+import com.fivecord.net.ApiException;
+import com.fivecord.util.EmojiSpan;
+import com.fivecord.util.LinkTouch;
+import com.fivecord.util.Markdown;
+import com.fivecord.util.Snowflake;
+import com.fivecord.util.TimeFmt;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** User profile bottom sheet: banner, avatar, names, pronouns, bio, roles, mutual servers. */
+public final class ProfileSheet {
+    private final Activity act;
+    private final App app;
+    private final Store store;
+    private final User user;
+    private final String guildId;
+    private final float density;
+    private Dialog dialog;
+    /** Test hook: the dialog of the profile most recently shown. */
+    public static volatile Dialog lastDialog;
+    private View banner;
+    private ImageView bannerImg;
+    private TextView pronouns, bio, since, mutual;
+    private LinearLayout rolesBox;
+
+    public static void show(Activity act, User u, String guildId) {
+        if (u == null) return;
+        new ProfileSheet(act, u, guildId).open();
+    }
+
+    private ProfileSheet(Activity act, User u, String guildId) {
+        this.act = act;
+        this.app = App.get(act);
+        this.store = app.store;
+        this.user = u;
+        this.guildId = guildId;
+        this.density = act.getResources().getDisplayMetrics().density;
+    }
+
+    private int dp(float v) { return (int) (v * density); }
+
+    private void open() {
+        dialog = new Dialog(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        ScrollView sv = new ScrollView(act);
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(act.getResources().getColor(R.color.bg_dark));
+        sv.addView(col);
+
+        FrameLayout top = new FrameLayout(act);
+        banner = new View(act);
+        banner.setBackgroundColor(0xFF5865F2);
+        top.addView(banner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+        bannerImg = new ImageView(act);
+        bannerImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        top.addView(bannerImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+        FrameLayout avWrap = new FrameLayout(act);
+        ImageView av = new ImageView(act);
+        av.setBackgroundResource(R.drawable.guild_bg_selected);
+        av.setPadding(dp(4), dp(4), dp(4), dp(4));
+        avWrap.addView(av, new FrameLayout.LayoutParams(dp(88), dp(88)));
+        View dot = new View(act);
+        avWrap.addView(dot, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM | Gravity.RIGHT));
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(dp(88), dp(88));
+        alp.leftMargin = dp(16);
+        alp.topMargin = dp(56);
+        top.addView(avWrap, alp);
+        col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)));
+        app.images.load(av, user.avatarOrDefault(256), dp(80), dp(80), true);
+        boolean isMe = store.me != null && store.me.id.equals(user.id);
+        MembersActivity.styleDot(dot, isMe ? null : store.presence(user.id), act.getResources().getColor(R.color.bg_dark));
+
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(8), dp(16), dp(16));
+        col.addView(body);
+
+        String nick = null;
+        Store.Member mem = guildId != null ? store.member(guildId, user.id) : null;
+        if (mem != null) nick = mem.nick;
+        body.addView(text(nick != null ? nick : user.displayName(), 22, Color.WHITE, true));
+        String handle = user.username + (user.discriminator != null && !"0".equals(user.discriminator) ? "#" + user.discriminator : "");
+        body.addView(text(handle + (user.bot ? "  [BOT]" : ""), 15, 0xFFB5BAC1, false));
+        pronouns = text("", 14, 0xFFB5BAC1, false);
+        pronouns.setVisibility(View.GONE);
+        body.addView(pronouns);
+        String act1 = store.activity(user.id);
+        if (act1 != null) {
+            TextView a = text(act1, 14, 0xFFDBDEE1, false);
+            a.setPadding(0, dp(6), 0, 0);
+            body.addView(a);
+        }
+
+        body.addView(section("About me"));
+        bio = text("", 15, act.getResources().getColor(R.color.text), false);
+        bio.setOnTouchListener(LinkTouch.INSTANCE);
+        body.addView(bio);
+        body.addView(section("Member since"));
+        since = text("Discord: " + TimeFmt.stamp(act, Snowflake.time(user.id), 'd'), 14, 0xFFDBDEE1, false);
+        body.addView(since);
+        rolesBox = new LinearLayout(act);
+        rolesBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(rolesBox);
+        mutual = text("", 14, 0xFFDBDEE1, false);
+        mutual.setVisibility(View.GONE);
+        body.addView(mutual);
+        showRoles(mem != null ? mem.roles : null);
+
+        LinearLayout buttons = new LinearLayout(act);
+        buttons.setPadding(0, dp(16), 0, 0);
+        if (isMe) {
+            Button edit = button("Edit profile");
+            edit.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                dialog.dismiss();
+                act.startActivity(new Intent(act, EditProfileActivity.class).putExtra("guild_id", guildId));
+            }});
+            buttons.addView(edit, new LinearLayout.LayoutParams(0, dp(48), 1));
+        } else if (!user.bot || true) {
+            Button msg = button("Message");
+            msg.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDm(); } });
+            buttons.addView(msg, new LinearLayout.LayoutParams(0, dp(48), 1));
+        }
+        body.addView(buttons);
+
+        dialog.setContentView(sv);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(act.getResources().getColor(R.color.bg_dark)));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
+        lastDialog = dialog;
+        load();
+    }
+
+    private void load() {
+        String path = "/users/" + user.id + "/profile?with_mutual_guilds=true&with_mutual_friends_count=false"
+                + (guildId != null ? "&guild_id=" + guildId : "");
+        app.api.get(path, new Api.Callback() {
+            @Override public void onResult(String body) {
+                if (!dialog.isShowing()) return;
+                try {
+                    JSONObject o = new JSONObject(body);
+                    JSONObject u = o.optJSONObject("user");
+                    JSONObject up = o.optJSONObject("user_profile");
+                    JSONObject gm = o.optJSONObject("guild_member");
+                    JSONObject gmp = o.optJSONObject("guild_member_profile");
+                    String b = pick(gmp, up, u, "bio");
+                    String pr = pick(gmp, up, null, "pronouns");
+                    int accent = up != null && !up.isNull("accent_color") ? up.optInt("accent_color") : u != null && !u.isNull("accent_color") ? u.optInt("accent_color") : -1;
+                    if (accent >= 0) banner.setBackgroundColor(0xFF000000 | accent);
+                    String bannerHash = u != null ? User.str(u, "banner") : null;
+                    if (bannerHash != null && app.prefs.compactImages()) {
+                        int w = act.getResources().getDisplayMetrics().widthPixels;
+                        app.images.load(bannerImg, User.cdn + "/banners/" + user.id + "/" + bannerHash + ".png?size=600", w, dp(100), false);
+                    }
+                    if (pr != null) { pronouns.setText(pr); pronouns.setVisibility(View.VISIBLE); }
+                    if (b != null) {
+                        bio.setText(new Markdown(act, store).render(b, guildId));
+                        EmojiSpan.bind(bio, app.images);
+                    } else bio.setText("—");
+                    if (gm != null) {
+                        long joined = TimeFmt.parseIso(User.str(gm, "joined_at"));
+                        if (joined > 0) since.setText(since.getText() + "\nThis server: " + TimeFmt.stamp(act, joined, 'd'));
+                        JSONArray r = gm.optJSONArray("roles");
+                        if (r != null) {
+                            List<String> roles = new ArrayList<>();
+                            for (int i = 0; i < r.length(); i++) roles.add(r.optString(i));
+                            showRoles(roles);
+                        }
+                    }
+                    JSONArray mg = o.optJSONArray("mutual_guilds");
+                    if (mg != null && mg.length() > 0 && !(store.me != null && store.me.id.equals(user.id))) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < mg.length(); i++) {
+                            Guild g = store.guild(mg.getJSONObject(i).optString("id"));
+                            if (g == null) continue;
+                            if (sb.length() > 0) sb.append(", ");
+                            sb.append(g.name);
+                        }
+                        mutual.setText(mg.length() + " mutual server" + (mg.length() == 1 ? "" : "s") + ": " + sb);
+                        mutual.setVisibility(View.VISIBLE);
+                    }
+                } catch (Exception ignored) {}
+            }
+            @Override public void onError(ApiException e) {
+                if (dialog.isShowing()) bio.setText(e.status == 403 || e.status == 404 ? "Profile details are only visible if you share a server." : "Couldn't load profile (" + e.userMessage() + ")");
+            }
+        });
+    }
+
+    private static String pick(JSONObject a, JSONObject b, JSONObject c, String k) {
+        String v = User.str(a, k);
+        if (v == null) v = User.str(b, k);
+        if (v == null) v = User.str(c, k);
+        return v;
+    }
+
+    private void showRoles(List<String> roleIds) {
+        rolesBox.removeAllViews();
+        Guild g = store.guild(guildId);
+        if (g == null || roleIds == null || roleIds.isEmpty()) return;
+        List<Role> roles = new ArrayList<>();
+        for (String id : roleIds) { Role r = g.roles.get(id); if (r != null && !r.id.equals(g.id)) roles.add(r); }
+        if (roles.isEmpty()) return;
+        Collections.sort(roles, new Comparator<Role>() { @Override public int compare(Role a, Role b) { return b.position - a.position; } });
+        rolesBox.addView(section("Roles"));
+        FlowLayout flow = new FlowLayout(act);
+        for (Role r : roles) {
+            TextView t = text("● " + r.name, 13, Color.WHITE, false);
+            SpannableDot.color(t, r.color != 0 ? 0xFF000000 | r.color : 0xFF949BA4);
+            t.setBackgroundResource(R.drawable.react_bg);
+            t.setPadding(dp(8), dp(4), dp(8), dp(4));
+            flow.addView(t);
+        }
+        rolesBox.addView(flow);
+    }
+
+    private void openDm() {
+        try {
+            app.api.post("/users/@me/channels", new JSONObject().put("recipient_id", user.id), new Api.Callback() {
+                @Override public void onResult(String body) {
+                    try {
+                        Channel c = Channel.parse(new JSONObject(body), null);
+                        if (c.recipients.isEmpty()) c.recipients.add(user);
+                        if (store.channel(c.id) == null) store.channelUpsert(c);
+                        dialog.dismiss();
+                        ChatActivity.open(act, c);
+                    } catch (Exception ignored) {}
+                }
+                @Override public void onError(ApiException e) {
+                    Toast.makeText(act, "Couldn't open DM: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private TextView section(String s) {
+        TextView t = text(s.toUpperCase(), 12, 0xFFB5BAC1, true);
+        t.setPadding(0, dp(14), 0, dp(4));
+        return t;
+    }
+
+    private TextView text(CharSequence s, int sp, int color, boolean bold) {
+        TextView t = new TextView(act);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private Button button(String s) {
+        Button b = new Button(act);
+        b.setText(s);
+        b.setTextColor(Color.WHITE);
+        b.setBackgroundColor(0xFF5865F2);
+        return b;
+    }
+
+    /** Colours the leading "●" of a role chip with the role colour. */
+    private static final class SpannableDot {
+        static void color(TextView t, int c) {
+            android.text.SpannableString s = new android.text.SpannableString(t.getText());
+            s.setSpan(new android.text.style.ForegroundColorSpan(c), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            t.setText(s);
+        }
+    }
+}

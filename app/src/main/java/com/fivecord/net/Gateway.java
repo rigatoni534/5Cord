@@ -197,6 +197,27 @@ public final class Gateway {
         }});
     }
 
+    /**
+     * Subscribe to a channel's member sidebar (op 14, what the official client sends when the
+     * member list is opened). ranges: how many blocks of 100 rows to keep (max 3).
+     */
+    public void requestMemberList(final String guildId, final String channelId, final int blocks) {
+        h.post(new Runnable() { @Override public void run() {
+            if (ws == null) return;
+            try {
+                JSONArray ranges = new JSONArray();
+                for (int i = 0; i < Math.min(3, Math.max(1, blocks)); i++) ranges.put(new JSONArray().put(i * 100).put(i * 100 + 99));
+                JSONObject d = new JSONObject();
+                d.put("guild_id", guildId);
+                d.put("typing", true);
+                d.put("activities", true);
+                d.put("threads", true);
+                d.put("channels", new JSONObject().put(channelId, ranges));
+                send(14, d);
+            } catch (Exception e) { Log.w(TAG, "op14", e); }
+        }});
+    }
+
     // ---- connection lifecycle (gateway thread) --------------------------
 
     private final Runnable reconnect = new Runnable() { @Override public void run() {
@@ -540,6 +561,40 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() { store.stickersUpdate(tmp.id, tmp.stickers); } });
                 break;
             }
+            case "GUILD_MEMBER_LIST_UPDATE": {
+                final String gid = d.optString("guild_id");
+                final String lid = d.optString("id", "everyone");
+                final int mc = d.optInt("member_count", 0), oc = d.optInt("online_count", 0);
+                final List<Store.ListOp> ops = new ArrayList<>();
+                JSONArray oa = d.optJSONArray("ops");
+                if (oa != null) for (int i = 0; i < oa.length(); i++) {
+                    JSONObject o = oa.optJSONObject(i);
+                    if (o == null) continue;
+                    Store.ListOp op = new Store.ListOp();
+                    op.op = o.optString("op");
+                    JSONArray range = o.optJSONArray("range");
+                    if (range != null) { op.start = range.optInt(0); op.end = range.optInt(1); }
+                    op.index = o.optInt("index", 0);
+                    JSONArray items = o.optJSONArray("items");
+                    if (items != null) {
+                        op.items = new ArrayList<>();
+                        for (int j = 0; j < items.length(); j++) op.items.add(listItem(items.optJSONObject(j)));
+                    }
+                    if (o.has("item")) op.item = listItem(o.optJSONObject("item"));
+                    ops.add(op);
+                }
+                main.post(new Runnable() { @Override public void run() { store.memberListUpdate(gid, lid, mc, oc, ops); } });
+                break;
+            }
+            case "PRESENCE_UPDATE": {
+                JSONObject u = d.optJSONObject("user");
+                if (u == null) break;
+                final String uid = u.optString("id");
+                final String status = d.optString("status", "offline");
+                final String act = activityText(d.optJSONArray("activities"));
+                main.post(new Runnable() { @Override public void run() { store.presenceUpdate(uid, status, act); } });
+                break;
+            }
             case "GUILD_MEMBERS_CHUNK": {
                 final String gid = d.optString("guild_id");
                 final Map<String, Store.Member> loaded = new HashMap<>();
@@ -639,6 +694,47 @@ public final class Gateway {
         }
 
         main.post(new Runnable() { @Override public void run() { store.applyReady(r); } });
+    }
+
+    private static Store.ListItem listItem(JSONObject o) {
+        Store.ListItem x = new Store.ListItem();
+        if (o == null) return x;
+        JSONObject g = o.optJSONObject("group");
+        if (g != null) {
+            x.groupId = g.optString("id");
+            x.groupCount = g.optInt("count", 0);
+            return x;
+        }
+        JSONObject m = o.optJSONObject("member");
+        if (m == null) return x;
+        x.user = User.parse(m.optJSONObject("user"));
+        x.nick = User.str(m, "nick");
+        x.roles = strings(m.optJSONArray("roles"));
+        JSONObject p = m.optJSONObject("presence");
+        x.status = p != null ? p.optString("status", "offline") : "offline";
+        x.activity = p != null ? activityText(p.optJSONArray("activities")) : null;
+        return x;
+    }
+
+    /** "Custom status text" or "Playing X" from a presence's activities, or null. */
+    static String activityText(JSONArray acts) {
+        if (acts == null) return null;
+        String other = null;
+        for (int i = 0; i < acts.length(); i++) {
+            JSONObject a = acts.optJSONObject(i);
+            if (a == null) continue;
+            int type = a.optInt("type", 0);
+            if (type == 4) {
+                String st = User.str(a, "state");
+                JSONObject em = a.optJSONObject("emoji");
+                String e = em != null && em.optString("id", "").isEmpty() ? em.optString("name", "") : "";
+                if (st != null || e.length() > 0) return (e + " " + (st != null ? st : "")).trim();
+            } else if (other == null) {
+                String n = User.str(a, "name");
+                if (n != null) other = (type == 2 ? "Listening to " : type == 3 ? "Watching " : type == 1 ? "Streaming " : type == 5 ? "Competing in " : "Playing ") + n;
+            }
+        }
+        return other;
     }
 
     private void findSelfMember(Guild g, JSONArray members) {

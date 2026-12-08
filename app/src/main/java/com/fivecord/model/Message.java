@@ -13,6 +13,7 @@ public final class Message {
     public int type;
     public User author;
     public String nick;            // from message.member when present
+    public String memberAvatar;    // per-server avatar hash, when set
     public List<String> memberRoles;
     public String content;
     public String editedTimestamp;
@@ -42,6 +43,7 @@ public final class Message {
         JSONObject mem = o.optJSONObject("member");
         if (mem != null) {
             m.nick = User.str(mem, "nick");
+            m.memberAvatar = User.str(mem, "avatar");
             JSONArray r = mem.optJSONArray("roles");
             if (r != null) {
                 m.memberRoles = new ArrayList<>();

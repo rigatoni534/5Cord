@@ -40,6 +40,34 @@ public final class Store {
         /** kind: REACTION_ADD / REMOVE / REMOVE_ALL / REMOVE_EMOJI. emoji null for REMOVE_ALL. */
         public void onReaction(String channelId, String messageId, Emoji emoji, String userId, int kind) {}
         public void onEmojisChanged(String guildId) {}
+        public void onMemberList(String guildId) {}
+        public void onPresence(String userId) {}
+    }
+
+    /** One row of a server's member sidebar: a group header (role/online/offline) or a member. */
+    public static final class ListItem {
+        public String groupId;   // header: role id, "online" or "offline"
+        public int groupCount;
+        public User user;        // member (null for headers)
+        public String nick;
+        public List<String> roles;
+        public String status;    // online / idle / dnd / offline
+        public String activity;  // custom status or "Playing …"
+        public boolean isHeader() { return user == null; }
+    }
+
+    public static final class MemberList {
+        public String guildId, listId;
+        public int memberCount, onlineCount;
+        public final List<ListItem> items = new ArrayList<>();
+    }
+
+    /** A parsed GUILD_MEMBER_LIST_UPDATE operation. */
+    public static final class ListOp {
+        public String op;            // SYNC, INSERT, UPDATE, DELETE, INVALIDATE
+        public int index, start, end;
+        public List<ListItem> items; // SYNC
+        public ListItem item;        // INSERT / UPDATE
     }
 
     public static final int REACTION_ADD = 0, REACTION_REMOVE = 1, REACTION_REMOVE_ALL = 2, REACTION_REMOVE_EMOJI = 3;
@@ -73,6 +101,10 @@ public final class Store {
     private final Map<String, Boolean> mutedChannels = new HashMap<>();
     private final Map<String, Boolean> mutedGuilds = new HashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final Map<String, MemberList> memberLists = new HashMap<>();
+    /** Last known presence status by user id (online/idle/dnd/offline). */
+    private final Map<String, String> presences = new HashMap<>();
+    private final Map<String, String> activities = new HashMap<>();
     /** Channel currently on screen (no unread/mention increments). */
     public String openChannelId;
 
@@ -180,6 +212,12 @@ public final class Store {
         Boolean cm = mutedChannels.get(c.id);
         c.muted = cm != null && cm;
         channelMap.put(c.id, c);
+    }
+
+    /** Server-wide permissions of the current user (-1 = unknown yet, treated as allowed). */
+    public long guildPerms(Guild g) {
+        if (me == null || (g.myRoles == null && !me.id.equals(g.ownerId))) return -1;
+        return Perms.base(g, me.id);
     }
 
     public void recomputePerms(Guild g) {
@@ -385,6 +423,69 @@ public final class Store {
     public Member member(String guildId, String userId) {
         if (guildId == null || userId == null) return null;
         return members.get(guildId + ":" + userId);
+    }
+
+    public MemberList memberList(String guildId) { return memberLists.get(guildId); }
+
+    public void memberListUpdate(String guildId, String listId, int memberCount, int onlineCount, List<ListOp> ops) {
+        MemberList l = memberLists.get(guildId);
+        if (l == null || !listId.equals(l.listId)) {
+            l = new MemberList();
+            l.guildId = guildId;
+            l.listId = listId;
+            memberLists.put(guildId, l);
+        }
+        l.memberCount = memberCount;
+        l.onlineCount = onlineCount;
+        List<ListItem> it = l.items;
+        for (ListOp op : ops) {
+            switch (op.op) {
+                case "SYNC":
+                    while (it.size() < op.start) it.add(null);
+                    for (int i = 0; i < op.items.size(); i++) {
+                        int at = op.start + i;
+                        if (at < it.size()) it.set(at, op.items.get(i)); else it.add(op.items.get(i));
+                    }
+                    break;
+                case "INSERT":
+                    if (op.index <= it.size()) it.add(op.index, op.item); else { while (it.size() < op.index) it.add(null); it.add(op.item); }
+                    break;
+                case "UPDATE":
+                    if (op.index < it.size()) it.set(op.index, op.item);
+                    break;
+                case "DELETE":
+                    if (op.index < it.size()) it.remove(op.index);
+                    break;
+                case "INVALIDATE":
+                    for (int i = op.start; i <= op.end && i < it.size(); i++) it.set(i, null);
+                    break;
+                default:
+            }
+        }
+        // what the list says about members is useful elsewhere (nicknames, role colours, presence)
+        for (ListItem x : it) {
+            if (x == null || x.user == null) continue;
+            Member mem = new Member();
+            mem.nick = x.nick;
+            mem.roles = x.roles;
+            members.put(guildId + ":" + x.user.id, mem);
+            if (x.status != null) presences.put(x.user.id, x.status);
+            if (x.activity != null) activities.put(x.user.id, x.activity); else activities.remove(x.user.id);
+        }
+        for (Listener li : listeners) li.onMemberList(guildId);
+    }
+
+    public String presence(String userId) {
+        String s = presences.get(userId);
+        return s != null ? s : "offline";
+    }
+
+    public String activity(String userId) { return activities.get(userId); }
+
+    public void presenceUpdate(String userId, String status, String activity) {
+        presences.put(userId, status);
+        if (activity != null) activities.put(userId, activity); else activities.remove(userId);
+        for (Listener l : listeners) l.onPresence(userId);
     }
 
     public boolean hasMember(String guildId, String userId) { return member(guildId, userId) != null; }

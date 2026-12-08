@@ -19,7 +19,7 @@
 
         <Switch android:id="@+id/dm_avatars" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:minHeight="56dp"
-            android:text="Show profile pictures in DMs" android:textColor="@color/text_bright"
+            android:text="Show profile pictures" android:textColor="@color/text_bright"
             android:textSize="16sp" />
 
         <Switch android:id="@+id/images" android:layout_width="match_parent"

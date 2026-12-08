@@ -301,6 +301,105 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(1500);
     }
 
+    // ---- member lists, group DM collage, profiles ----------------------------------------
+
+    public void testMembersAndProfiles() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setDmAvatars(true);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+            // what GUILD_MEMBER_LIST_UPDATE would deliver: Moderators (hoisted), Online, Offline
+            List<Store.ListOp> ops = new ArrayList<>();
+            Store.ListOp sync = new Store.ListOp();
+            sync.op = "SYNC";
+            sync.start = 0;
+            sync.end = 99;
+            sync.items = new ArrayList<>();
+            sync.items.add(group(ROLE_MOD, 1));
+            sync.items.add(member(ALICE, "alice", "Alice", "Alice (mod)", ROLE_MOD, "online", "Playing Snake"));
+            sync.items.add(group("online", 2));
+            sync.items.add(member(BOB, "bob", null, null, null, "dnd", "\uD83C\uDFA7 Do not disturb please"));
+            sync.items.add(member(ME, "me", "Me", null, null, "idle", null));
+            sync.items.add(group("offline", 1));
+            sync.items.add(member("100000000000000004", "carol", "Carol", null, null, "offline", null));
+            ops.add(sync);
+            app.store.memberListUpdate(GUILD, "everyone", 4, 3, ops);
+            app.store.presenceUpdate(ALICE, "online", "Playing Snake");
+            app.store.presenceUpdate(BOB, "idle", null);
+        }});
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setClassName(app.getPackageName(), MainActivity.class.getName());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity main = inst.startActivitySync(i);
+        settle(2000);
+        final ListView guilds = (ListView) main.findViewById(R.id.guilds);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { guilds.performItemClick(guilds.getChildAt(0), 0, 0); } });
+        settle(5000);
+        shot(main, "15_dm_collage");
+
+        Activity members = inst.startActivitySync(new Intent(app, com.fivecord.ui.MembersActivity.class)
+                .putExtra("channel_id", GENERAL).putExtra("guild_id", GUILD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(5000);
+        shot(members, "16_server_members");
+        assertEquals(7, findList(members).getCount());
+
+        Activity gc = inst.startActivitySync(new Intent(app, com.fivecord.ui.MembersActivity.class)
+                .putExtra("channel_id", "300000000000000011").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(4000);
+        shot(gc, "17_group_members");
+        assertEquals(4, findList(gc).getCount()); // header + me + alice + bob
+
+        // tap Alice -> profile sheet (GET /users/:id/profile)
+        final ListView gl = findList(gc);
+        com.fivecord.ui.ProfileSheet.lastDialog = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { gl.performItemClick(gl.getChildAt(2), 2, 2); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.profileHits.get() >= 1; } }, 60000);
+        settle(4000);
+        shotView(com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView(), "18_profile");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
+        for (final Activity a : new Activity[]{gc, members, main}) inst.runOnMainSync(new Runnable() { @Override public void run() { a.finish(); } });
+        settle(1500);
+    }
+
+    private static ListView findList(Activity a) {
+        return findList(a.getWindow().getDecorView());
+    }
+
+    private static ListView findList(View v) {
+        if (v instanceof ListView) return (ListView) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { ListView l = findList(g.getChildAt(i)); if (l != null) return l; }
+        }
+        return null;
+    }
+
+    static Store.ListItem group(String id, int count) {
+        Store.ListItem x = new Store.ListItem();
+        x.groupId = id;
+        x.groupCount = count;
+        return x;
+    }
+
+    static Store.ListItem member(String id, String name, String global, String nick, String role, String status, String activity) {
+        Store.ListItem x = new Store.ListItem();
+        x.user = new User();
+        x.user.id = id;
+        x.user.username = name;
+        x.user.globalName = global;
+        if (id.equals(ALICE)) x.user.avatar = "a1b2c3d4";
+        x.nick = nick;
+        x.roles = new ArrayList<>();
+        if (role != null) x.roles.add(role);
+        x.status = status;
+        x.activity = activity;
+        return x;
+    }
+
     // ---- DM avatars + image upload --------------------------------------------------
 
     public void testDmAvatarsAndUpload() throws Exception {
@@ -479,7 +578,7 @@ public class ScreensTest extends InstrumentationTestCase {
         r.me = new User(); r.me.id = ME; r.me.username = "me"; r.me.globalName = "Me";
         Guild g = new Guild();
         g.id = GUILD; g.name = "Galaxy S4 Club"; g.ownerId = ALICE;
-        Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY;
+        Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY | Perms.ADD_REACTIONS | Perms.ATTACH_FILES;
         Role mod = new Role(); mod.id = ROLE_MOD; mod.name = "Moderators"; mod.color = 0x2ECC71; mod.position = 1;
         g.roles.put(everyone.id, everyone); g.roles.put(mod.id, mod);
         com.fivecord.model.Emoji pepe = com.fivecord.model.Emoji.custom(PEPE, "pepe", false);
@@ -528,7 +627,7 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean olderRequested, acked;
         volatile String posted, uploadPayload, uploadName, uploadType;
         volatile byte[] uploadedFile;
-        final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger();
+        final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean customAvatar;
         volatile boolean stopped;
@@ -640,6 +739,13 @@ public class ScreensTest extends InstrumentationTestCase {
                 reactionCalls.add(method + " " + path);
                 if (method.equals("GET")) data = new JSONArray().put(user(BOB, "bob", null)).put(user(ME, "me", "Me")).toString().getBytes("UTF-8");
                 else { code = 204; data = new byte[0]; }
+            }
+            else if (path.contains("/profile")) {
+                profileHits.incrementAndGet();
+                data = new JSONObject().put("user", user(ALICE, "alice", "Alice").put("accent_color", 0xE67E22).put("bio", "old bio"))
+                        .put("user_profile", new JSONObject().put("bio", "Retro phone collector. **Galaxy S4** forever \uD83D\uDCF1\nhttps://example.com").put("pronouns", "she/her"))
+                        .put("mutual_guilds", new JSONArray().put(new JSONObject().put("id", GUILD)))
+                        .toString().getBytes("UTF-8");
             }
             else if (path.endsWith("/sticker-packs")) data = "{\"sticker_packs\":[]}".getBytes("UTF-8");
             else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }

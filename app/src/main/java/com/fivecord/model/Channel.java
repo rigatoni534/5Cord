@@ -19,6 +19,7 @@ public final class Channel {
     public String parentId;
     public String lastMessageId;
     public String icon;
+    public String ownerId;       // group DMs
     public final List<Overwrite> overwrites = new ArrayList<>();
     public final List<User> recipients = new ArrayList<>();
     public List<String> recipientIds; // when the gateway dedupes users
@@ -44,6 +45,7 @@ public final class Channel {
         c.parentId = User.str(o, "parent_id");
         c.lastMessageId = User.str(o, "last_message_id");
         c.icon = User.str(o, "icon");
+        c.ownerId = User.str(o, "owner_id");
         JSONArray ow = o.optJSONArray("permission_overwrites");
         if (ow != null) for (int i = 0; i < ow.length(); i++) {
             JSONObject w = ow.optJSONObject(i);

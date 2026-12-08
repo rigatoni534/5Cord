@@ -132,7 +132,7 @@ public final class ChatActivity extends Activity {
         guildId = getIntent().getStringExtra(EXTRA_GUILD);
         density = getResources().getDisplayMetrics().density;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        showAvatars = guildId == null && app.prefs.dmAvatars();
+        showAvatars = app.prefs.dmAvatars();
         avatarPx = (int) (40 * density);
         thumbMaxW = Math.min(screenW - (int) ((showAvatars ? 90 : 40) * density), (int) (300 * density));
         thumbMaxH = (int) (240 * density);
@@ -921,6 +921,7 @@ public final class ChatActivity extends Activity {
         int id = item.getItemId();
         if (id == android.R.id.home) { finish(); return true; }
         if (id == R.id.action_refresh) { loadInitial(); return true; }
+        if (id == R.id.action_members) { MembersActivity.open(this, channelId, guildId); return true; }
         if (id == R.id.action_bottom) { list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -965,6 +966,13 @@ public final class ChatActivity extends Activity {
         return out;
     }
 
+    private final View.OnClickListener profileClick = new View.OnClickListener() {
+        @Override public void onClick(View v) {
+            Object t = v.getTag(R.id.tag_message);
+            if (t instanceof Message && ((Message) t).author != null) ProfileSheet.show(ChatActivity.this, ((Message) t).author, guildId);
+        }
+    };
+
     private final View.OnLongClickListener rowLongClick = new View.OnLongClickListener() {
         @Override public boolean onLongClick(View v) {
             Object t = v.getTag();
@@ -982,11 +990,15 @@ public final class ChatActivity extends Activity {
             if (v == null) {
                 v = LayoutInflater.from(ChatActivity.this).inflate(R.layout.item_message, parent, false);
                 v.setOnLongClickListener(rowLongClick);
+                v.findViewById(R.id.avatar).setOnClickListener(profileClick);
+                v.findViewById(R.id.author).setOnClickListener(profileClick);
                 ((TextView) v.findViewById(R.id.content)).setOnTouchListener(LinkTouch.INSTANCE);
             }
             Message m = messages.get(pos);
             Message prev = pos > 0 ? messages.get(pos - 1) : null;
             v.setTag(m);
+            v.findViewById(R.id.avatar).setTag(R.id.tag_message, m);
+            v.findViewById(R.id.author).setTag(R.id.tag_message, m);
             TextView reply = (TextView) v.findViewById(R.id.reply);
             View headerRow = v.findViewById(R.id.header);
             TextView author = (TextView) v.findViewById(R.id.author);
@@ -1023,7 +1035,10 @@ public final class ChatActivity extends Activity {
                     avatar.setImageDrawable(null);
                 } else {
                     avatar.setVisibility(View.VISIBLE);
-                    app.images.load(avatar, m.author.avatarOrDefault(128), avatarPx, avatarPx, true);
+                    String au = m.memberAvatar != null && guildId != null
+                            ? User.cdn + "/guilds/" + guildId + "/users/" + m.author.id + "/avatars/" + m.memberAvatar + ".png?size=128"
+                            : m.author.avatarOrDefault(128);
+                    app.images.load(avatar, au, avatarPx, avatarPx, true);
                 }
             }
             if (grouped) headerRow.setVisibility(View.GONE);

@@ -105,6 +105,61 @@ public final class ImageLoader {
 
     public interface Got { void got(Bitmap b); }
 
+    /**
+     * Round collage of up to 4 member avatars (group DMs without their own icon):
+     * 2 = halves, 3 = half + two quarters, 4 = quarters.
+     */
+    public void loadCollage(final ImageView iv, final java.util.List<String> urls, final int size) {
+        final java.util.List<String> use = urls.size() > 4 ? urls.subList(0, 4) : urls;
+        if (use.size() <= 1) { load(iv, use.isEmpty() ? null : use.get(0), size, size, true); return; }
+        final String key = "collage:" + android.text.TextUtils.join("|", use) + "#" + size;
+        iv.setTag(R.id.tag_image_url, key);
+        Bitmap cached = mem.get(key);
+        if (cached != null) { iv.setImageBitmap(cached); return; }
+        iv.setImageDrawable(null);
+        final WeakReference<ImageView> ref = new WeakReference<>(iv);
+        pool.execute(new Runnable() { @Override public void run() {
+            ImageView v = ref.get();
+            if (v == null || !key.equals(v.getTag(R.id.tag_image_url))) return;
+            int n = use.size();
+            Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            c.drawColor(0xFF5865F2);
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            int h = size / 2;
+            android.graphics.Rect[] cells;
+            if (n == 2) cells = new android.graphics.Rect[]{new android.graphics.Rect(0, 0, h, size), new android.graphics.Rect(h, 0, size, size)};
+            else if (n == 3) cells = new android.graphics.Rect[]{new android.graphics.Rect(0, 0, h, size), new android.graphics.Rect(h, 0, size, h), new android.graphics.Rect(h, h, size, size)};
+            else cells = new android.graphics.Rect[]{new android.graphics.Rect(0, 0, h, h), new android.graphics.Rect(h, 0, size, h), new android.graphics.Rect(0, h, h, size), new android.graphics.Rect(h, h, size, size)};
+            for (int i = 0; i < n; i++) {
+                Bitmap b = mem.get(use.get(i));
+                if (b == null) {
+                    b = fetch(use.get(i), size, size, false);
+                    if (b != null) mem.put(use.get(i), b);
+                }
+                if (b == null) continue;
+                android.graphics.Rect d = cells[i];
+                // centre-crop each avatar into its cell
+                float scale = Math.max(d.width() / (float) b.getWidth(), d.height() / (float) b.getHeight());
+                int sw = (int) (d.width() / scale), sh = (int) (d.height() / scale);
+                int sx = (b.getWidth() - sw) / 2, sy = (b.getHeight() - sh) / 2;
+                c.drawBitmap(b, new android.graphics.Rect(sx, sy, sx + sw, sy + sh), d, p);
+            }
+            Paint line = new Paint();
+            line.setColor(0xFF2B2D31);
+            line.setStrokeWidth(Math.max(1, size / 40f));
+            c.drawLine(h, 0, h, size, line);
+            if (n >= 3) c.drawLine(h, h, size, h, line);
+            if (n >= 4) c.drawLine(0, h, h, h, line);
+            final Bitmap bm = toCircle(out);
+            mem.put(key, bm);
+            main.post(new Runnable() { @Override public void run() {
+                ImageView v2 = ref.get();
+                if (v2 != null && key.equals(v2.getTag(R.id.tag_image_url))) v2.setImageBitmap(bm);
+            }});
+        }});
+    }
+
     /** Cached bitmap with transparency (emoji, stickers), or null. */
     public Bitmap peek(String url) { return url == null ? null : mem.get(url + "#a"); }
 

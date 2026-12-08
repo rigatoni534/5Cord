@@ -38,6 +38,10 @@
             android:parentActivityName=".ui.MainActivity"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" />
+        <activity android:name=".ui.MembersActivity" />
+        <activity
+            android:name=".ui.EditProfileActivity"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.ImageActivity"
             android:theme="@style/AppTheme.Image" />

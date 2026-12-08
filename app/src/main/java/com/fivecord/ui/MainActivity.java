@@ -164,6 +164,10 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this, SettingsActivity.class));
             return true;
         }
+        if (item.getItemId() == R.id.action_profile) {
+            if (store.me != null) ProfileSheet.show(this, store.me, null);
+            return true;
+        }
         return super.onOptionsItemSelected(item);
     }
 
@@ -259,12 +263,19 @@ public final class MainActivity extends Activity {
                 name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
                 if (app.prefs.dmAvatars()) {
                     avatar.setVisibility(View.VISIBLE);
+                    int px = (int) (36 * density);
                     String url = null;
                     if (c.type == Channel.DM && !c.recipients.isEmpty()) url = c.recipients.get(0).avatarOrDefault(128);
                     else if (c.icon != null) url = User.cdn + "/channel-icons/" + c.id + "/" + c.icon + ".png?size=128";
-                    int px = (int) (36 * density);
-                    if (url != null) app.images.load(avatar, url, px, px, true);
-                    else { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
+                    else if (!c.recipients.isEmpty()) {
+                        // group DM without its own icon: collage of the members' pictures
+                        List<String> urls = new ArrayList<>();
+                        for (User u : c.recipients) urls.add(u.avatarOrDefault(128));
+                        app.images.loadCollage(avatar, urls, px);
+                        url = "";
+                    }
+                    if (url != null && url.length() > 0) app.images.load(avatar, url, px, px, true);
+                    else if (url == null) { avatar.setTag(R.id.tag_image_url, null); avatar.setImageResource(R.drawable.guild_bg); }
                 } else {
                     avatar.setTag(R.id.tag_image_url, null);
                     avatar.setVisibility(View.GONE);
