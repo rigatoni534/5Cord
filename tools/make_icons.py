@@ -12,6 +12,7 @@ CATS = ["action", "alert", "av", "communication", "content", "device", "editor",
         "hardware", "image", "maps", "navigation", "notification", "places", "social", "toggle"]
 
 ICONS = [
+    "arrow_back", "more_vert",
     "search", "send", "attach_file", "add_circle", "insert_emoticon", "add_reaction", "close",
     "settings", "chat", "push_pin", "people", "group", "person", "refresh", "arrow_downward",
     "forum", "lock", "photo", "movie", "insert_drive_file", "photo_camera", "photo_library",
