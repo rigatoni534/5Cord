@@ -809,13 +809,20 @@ public final class ChatActivity extends Activity {
 
             if (!showAvatars) {
                 avatar.setVisibility(View.GONE);
-            } else if (grouped || m.isSystem() || m.author == null) {
-                avatar.setVisibility(View.INVISIBLE); // keep text aligned under the first row
-                avatar.setTag(R.id.tag_image_url, null);
-                avatar.setImageDrawable(null);
             } else {
-                avatar.setVisibility(View.VISIBLE);
-                app.images.load(avatar, m.author.avatarOrDefault(128), avatarPx, avatarPx, true);
+                boolean noAvatar = grouped || m.isSystem() || m.author == null;
+                LinearLayout.LayoutParams alp = (LinearLayout.LayoutParams) avatar.getLayoutParams();
+                // grouped rows: keep the indent (width) but not the height, so they stay compact
+                int h = noAvatar ? 0 : avatarPx, top = noAvatar ? 0 : (int) (8 * density);
+                if (alp.height != h || alp.topMargin != top) { alp.height = h; alp.topMargin = top; avatar.setLayoutParams(alp); }
+                if (noAvatar) {
+                    avatar.setVisibility(View.INVISIBLE);
+                    avatar.setTag(R.id.tag_image_url, null);
+                    avatar.setImageDrawable(null);
+                } else {
+                    avatar.setVisibility(View.VISIBLE);
+                    app.images.load(avatar, m.author.avatarOrDefault(128), avatarPx, avatarPx, true);
+                }
             }
             if (grouped) headerRow.setVisibility(View.GONE);
             else {

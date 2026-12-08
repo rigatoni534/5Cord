@@ -237,11 +237,12 @@ public class ScreensTest extends InstrumentationTestCase {
         final ChatActivity chat = (ChatActivity) inst.startActivitySync(
                 ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
-        waitFor(new Check() { @Override public boolean ok() { return server.avatarHits.get() >= 2; } }, 60000);
-        settle(4000);
+        settle(3000);
+        // the newest rows are my own grouped messages (no avatar); scroll to Alice/Bob
         final ListView list = (ListView) chat.findViewById(R.id.messages);
         inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelectionFromTop(10, 0); } });
-        settle(2500);
+        waitFor(new Check() { @Override public boolean ok() { return server.customAvatar && server.avatarHits.get() >= 2; } }, 60000);
+        settle(4000);
         shot(chat, "8_dm_avatars");
         // the first visible row with a header shows a loaded avatar
         boolean sawAvatar = false;
@@ -300,6 +301,15 @@ public class ScreensTest extends InstrumentationTestCase {
     private void waitFor(Check c, long ms) throws InterruptedException {
         long end = System.currentTimeMillis() + ms;
         while (!c.ok() && System.currentTimeMillis() < end) Thread.sleep(200);
+        if (!c.ok()) {
+            // show where every thread is, to tell a hang from a slow emulator
+            for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                StringBuilder sb = new StringBuilder("thread " + e.getKey().getName() + " " + e.getKey().getState());
+                StackTraceElement[] st = e.getValue();
+                for (int i = 0; i < Math.min(st.length, 25); i++) sb.append("\n    at ").append(st[i]);
+                android.util.Log.w("5Cord/Hang", sb.toString());
+            }
+        }
         assertTrue("timed out", c.ok());
     }
 
