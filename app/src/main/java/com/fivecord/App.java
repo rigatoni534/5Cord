@@ -60,6 +60,8 @@ public final class App extends Application {
             @Override public void onMessage(Message m) { notifier.onMessage(m, started > 0); }
         });
 
+        gateway.setUseIntents(prefs.useIntents());
+
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) {
                 if (started++ == 0) onForeground();

@@ -109,6 +109,20 @@ public final class Gateway {
         }});
     }
 
+    /** Whether to send a minimal intents set in IDENTIFY (takes effect on next identify). */
+    public void setUseIntents(final boolean use) {
+        h.post(new Runnable() { @Override public void run() { useIntents = use; } });
+    }
+
+    /** Drop the session and identify again (e.g. after changing intents). */
+    public void reidentify() {
+        h.post(new Runnable() { @Override public void run() {
+            sessionId = null; resumeUrl = null; seq = -1;
+            closeSocket(1000);
+            if (wantConnected) { backoff = 500; scheduleReconnect("Reconnecting…"); }
+        }});
+    }
+
     /** Full disconnect, session discarded (logout). */
     public void disconnect() {
         h.post(new Runnable() { @Override public void run() {

@@ -48,6 +48,15 @@ public final class SettingsActivity extends Activity {
         auto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton c, boolean on) { app.prefs.setAutoUpdateCheck(on); }
         });
+        Switch intents = (Switch) findViewById(R.id.intents);
+        intents.setChecked(app.prefs.useIntents());
+        intents.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton c, boolean on) {
+                app.prefs.setUseIntents(on);
+                app.gateway.setUseIntents(on);
+                app.gateway.reidentify();
+            }
+        });
         findViewById(R.id.check_update).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         });

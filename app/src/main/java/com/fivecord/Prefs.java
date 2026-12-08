@@ -18,6 +18,9 @@ public final class Prefs {
     public boolean notificationsEnabled() { return sp.getBoolean("notify_service", true); }
     public void setNotificationsEnabled(boolean b) { sp.edit().putBoolean("notify_service", b).apply(); }
 
+    public boolean useIntents() { return sp.getBoolean("use_intents", true); }
+    public void setUseIntents(boolean b) { sp.edit().putBoolean("use_intents", b).apply(); }
+
     public boolean autoUpdateCheck() { return sp.getBoolean("auto_update", true); }
     public void setAutoUpdateCheck(boolean b) { sp.edit().putBoolean("auto_update", b).apply(); }
 
