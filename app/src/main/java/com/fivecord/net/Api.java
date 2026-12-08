@@ -1,0 +1,208 @@
+package com.fivecord.net;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * Discord REST client. Every call goes through a per-route rate-limit bucket
+ * tracker built from the X-RateLimit-* headers, plus a global limit; a 429
+ * waits retry_after before retrying (max 2 retries). Calls run on a tiny
+ * 2-thread pool and results are delivered on the main thread.
+ */
+public final class Api {
+    private static final String TAG = "5Cord/Api";
+    public static final String BASE = "https://discord.com/api/v9";
+    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+    private static final Pattern SNOWFLAKE = Pattern.compile("/\\d{15,21}");
+    private static final Pattern MAJOR = Pattern.compile("^/(channels|guilds|webhooks)/(\\d+)");
+
+    public interface Callback {
+        /** Main thread. body is the raw response text ("" for 204). */
+        void onResult(String body);
+        /** Main thread. */
+        void onError(ApiException e);
+    }
+
+    public interface UnauthorizedListener { void onUnauthorized(); }
+
+    private static final class Bucket {
+        int remaining = 1;
+        long resetAt; // elapsedRealtime ms
+    }
+
+    private final Context ctx;
+    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, String> routeBucket = new HashMap<>();
+    private final Map<String, Bucket> buckets = new HashMap<>();
+    private long globalResetAt;
+    private volatile String token;
+    private volatile UnauthorizedListener unauthorizedListener;
+
+    public Api(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+
+    public void setToken(String t) { token = t; }
+    public void setUnauthorizedListener(UnauthorizedListener l) { unauthorizedListener = l; }
+
+    // ---- async helpers -------------------------------------------------
+
+    public void get(String path, Callback cb) { enqueue("GET", path, null, cb); }
+    public void post(String path, JSONObject body, Callback cb) { enqueue("POST", path, body, cb); }
+    public void patch(String path, JSONObject body, Callback cb) { enqueue("PATCH", path, body, cb); }
+    public void delete(String path, Callback cb) { enqueue("DELETE", path, null, cb); }
+
+    public void enqueue(final String method, final String path, final JSONObject body, final Callback cb) {
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final String r = execute(method, path, body == null ? null : body.toString());
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
+                } catch (final ApiException e) {
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
+                }
+            }
+        });
+    }
+
+    // ---- synchronous core (worker threads only) ------------------------
+
+    public String execute(String method, String path, String jsonBody) throws ApiException {
+        return execute(method, path, jsonBody, token);
+    }
+
+    public String execute(String method, String path, String jsonBody, String tok) throws ApiException {
+        OkHttpClient client = Http.client(ctx);
+        String route = routeKey(method, path);
+        for (int attempt = 0; ; attempt++) {
+            waitForBucket(route);
+            Request.Builder rb = new Request.Builder().url(BASE + path);
+            if (tok != null) rb.header("Authorization", tok);
+            RequestBody rbody = null;
+            if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
+            else if (method.equals("POST") || method.equals("PATCH") || method.equals("PUT")) rbody = RequestBody.create(JSON, "{}");
+            rb.method(method, rbody);
+            Response resp;
+            String text;
+            try {
+                resp = client.newCall(rb.build()).execute();
+                ResponseBody b = resp.body();
+                text = b != null ? b.string() : "";
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            updateBucket(route, resp);
+            int code = resp.code();
+            if (code == 429) {
+                double retry = 1.0;
+                boolean global = "true".equalsIgnoreCase(resp.header("X-RateLimit-Global"));
+                try {
+                    JSONObject o = new JSONObject(text);
+                    retry = o.optDouble("retry_after", retry);
+                    global |= o.optBoolean("global", false);
+                } catch (Exception ignored) {
+                    String h = resp.header("Retry-After");
+                    if (h != null) try { retry = Double.parseDouble(h); } catch (NumberFormatException ignored2) {}
+                }
+                long waitMs = (long) Math.ceil(retry * 1000) + 100;
+                synchronized (this) {
+                    if (global) globalResetAt = SystemClock.elapsedRealtime() + waitMs;
+                }
+                Log.w(TAG, "429 on " + route + ", retry after " + waitMs + "ms global=" + global);
+                if (attempt >= 2 || waitMs > 60000) throw new ApiException(429, 0, "Rate limited");
+                SystemClock.sleep(waitMs);
+                continue;
+            }
+            if (code == 401) {
+                UnauthorizedListener l = unauthorizedListener;
+                if (l != null && tok != null && tok.equals(token)) l.onUnauthorized();
+            }
+            if (code >= 200 && code < 300) return text;
+            int dcode = 0;
+            String msg = "HTTP " + code;
+            try {
+                JSONObject o = new JSONObject(text);
+                dcode = o.optInt("code", 0);
+                msg = o.optString("message", msg);
+            } catch (Exception ignored) {}
+            throw new ApiException(code, dcode, msg);
+        }
+    }
+
+    private void waitForBucket(String route) {
+        while (true) {
+            long wait = 0;
+            long now = SystemClock.elapsedRealtime();
+            synchronized (this) {
+                if (globalResetAt > now) wait = globalResetAt - now;
+                else {
+                    String bh = routeBucket.get(route);
+                    Bucket b = bh == null ? null : buckets.get(bh + ":" + major(route));
+                    if (b != null) {
+                        if (b.remaining <= 0 && b.resetAt > now) wait = b.resetAt - now;
+                        else {
+                            if (b.resetAt <= now) b.remaining = Math.max(b.remaining, 1);
+                            b.remaining--; // reserve a slot so parallel calls don't burst
+                        }
+                    }
+                }
+            }
+            if (wait <= 0) return;
+            SystemClock.sleep(Math.min(wait + 50, 60000));
+        }
+    }
+
+    private synchronized void updateBucket(String route, Response r) {
+        String hash = r.header("X-RateLimit-Bucket");
+        if (hash == null) return;
+        routeBucket.put(route, hash);
+        String key = hash + ":" + major(route);
+        Bucket b = buckets.get(key);
+        if (b == null) { b = new Bucket(); buckets.put(key, b); }
+        try {
+            String rem = r.header("X-RateLimit-Remaining");
+            String after = r.header("X-RateLimit-Reset-After");
+            if (rem != null) b.remaining = Integer.parseInt(rem);
+            if (after != null) b.resetAt = SystemClock.elapsedRealtime() + (long) (Double.parseDouble(after) * 1000);
+        } catch (NumberFormatException ignored) {}
+    }
+
+    /** "POST /channels/123/messages/:id" - major params stay, other IDs are collapsed. */
+    static String routeKey(String method, String path) {
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        Matcher m = MAJOR.matcher(path);
+        String prefix = "";
+        String rest = path;
+        if (m.find()) {
+            prefix = m.group(0);
+            rest = path.substring(m.end());
+        }
+        rest = SNOWFLAKE.matcher(rest).replaceAll("/:id");
+        return method + " " + prefix + rest;
+    }
+
+    private static String major(String route) {
+        Matcher m = MAJOR.matcher(route.substring(route.indexOf(' ') + 1));
+        return m.find() ? m.group(2) : "";
+    }
+}

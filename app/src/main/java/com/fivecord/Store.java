@@ -1,0 +1,438 @@
+package com.fivecord;
+
+import android.util.LruCache;
+
+import com.fivecord.model.Channel;
+import com.fivecord.model.Guild;
+import com.fivecord.model.Message;
+import com.fivecord.model.Role;
+import com.fivecord.model.User;
+import com.fivecord.util.Perms;
+import com.fivecord.util.Snowflake;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * In-memory client state. MAIN THREAD ONLY: the gateway parses on its own
+ * thread and posts fully-built objects here.
+ */
+public final class Store {
+    public enum ConnState { DISCONNECTED, CONNECTING, CONNECTED }
+
+    /** Override what you need. All callbacks on the main thread. */
+    public static abstract class Listener {
+        public void onStateChanged() {}
+        public void onGuildsChanged() {}
+        public void onChannelsChanged(String guildId) {}
+        public void onUnreadChanged() {}
+        public void onMessageCreate(Message m) {}
+        public void onMessageUpdate(Message m, boolean hasContent) {}
+        public void onMessageDelete(String channelId, String messageId) {}
+        public void onMembersLoaded(String guildId) {}
+    }
+
+    public static final class Member {
+        public String nick;
+        public List<String> roles;
+    }
+
+    public static final class ReadyData {
+        public User me;
+        public String sessionId;
+        public final List<Guild> guilds = new ArrayList<>();
+        public final List<Channel> privates = new ArrayList<>();
+        public final Map<String, String[]> readStates = new HashMap<>(); // channel -> {lastId, mentions}
+        public final Map<String, Boolean> mutedGuilds = new HashMap<>();
+        public final Map<String, Boolean> mutedChannels = new HashMap<>();
+        public final List<String> guildOrder = new ArrayList<>();
+    }
+
+    public User me;
+    public ConnState state = ConnState.DISCONNECTED;
+    public String stateDetail;
+    public boolean ready;
+    public final List<Guild> guilds = new ArrayList<>();
+    public final List<Channel> privates = new ArrayList<>();
+    private final Map<String, Guild> guildMap = new HashMap<>();
+    private final Map<String, Channel> channelMap = new HashMap<>();
+    private final LruCache<String, Member> members = new LruCache<>(3000);
+    private final Map<String, String[]> pendingReadStates = new HashMap<>();
+    private final Map<String, Boolean> mutedChannels = new HashMap<>();
+    private final Map<String, Boolean> mutedGuilds = new HashMap<>();
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    /** Channel currently on screen (no unread/mention increments). */
+    public String openChannelId;
+
+    public void addListener(Listener l) { if (!listeners.contains(l)) listeners.add(l); }
+    public void removeListener(Listener l) { listeners.remove(l); }
+
+    public Guild guild(String id) { return id == null ? null : guildMap.get(id); }
+    public Channel channel(String id) { return id == null ? null : channelMap.get(id); }
+
+    public void setState(ConnState s, String detail) {
+        state = s;
+        stateDetail = detail;
+        for (Listener l : listeners) l.onStateChanged();
+    }
+
+    public void clear() {
+        me = null;
+        ready = false;
+        guilds.clear();
+        privates.clear();
+        guildMap.clear();
+        channelMap.clear();
+        members.evictAll();
+        pendingReadStates.clear();
+        mutedChannels.clear();
+        mutedGuilds.clear();
+        openChannelId = null;
+        state = ConnState.DISCONNECTED;
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onStateChanged(); }
+    }
+
+    // ---- gateway application ------------------------------------------
+
+    public void applyReady(ReadyData r) {
+        me = r.me;
+        guilds.clear();
+        privates.clear();
+        guildMap.clear();
+        channelMap.clear();
+        pendingReadStates.clear();
+        pendingReadStates.putAll(r.readStates);
+        mutedGuilds.clear();
+        mutedGuilds.putAll(r.mutedGuilds);
+        mutedChannels.clear();
+        mutedChannels.putAll(r.mutedChannels);
+        for (Guild g : r.guilds) addGuildInternal(g);
+        orderGuilds(r.guildOrder);
+        for (Channel c : r.privates) addChannelInternal(c);
+        sortPrivates();
+        ready = true;
+        state = ConnState.CONNECTED;
+        stateDetail = null;
+        for (Listener l : listeners) { l.onStateChanged(); l.onGuildsChanged(); l.onUnreadChanged(); }
+    }
+
+    private void orderGuilds(final List<String> order) {
+        if (order.isEmpty()) return;
+        final Map<String, Integer> idx = new HashMap<>();
+        for (int i = 0; i < order.size(); i++) idx.put(order.get(i), i);
+        Collections.sort(guilds, new Comparator<Guild>() {
+            @Override public int compare(Guild a, Guild b) {
+                Integer x = idx.get(a.id), y = idx.get(b.id);
+                // guilds not in the folder list go on top, newest first (as the official client does)
+                if (x == null && y == null) return Snowflake.compare(b.id, a.id);
+                if (x == null) return -1;
+                if (y == null) return 1;
+                return x - y;
+            }
+        });
+    }
+
+    private void addGuildInternal(Guild g) {
+        Guild old = guildMap.get(g.id);
+        if (old != null) {
+            if (g.myRoles == null) { g.myRoles = old.myRoles; g.myNick = old.myNick; }
+            for (Channel c : old.channels) channelMap.remove(c.id);
+            int i = guilds.indexOf(old);
+            guilds.set(i, g);
+        } else {
+            guilds.add(g);
+        }
+        guildMap.put(g.id, g);
+        Boolean gm = mutedGuilds.get(g.id);
+        g.muted = gm != null && gm;
+        for (Channel c : g.channels) addChannelInternal(c);
+        recomputePerms(g);
+    }
+
+    private void addChannelInternal(Channel c) {
+        Channel old = channelMap.get(c.id);
+        if (old != null) {
+            if (c.lastReadId == null) c.lastReadId = old.lastReadId;
+            c.mentionCount = old.mentionCount;
+            if (c.recipients.isEmpty()) c.recipients.addAll(old.recipients);
+        }
+        String[] rs = pendingReadStates.remove(c.id);
+        if (rs != null) {
+            c.lastReadId = rs[0];
+            try { c.mentionCount = Integer.parseInt(rs[1]); } catch (Exception ignored) {}
+        }
+        if (c.lastReadId == null && c.lastMessageId != null && old == null) {
+            // No read state = never visited; treat as read so everything doesn't light up.
+            c.lastReadId = c.lastMessageId;
+        }
+        Boolean cm = mutedChannels.get(c.id);
+        c.muted = cm != null && cm;
+        channelMap.put(c.id, c);
+    }
+
+    public void recomputePerms(Guild g) {
+        if (me == null) return;
+        if (g.myRoles == null && !me.id.equals(g.ownerId)) {
+            for (Channel c : g.channels) c.myPerms = -1;
+            return;
+        }
+        long base = Perms.base(g, me.id);
+        for (Channel c : g.channels) c.myPerms = Perms.channel(g, c, me.id, base);
+    }
+
+    public void guildCreate(Guild g) {
+        addGuildInternal(g);
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onChannelsChanged(g.id); l.onUnreadChanged(); }
+    }
+
+    public void guildUpdate(Guild partial) {
+        Guild g = guildMap.get(partial.id);
+        if (g == null) return;
+        g.name = partial.name;
+        g.icon = partial.icon;
+        if (partial.ownerId != null) g.ownerId = partial.ownerId;
+        if (!partial.roles.isEmpty()) { g.roles.clear(); g.roles.putAll(partial.roles); }
+        recomputePerms(g);
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onChannelsChanged(g.id); }
+    }
+
+    public void guildDelete(String id, boolean unavailable) {
+        Guild g = guildMap.get(id);
+        if (g == null) return;
+        if (unavailable) g.unavailable = true;
+        else {
+            guilds.remove(g);
+            guildMap.remove(id);
+            for (Channel c : g.channels) channelMap.remove(c.id);
+        }
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onUnreadChanged(); }
+    }
+
+    public void roleUpdate(String guildId, Role role, String deletedId) {
+        Guild g = guildMap.get(guildId);
+        if (g == null) return;
+        if (deletedId != null) g.roles.remove(deletedId);
+        if (role != null) g.roles.put(role.id, role);
+        recomputePerms(g);
+        for (Listener l : listeners) l.onChannelsChanged(guildId);
+    }
+
+    public void channelUpsert(Channel c) {
+        if (c.guildId != null) {
+            Guild g = guildMap.get(c.guildId);
+            if (g == null) return;
+            Channel old = g.channel(c.id);
+            if (old != null) g.channels.remove(old);
+            g.channels.add(c);
+            addChannelInternal(c);
+            recomputePerms(g);
+            for (Listener l : listeners) l.onChannelsChanged(g.id);
+        } else if (c.isPrivate()) {
+            Channel old = channelMap.get(c.id);
+            if (old != null) privates.remove(old);
+            privates.add(c);
+            addChannelInternal(c);
+            sortPrivates();
+            for (Listener l : listeners) l.onChannelsChanged(null);
+        }
+    }
+
+    public void channelDelete(String id) {
+        Channel c = channelMap.remove(id);
+        if (c == null) return;
+        if (c.guildId != null) {
+            Guild g = guildMap.get(c.guildId);
+            if (g != null) g.channels.remove(c);
+        } else privates.remove(c);
+        for (Listener l : listeners) { l.onChannelsChanged(c.guildId); l.onUnreadChanged(); }
+    }
+
+    public void selfMember(String guildId, String nick, List<String> roles) {
+        Guild g = guildMap.get(guildId);
+        if (g == null) return;
+        g.myNick = nick;
+        g.myRoles = roles;
+        recomputePerms(g);
+        for (Listener l : listeners) l.onChannelsChanged(guildId);
+    }
+
+    public void messageCreate(Message m) {
+        Channel c = channelMap.get(m.channelId);
+        if (c != null) {
+            c.lastMessageId = m.id;
+            boolean mine = me != null && m.author != null && me.id.equals(m.author.id);
+            if (mine || m.channelId.equals(openChannelId)) {
+                c.lastReadId = m.id;
+                if (mine) c.mentionCount = 0;
+            } else if (mentionsMe(m) || c.isPrivate()) {
+                c.mentionCount++;
+            }
+            if (c.isPrivate() && privates.indexOf(c) != 0) sortPrivates();
+        }
+        if (m.guildId != null && m.author != null && (m.nick != null || m.memberRoles != null)) {
+            Member mem = new Member();
+            mem.nick = m.nick;
+            mem.roles = m.memberRoles;
+            members.put(m.guildId + ":" + m.author.id, mem);
+        }
+        for (Listener l : listeners) l.onMessageCreate(m);
+        if (c != null) for (Listener l : listeners) l.onUnreadChanged();
+    }
+
+    public void messageUpdate(Message m, boolean hasContent) {
+        for (Listener l : listeners) l.onMessageUpdate(m, hasContent);
+    }
+
+    public void messageDelete(String channelId, String id) {
+        for (Listener l : listeners) l.onMessageDelete(channelId, id);
+    }
+
+    public void messageAck(String channelId, String messageId, int mentionCount) {
+        Channel c = channelMap.get(channelId);
+        if (c == null) return;
+        if (Snowflake.compare(messageId, c.lastReadId) >= 0) {
+            c.lastReadId = messageId;
+            c.mentionCount = Math.max(0, mentionCount);
+            for (Listener l : listeners) l.onUnreadChanged();
+        }
+    }
+
+    /** Locally mark a channel read (after we ack it). */
+    public void markRead(Channel c) {
+        if (c == null) return;
+        c.lastReadId = c.lastMessageId;
+        c.mentionCount = 0;
+        for (Listener l : listeners) l.onUnreadChanged();
+    }
+
+    public void membersLoaded(String guildId, Map<String, Member> loaded, List<User> users) {
+        for (Map.Entry<String, Member> e : loaded.entrySet()) members.put(guildId + ":" + e.getKey(), e.getValue());
+        if (me != null && loaded.containsKey(me.id)) {
+            Member mine = loaded.get(me.id);
+            Guild g = guildMap.get(guildId);
+            if (g != null && (g.myRoles == null || !g.myRoles.equals(mine.roles))) {
+                g.myRoles = mine.roles != null ? mine.roles : new ArrayList<String>();
+                g.myNick = mine.nick;
+                recomputePerms(g);
+                for (Listener l : listeners) l.onChannelsChanged(guildId);
+            }
+        }
+        for (Listener l : listeners) l.onMembersLoaded(guildId);
+    }
+
+    public Member member(String guildId, String userId) {
+        if (guildId == null || userId == null) return null;
+        return members.get(guildId + ":" + userId);
+    }
+
+    public boolean hasMember(String guildId, String userId) { return member(guildId, userId) != null; }
+
+    /** Name to show for an author: guild nick > global name > username. */
+    public String displayName(String guildId, User u, String msgNick) {
+        if (u == null) return "unknown";
+        if (msgNick != null) return msgNick;
+        Member mem = member(guildId, u.id);
+        if (mem != null && mem.nick != null) return mem.nick;
+        return u.displayName();
+    }
+
+    /** Role colour of the highest coloured role, or 0. */
+    public int roleColor(String guildId, String userId, List<String> msgRoles) {
+        Guild g = guild(guildId);
+        if (g == null) return 0;
+        List<String> roles = msgRoles;
+        if (roles == null) {
+            Member mem = member(guildId, userId);
+            if (mem != null) roles = mem.roles;
+        }
+        if (roles == null) return 0;
+        Role best = null;
+        for (String rid : roles) {
+            Role r = g.roles.get(rid);
+            if (r != null && r.color != 0 && (best == null || r.position > best.position)) best = r;
+        }
+        return best == null ? 0 : (0xFF000000 | best.color);
+    }
+
+    public boolean mentionsMe(Message m) {
+        if (me == null) return false;
+        if (m.mentionIds.contains(me.id)) return true;
+        if (m.mentionEveryone) return true;
+        if (m.guildId != null && !m.mentionRoles.isEmpty()) {
+            Guild g = guildMap.get(m.guildId);
+            if (g != null && g.myRoles != null) for (String r : m.mentionRoles) if (g.myRoles.contains(r)) return true;
+        }
+        return false;
+    }
+
+    // ---- derived views --------------------------------------------------
+
+    public void sortPrivates() {
+        Collections.sort(privates, new Comparator<Channel>() {
+            @Override public int compare(Channel a, Channel b) {
+                String x = a.lastMessageId != null ? a.lastMessageId : a.id;
+                String y = b.lastMessageId != null ? b.lastMessageId : b.id;
+                return Snowflake.compare(y, x);
+            }
+        });
+    }
+
+    public static boolean canView(Channel c) {
+        return c.myPerms == -1 || Perms.has(c.myPerms, Perms.VIEW_CHANNEL);
+    }
+
+    /** Text channels grouped under categories, hidden ones removed. Categories are entries with type 4. */
+    public List<Channel> channelRows(Guild g) {
+        List<Channel> cats = new ArrayList<>();
+        Map<String, List<Channel>> byParent = new HashMap<>();
+        for (Channel c : g.channels) {
+            if (c.type == Channel.GUILD_CATEGORY) { cats.add(c); continue; }
+            if (!c.isText() || !canView(c)) continue;
+            String p = c.parentId == null ? "" : c.parentId;
+            List<Channel> l = byParent.get(p);
+            if (l == null) { l = new ArrayList<>(); byParent.put(p, l); }
+            l.add(c);
+        }
+        Comparator<Channel> pos = new Comparator<Channel>() {
+            @Override public int compare(Channel a, Channel b) {
+                if (a.position != b.position) return a.position < b.position ? -1 : 1;
+                return Snowflake.compare(a.id, b.id);
+            }
+        };
+        Collections.sort(cats, pos);
+        List<Channel> out = new ArrayList<>();
+        List<Channel> top = byParent.get("");
+        if (top != null) { Collections.sort(top, pos); out.addAll(top); }
+        for (Channel cat : cats) {
+            List<Channel> kids = byParent.get(cat.id);
+            if (kids == null || kids.isEmpty()) continue;
+            Collections.sort(kids, pos);
+            out.add(cat);
+            out.addAll(kids);
+        }
+        return out;
+    }
+
+    public boolean guildUnread(Guild g) {
+        if (g.muted) return false;
+        for (Channel c : g.channels) if (c.isText() && !c.muted && canView(c) && c.isUnread()) return true;
+        return false;
+    }
+
+    public int guildMentions(Guild g) {
+        int n = 0;
+        for (Channel c : g.channels) if (c.isText() && canView(c)) n += c.mentionCount;
+        return n;
+    }
+
+    public int privateUnreadCount() {
+        int n = 0;
+        for (Channel c : privates) if (!c.muted && c.isUnread()) n += Math.max(1, c.mentionCount);
+        return n;
+    }
+}

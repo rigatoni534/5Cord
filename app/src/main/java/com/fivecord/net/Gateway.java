@@ -1,0 +1,631 @@
+package com.fivecord.net;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.fivecord.Store;
+import com.fivecord.model.Channel;
+import com.fivecord.model.Guild;
+import com.fivecord.model.Message;
+import com.fivecord.model.Role;
+import com.fivecord.model.User;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
+
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+
+/**
+ * Discord gateway v9 with zlib-stream transport compression.
+ * All protocol logic runs on one HandlerThread; parsed results are posted to
+ * the main thread and applied to {@link Store}.
+ */
+public final class Gateway {
+    private static final String TAG = "5Cord/Gateway";
+    private static final String DEFAULT_URL = "wss://gateway.discord.gg";
+    // GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
+    private static final int INTENTS = (1) | (1 << 9) | (1 << 12) | (1 << 15);
+    // DEDUPE_USER_OBJECTS: users are sent once in READY.users instead of per channel.
+    private static final int CAPABILITIES = 1 << 4;
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final byte[] ZLIB_SUFFIX = {0, 0, (byte) 0xff, (byte) 0xff};
+
+    public interface Events {
+        /** Main thread: token rejected by the gateway (close 4004). */
+        void onAuthFailed();
+        /** Main thread: a message arrived (for notifications). */
+        void onMessage(Message m);
+    }
+
+    private final Context ctx;
+    private final Store store;
+    private final Events events;
+    private final Handler h;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Random rnd = new Random();
+
+    // --- state below is only touched on the gateway thread ---
+    private WebSocket ws;
+    private int gen;
+    private String token;
+    private String sessionId;
+    private String resumeUrl;
+    private long seq = -1;
+    private long hbInterval;
+    private boolean acked = true;
+    private long lastHeartbeat;
+    private long backoff = 1000;
+    private boolean wantConnected;
+    private boolean useIntents = true;
+    private boolean networkUp = true;
+    private Inflater inflater;
+    private final ByteArrayOutputStream zbuf = new ByteArrayOutputStream(64 * 1024);
+    private final byte[] inflateChunk = new byte[32 * 1024];
+    private final Set<String> requestedMembers = new HashSet<>();
+    private String myId;
+
+    public Gateway(Context ctx, Store store, Events events) {
+        this.ctx = ctx.getApplicationContext();
+        this.store = store;
+        this.events = events;
+        HandlerThread t = new HandlerThread("gateway", Process.THREAD_PRIORITY_BACKGROUND);
+        t.start();
+        h = new Handler(t.getLooper());
+    }
+
+    // ---- public API (any thread) ----------------------------------------
+
+    public void connect(final String tok) {
+        h.post(new Runnable() { @Override public void run() {
+            if (tok == null) return;
+            if (!tok.equals(token)) { sessionId = null; resumeUrl = null; seq = -1; requestedMembers.clear(); }
+            token = tok;
+            wantConnected = true;
+            if (ws == null) { h.removeCallbacks(reconnect); open(); }
+        }});
+    }
+
+    /** Full disconnect, session discarded (logout). */
+    public void disconnect() {
+        h.post(new Runnable() { @Override public void run() {
+            wantConnected = false;
+            token = null; sessionId = null; resumeUrl = null; seq = -1;
+            h.removeCallbacks(reconnect);
+            closeSocket(1000);
+            postState(Store.ConnState.DISCONNECTED, null);
+        }});
+    }
+
+    /** Disconnect but keep the session so we can RESUME later (app in background). */
+    public void pause() {
+        h.post(new Runnable() { @Override public void run() {
+            wantConnected = false;
+            h.removeCallbacks(reconnect);
+            closeSocket(4000);
+            postState(Store.ConnState.DISCONNECTED, "Paused");
+        }});
+    }
+
+    public void onNetworkChanged(final boolean up) {
+        h.post(new Runnable() { @Override public void run() {
+            boolean was = networkUp;
+            networkUp = up;
+            if (up && !was && wantConnected && ws == null) {
+                h.removeCallbacks(reconnect);
+                backoff = 1000;
+                open();
+            } else if (!up) {
+                postState(Store.ConnState.DISCONNECTED, "No network");
+            }
+        }});
+    }
+
+    /** Called by the keep-alive alarm: send a heartbeat if one is due (device may have slept). */
+    public void heartbeatIfDue() {
+        h.post(new Runnable() { @Override public void run() {
+            if (ws != null && hbInterval > 0 && SystemClock.elapsedRealtime() - lastHeartbeat >= hbInterval * 9 / 10) {
+                h.removeCallbacks(heartbeat);
+                heartbeat.run();
+            } else if (ws == null && wantConnected) {
+                h.removeCallbacks(reconnect);
+                open();
+            }
+        }});
+    }
+
+    public long heartbeatInterval() { return hbInterval; }
+
+    /** Ask for nick/roles of the given users (op 8, ≤100 ids, de-duplicated). */
+    public void requestMembers(final String guildId, final Collection<String> userIds) {
+        final List<String> ids = new ArrayList<>(userIds);
+        h.post(new Runnable() { @Override public void run() {
+            if (ws == null || guildId == null) return;
+            JSONArray arr = new JSONArray();
+            for (String id : ids) {
+                if (arr.length() >= 100) break;
+                if (requestedMembers.add(guildId + ":" + id)) arr.put(id);
+            }
+            if (arr.length() == 0) return;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("guild_id", guildId);
+                d.put("user_ids", arr);
+                d.put("presences", false);
+                send(8, d);
+            } catch (Exception e) { Log.w(TAG, "op8", e); }
+        }});
+    }
+
+    // ---- connection lifecycle (gateway thread) --------------------------
+
+    private final Runnable reconnect = new Runnable() { @Override public void run() {
+        if (wantConnected && ws == null) open();
+    }};
+
+    private void open() {
+        if (token == null) return;
+        if (!networkUp) { postState(Store.ConnState.DISCONNECTED, "No network"); return; }
+        final int myGen = ++gen;
+        if (inflater != null) inflater.end();
+        inflater = new Inflater();
+        zbuf.reset();
+        acked = true;
+        String base = (sessionId != null && resumeUrl != null) ? resumeUrl : DEFAULT_URL;
+        String url = base + "/?v=9&encoding=json&compress=zlib-stream";
+        postState(Store.ConnState.CONNECTING, sessionId != null ? "Resuming…" : "Connecting…");
+        Request req = new Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build();
+        try {
+            ws = Http.client(ctx).newWebSocket(req, new WebSocketListener() {
+                @Override public void onMessage(WebSocket w, final ByteString bytes) {
+                    final byte[] b = bytes.toByteArray();
+                    h.post(new Runnable() { @Override public void run() { if (myGen == gen) onBinary(b); } });
+                }
+                @Override public void onMessage(WebSocket w, final String text) {
+                    h.post(new Runnable() { @Override public void run() { if (myGen == gen) onText(text); } });
+                }
+                @Override public void onClosing(WebSocket w, int code, String reason) {
+                    w.close(code == 1000 ? 1000 : 4000, null);
+                    closed(myGen, code, reason);
+                }
+                @Override public void onClosed(WebSocket w, int code, String reason) { closed(myGen, code, reason); }
+                @Override public void onFailure(WebSocket w, Throwable t, Response r) {
+                    Log.w(TAG, "socket failure: " + t);
+                    closed(myGen, -1, String.valueOf(t.getMessage()));
+                }
+            });
+        } catch (RuntimeException e) {
+            Log.e(TAG, "open failed", e);
+            ws = null;
+            scheduleReconnect("Connection failed");
+        }
+    }
+
+    private void closed(final int myGen, final int code, final String reason) {
+        h.post(new Runnable() { @Override public void run() {
+            if (myGen != gen) return;
+            gen++; // ignore any further callbacks from this socket
+            ws = null;
+            h.removeCallbacks(heartbeat);
+            Log.i(TAG, "closed " + code + " " + reason);
+            handleClose(code);
+        }});
+    }
+
+    private void handleClose(int code) {
+        switch (code) {
+            case 4004: // authentication failed
+                wantConnected = false;
+                sessionId = null;
+                postState(Store.ConnState.DISCONNECTED, "Token rejected");
+                main.post(new Runnable() { @Override public void run() { events.onAuthFailed(); } });
+                return;
+            case 4013: case 4014: // invalid / disallowed intents -> retry without
+                if (useIntents) { useIntents = false; sessionId = null; seq = -1; backoff = 1000; scheduleReconnect("Reconnecting…"); return; }
+                wantConnected = false;
+                postState(Store.ConnState.DISCONNECTED, "Gateway refused connection (" + code + ")");
+                return;
+            case 4010: case 4011: case 4012:
+                wantConnected = false;
+                postState(Store.ConnState.DISCONNECTED, "Gateway refused connection (" + code + ")");
+                return;
+            case 4007: case 4009: // invalid seq / session timed out
+                sessionId = null; seq = -1; resumeUrl = null;
+                break;
+            case 4008: // rate limited
+                backoff = Math.max(backoff, 30000);
+                break;
+            default:
+        }
+        if (wantConnected) scheduleReconnect(networkUp ? "Reconnecting…" : "No network");
+        else postState(Store.ConnState.DISCONNECTED, null);
+    }
+
+    private void scheduleReconnect(String why) {
+        postState(Store.ConnState.DISCONNECTED, why);
+        if (!wantConnected) return;
+        long delay = backoff + rnd.nextInt(1000);
+        backoff = Math.min(backoff * 2, 60000);
+        h.removeCallbacks(reconnect);
+        h.postDelayed(reconnect, delay);
+    }
+
+    private void closeSocket(int code) {
+        h.removeCallbacks(heartbeat);
+        if (ws != null) {
+            gen++;
+            try { ws.close(code, null); } catch (Exception ignored) {}
+            ws = null;
+        }
+    }
+
+    // ---- incoming --------------------------------------------------------
+
+    private void onBinary(byte[] b) {
+        zbuf.write(b, 0, b.length);
+        int n = zbuf.size();
+        if (n < 4) return;
+        byte[] all = zbuf.toByteArray();
+        for (int i = 0; i < 4; i++) if (all[n - 4 + i] != ZLIB_SUFFIX[i]) return; // message continues in next frame
+        zbuf.reset();
+        inflater.setInput(all, 0, n);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(1024, n * 4));
+        try {
+            while (true) {
+                int r = inflater.inflate(inflateChunk);
+                if (r > 0) out.write(inflateChunk, 0, r);
+                if (r == 0) break; // needs more input (end of this message)
+            }
+        } catch (DataFormatException e) {
+            Log.e(TAG, "inflate failed", e);
+            closeSocket(4000);
+            scheduleReconnect("Reconnecting…");
+            return;
+        }
+        onText(new String(out.toByteArray(), UTF8));
+    }
+
+    private void onText(String text) {
+        JSONObject o;
+        try { o = new JSONObject(text); } catch (Exception e) { Log.w(TAG, "bad json", e); return; }
+        text = null; // allow GC of the big READY string asap
+        int op = o.optInt("op", -1);
+        switch (op) {
+            case 10: { // HELLO
+                hbInterval = o.optJSONObject("d").optLong("heartbeat_interval", 41250);
+                h.removeCallbacks(heartbeat);
+                h.postDelayed(heartbeat, (long) (hbInterval * rnd.nextDouble()));
+                if (sessionId != null && seq >= 0) resume(); else identify();
+                break;
+            }
+            case 11: acked = true; break;
+            case 1: h.removeCallbacks(heartbeat); heartbeat.run(); break;
+            case 7: // RECONNECT
+                closeSocket(4000);
+                backoff = 500;
+                scheduleReconnect("Reconnecting…");
+                break;
+            case 9: { // INVALID SESSION
+                boolean resumable = o.optBoolean("d", false);
+                if (!resumable) { sessionId = null; seq = -1; resumeUrl = null; }
+                closeSocket(4000);
+                backoff = 1000 + rnd.nextInt(4000);
+                scheduleReconnect("Reconnecting…");
+                break;
+            }
+            case 0: {
+                if (!o.isNull("s")) seq = o.optLong("s", seq);
+                String t = o.optString("t");
+                Object d = o.opt("d");
+                try {
+                    if (d instanceof JSONObject) dispatch(t, (JSONObject) d);
+                } catch (Exception e) {
+                    Log.e(TAG, "dispatch " + t + " failed", e);
+                }
+                break;
+            }
+            default:
+        }
+    }
+
+    private final Runnable heartbeat = new Runnable() { @Override public void run() {
+        if (ws == null) return;
+        if (!acked) { // zombied connection: no ACK since last beat
+            Log.w(TAG, "heartbeat not acked, reconnecting");
+            closeSocket(4000);
+            scheduleReconnect("Reconnecting…");
+            return;
+        }
+        acked = false;
+        lastHeartbeat = SystemClock.elapsedRealtime();
+        send(1, seq >= 0 ? (Object) seq : JSONObject.NULL);
+        h.postDelayed(this, hbInterval);
+    }};
+
+    private void identify() {
+        try {
+            JSONObject props = new JSONObject();
+            props.put("os", "Android");
+            props.put("browser", "5Cord");
+            props.put("device", Build.MODEL);
+            props.put("system_locale", Locale.getDefault().toString().replace('_', '-'));
+            props.put("os_version", Build.VERSION.RELEASE);
+            JSONObject d = new JSONObject();
+            d.put("token", token);
+            d.put("capabilities", CAPABILITIES);
+            d.put("properties", props);
+            d.put("compress", false);
+            d.put("large_threshold", 50);
+            if (useIntents) d.put("intents", INTENTS);
+            send(2, d);
+        } catch (Exception e) { Log.e(TAG, "identify", e); }
+    }
+
+    private void resume() {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("token", token);
+            d.put("session_id", sessionId);
+            d.put("seq", seq);
+            send(6, d);
+        } catch (Exception e) { Log.e(TAG, "resume", e); }
+    }
+
+    private void send(int op, Object d) {
+        if (ws == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("op", op);
+            o.put("d", d);
+            ws.send(o.toString());
+        } catch (Exception e) { Log.w(TAG, "send", e); }
+    }
+
+    // ---- dispatch events --------------------------------------------------
+
+    private void dispatch(String t, JSONObject d) {
+        switch (t) {
+            case "READY": onReady(d); break;
+            case "RESUMED":
+                backoff = 1000;
+                postState(Store.ConnState.CONNECTED, null);
+                break;
+            case "GUILD_CREATE": {
+                final Guild g = Guild.parse(d);
+                findSelfMember(g, d.optJSONArray("members"));
+                main.post(new Runnable() { @Override public void run() { store.guildCreate(g); } });
+                break;
+            }
+            case "GUILD_UPDATE": {
+                final Guild g = Guild.parse(d);
+                main.post(new Runnable() { @Override public void run() { store.guildUpdate(g); } });
+                break;
+            }
+            case "GUILD_DELETE": {
+                final String id = d.optString("id");
+                final boolean un = d.optBoolean("unavailable", false);
+                main.post(new Runnable() { @Override public void run() { store.guildDelete(id, un); } });
+                break;
+            }
+            case "GUILD_ROLE_CREATE": case "GUILD_ROLE_UPDATE": {
+                final String gid = d.optString("guild_id");
+                final Role r = Role.parse(d.optJSONObject("role"));
+                main.post(new Runnable() { @Override public void run() { store.roleUpdate(gid, r, null); } });
+                break;
+            }
+            case "GUILD_ROLE_DELETE": {
+                final String gid = d.optString("guild_id");
+                final String rid = d.optString("role_id");
+                main.post(new Runnable() { @Override public void run() { store.roleUpdate(gid, null, rid); } });
+                break;
+            }
+            case "GUILD_MEMBER_UPDATE": {
+                JSONObject u = d.optJSONObject("user");
+                if (u != null && u.optString("id").equals(myId)) {
+                    final String gid = d.optString("guild_id");
+                    final String nick = User.str(d, "nick");
+                    final List<String> roles = strings(d.optJSONArray("roles"));
+                    main.post(new Runnable() { @Override public void run() { store.selfMember(gid, nick, roles); } });
+                }
+                break;
+            }
+            case "CHANNEL_CREATE": case "CHANNEL_UPDATE": {
+                final Channel c = Channel.parse(d, null);
+                main.post(new Runnable() { @Override public void run() { store.channelUpsert(c); } });
+                break;
+            }
+            case "CHANNEL_DELETE": {
+                final String id = d.optString("id");
+                main.post(new Runnable() { @Override public void run() { store.channelDelete(id); } });
+                break;
+            }
+            case "MESSAGE_CREATE": {
+                final Message m = Message.parse(d);
+                main.post(new Runnable() { @Override public void run() {
+                    store.messageCreate(m);
+                    events.onMessage(m);
+                }});
+                break;
+            }
+            case "MESSAGE_UPDATE": {
+                final Message m = Message.parse(d);
+                final boolean hasContent = d.has("content");
+                main.post(new Runnable() { @Override public void run() { store.messageUpdate(m, hasContent); } });
+                break;
+            }
+            case "MESSAGE_DELETE": {
+                final String cid = d.optString("channel_id");
+                final String id = d.optString("id");
+                main.post(new Runnable() { @Override public void run() { store.messageDelete(cid, id); } });
+                break;
+            }
+            case "MESSAGE_DELETE_BULK": {
+                final String cid = d.optString("channel_id");
+                final List<String> ids = strings(d.optJSONArray("ids"));
+                main.post(new Runnable() { @Override public void run() {
+                    for (String id : ids) store.messageDelete(cid, id);
+                }});
+                break;
+            }
+            case "MESSAGE_ACK": {
+                final String cid = d.optString("channel_id");
+                final String mid = d.optString("message_id");
+                final int mc = d.optInt("mention_count", 0);
+                main.post(new Runnable() { @Override public void run() { store.messageAck(cid, mid, mc); } });
+                break;
+            }
+            case "GUILD_MEMBERS_CHUNK": {
+                final String gid = d.optString("guild_id");
+                final Map<String, Store.Member> loaded = new HashMap<>();
+                final List<User> users = new ArrayList<>();
+                JSONArray arr = d.optJSONArray("members");
+                if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                    JSONObject mo = arr.optJSONObject(i);
+                    if (mo == null) continue;
+                    User u = User.parse(mo.optJSONObject("user"));
+                    if (u == null) continue;
+                    Store.Member mem = new Store.Member();
+                    mem.nick = User.str(mo, "nick");
+                    mem.roles = strings(mo.optJSONArray("roles"));
+                    loaded.put(u.id, mem);
+                    users.add(u);
+                }
+                // users that weren't found: remember as "no nick" so we don't ask again
+                JSONArray nf = d.optJSONArray("not_found");
+                if (nf != null) for (int i = 0; i < nf.length(); i++) {
+                    Store.Member mem = new Store.Member();
+                    loaded.put(nf.optString(i), mem);
+                }
+                main.post(new Runnable() { @Override public void run() { store.membersLoaded(gid, loaded, users); } });
+                break;
+            }
+            default:
+        }
+    }
+
+    private void onReady(JSONObject d) {
+        final Store.ReadyData r = new Store.ReadyData();
+        sessionId = d.optString("session_id", null);
+        resumeUrl = User.str(d, "resume_gateway_url");
+        backoff = 1000;
+        r.me = User.parse(d.optJSONObject("user"));
+        myId = r.me != null ? r.me.id : null;
+
+        Map<String, User> users = new HashMap<>();
+        JSONArray ua = d.optJSONArray("users");
+        if (ua != null) for (int i = 0; i < ua.length(); i++) {
+            User u = User.parse(ua.optJSONObject(i));
+            if (u != null) users.put(u.id, u);
+        }
+
+        JSONArray ga = d.optJSONArray("guilds");
+        JSONArray merged = d.optJSONArray("merged_members");
+        if (ga != null) for (int i = 0; i < ga.length(); i++) {
+            JSONObject go = ga.optJSONObject(i);
+            if (go == null) continue;
+            Guild g = Guild.parse(go);
+            findSelfMember(g, go.optJSONArray("members"));
+            if (g.myRoles == null && merged != null && i < merged.length()) findSelfMember(g, merged.optJSONArray(i));
+            r.guilds.add(g);
+        }
+
+        JSONArray pa = d.optJSONArray("private_channels");
+        if (pa != null) for (int i = 0; i < pa.length(); i++) {
+            JSONObject co = pa.optJSONObject(i);
+            if (co == null) continue;
+            Channel c = Channel.parse(co, null);
+            if (c.recipientIds != null) for (String uid : c.recipientIds) {
+                User u = users.get(uid);
+                if (u != null) c.recipients.add(u);
+            }
+            r.privates.add(c);
+        }
+
+        JSONArray rs = entries(d.opt("read_state"));
+        if (rs != null) for (int i = 0; i < rs.length(); i++) {
+            JSONObject e = rs.optJSONObject(i);
+            if (e == null || e.optInt("read_state_type", 0) != 0) continue;
+            r.readStates.put(e.optString("id"), new String[]{User.str(e, "last_message_id"),
+                    String.valueOf(e.optInt("mention_count", 0))});
+        }
+
+        JSONArray gs = entries(d.opt("user_guild_settings"));
+        if (gs != null) for (int i = 0; i < gs.length(); i++) {
+            JSONObject e = gs.optJSONObject(i);
+            if (e == null) continue;
+            String gid = User.str(e, "guild_id");
+            if (gid != null && e.optBoolean("muted", false)) r.mutedGuilds.put(gid, true);
+            JSONArray ov = e.optJSONArray("channel_overrides");
+            if (ov != null) for (int j = 0; j < ov.length(); j++) {
+                JSONObject c = ov.optJSONObject(j);
+                if (c != null && c.optBoolean("muted", false)) r.mutedChannels.put(c.optString("channel_id"), true);
+            }
+        }
+
+        JSONObject us = d.optJSONObject("user_settings");
+        if (us != null) {
+            JSONArray folders = us.optJSONArray("guild_folders");
+            if (folders != null) for (int i = 0; i < folders.length(); i++) {
+                JSONObject f = folders.optJSONObject(i);
+                if (f != null) r.guildOrder.addAll(strings(f.optJSONArray("guild_ids")));
+            }
+            if (r.guildOrder.isEmpty()) r.guildOrder.addAll(strings(us.optJSONArray("guild_positions")));
+        }
+
+        main.post(new Runnable() { @Override public void run() { store.applyReady(r); } });
+    }
+
+    private void findSelfMember(Guild g, JSONArray members) {
+        if (members == null || myId == null) return;
+        for (int j = 0; j < members.length(); j++) {
+            JSONObject m = members.optJSONObject(j);
+            if (m == null) continue;
+            JSONObject u = m.optJSONObject("user");
+            String uid = u != null ? u.optString("id") : m.optString("user_id");
+            if (myId.equals(uid)) {
+                g.myRoles = strings(m.optJSONArray("roles"));
+                g.myNick = User.str(m, "nick");
+                return;
+            }
+        }
+    }
+
+    private static JSONArray entries(Object o) {
+        if (o instanceof JSONArray) return (JSONArray) o;
+        if (o instanceof JSONObject) return ((JSONObject) o).optJSONArray("entries");
+        return null;
+    }
+
+    private static List<String> strings(JSONArray a) {
+        List<String> l = new ArrayList<>();
+        if (a != null) for (int i = 0; i < a.length(); i++) l.add(a.optString(i));
+        return l;
+    }
+
+    private void postState(final Store.ConnState s, final String detail) {
+        main.post(new Runnable() { @Override public void run() { store.setState(s, detail); } });
+    }
+}
