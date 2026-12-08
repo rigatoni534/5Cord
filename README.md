@@ -90,11 +90,16 @@ Install: enable *Settings → Security → Unknown sources*, then open the APK, 
 
 ## Releasing an update
 
-1. Bump `VERSION_CODE` and `VERSION_NAME` in `version.properties`.
-2. Commit, then `git tag v<VERSION_NAME> && git push origin main --tags`.
-3. The *Build & release APK* workflow builds, tests, and publishes a GitHub
-   release with `5Cord.apk`. Installed copies offer the update at their next
-   check (every 6 h, or *Settings → Check for updates now*).
+1. Bump `VERSION_CODE` and `VERSION_NAME` in `version.properties`, then
+   commit and push to `main`.
+2. Create the release, either way works:
+   - on GitHub: **Releases → Draft a new release**, type a new tag
+     `v<VERSION_NAME>` (for example `v1.0.1`), and click **Publish**; or
+   - from a computer: `git tag v1.0.1 && git push origin v1.0.1`.
+3. The *Build & release APK* workflow runs the tests, builds the signed APK,
+   and attaches `5Cord.apk` to the release. Installed copies offer the
+   update at their next check (every 6 hours, or *Settings → Check for
+   updates now*).
 
 ## Layout
 
