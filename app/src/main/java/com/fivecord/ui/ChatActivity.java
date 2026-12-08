@@ -674,6 +674,7 @@ public final class ChatActivity extends Activity {
                 int color = m.author == null ? 0 : store.roleColor(guildId, m.author.id, m.memberRoles);
                 author.setTextColor(color != 0 ? color : getResources().getColor(R.color.text_bright));
                 time.setText(m.pending ? "Sending…" : TimeFmt.message(ChatActivity.this, Snowflake.time(m.id)));
+                author.requestLayout(); // recycled rows: re-measure (old TextView ellipsize bug)
             }
             CharSequence text = render(m);
             content.setText(text);

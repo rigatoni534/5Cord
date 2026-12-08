@@ -113,7 +113,7 @@ public final class Store {
         mutedChannels.putAll(r.mutedChannels);
         for (Guild g : r.guilds) addGuildInternal(g);
         orderGuilds(r.guildOrder);
-        for (Channel c : r.privates) addChannelInternal(c);
+        for (Channel c : r.privates) { addChannelInternal(c); privates.add(c); }
         sortPrivates();
         ready = true;
         state = ConnState.CONNECTED;
@@ -266,12 +266,14 @@ public final class Store {
         if (c != null) {
             c.lastMessageId = m.id;
             boolean mine = me != null && m.author != null && me.id.equals(m.author.id);
-            if (mine || m.channelId.equals(openChannelId)) {
+            if (mine) {
+                // sending a message marks the channel read server-side
                 c.lastReadId = m.id;
-                if (mine) c.mentionCount = 0;
-            } else if (mentionsMe(m) || c.isPrivate()) {
+                c.mentionCount = 0;
+            } else if (!m.channelId.equals(openChannelId) && (mentionsMe(m) || c.isPrivate())) {
                 c.mentionCount++;
             }
+            // the open channel is marked read by ChatActivity's ack, which also tells Discord
             if (c.isPrivate() && privates.indexOf(c) != 0) sortPrivates();
         }
         if (m.guildId != null && m.author != null && (m.nick != null || m.memberRoles != null)) {

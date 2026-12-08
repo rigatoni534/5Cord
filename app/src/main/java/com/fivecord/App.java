@@ -106,9 +106,12 @@ public final class App extends Application {
         if (!serviceRunning) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);
     }
 
+    /** Instrumentation tests drive the Store directly; no gateway. */
+    public static volatile boolean gatewayDisabledForTests;
+
     public void connectIfLoggedIn() {
         String t = prefs.token();
-        if (t == null) return;
+        if (t == null || gatewayDisabledForTests) return;
         api.setToken(t);
         gateway.connect(t);
         syncService();

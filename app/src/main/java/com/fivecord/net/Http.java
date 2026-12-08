@@ -27,6 +27,9 @@ public final class Http {
     public static final String USER_AGENT = "5Cord/" + BuildConfig.VERSION_NAME
             + " (Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ")";
 
+    /** Instrumentation tests only: allow http:// to a local mock server. */
+    public static volatile boolean allowCleartextForTests;
+
     private Http() {}
 
     /** Must be called off the main thread the first time (parses ~110 root certs). */
@@ -43,7 +46,7 @@ public final class Http {
         cache = new Cache(new File(ctx.getCacheDir(), "http"), 16L * 1024 * 1024);
         client = new OkHttpClient.Builder()
                 .sslSocketFactory(Tls.socketFactory(), Tls.trustManager())
-                .connectionSpecs(Collections.singletonList(spec))
+                .connectionSpecs(allowCleartextForTests ? Arrays.asList(spec, ConnectionSpec.CLEARTEXT) : Collections.singletonList(spec))
                 .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)

@@ -79,6 +79,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 - Dependencies: OkHttp 3.12.13 (the last line that supports API 21) and
   conscrypt-android. No AndroidX, no Kotlin.
 
+On-device UI test (emulator or phone on adb): `./gradlew connectedDebugAndroidTest`.
+`ScreensTest` fills the store with fake data, serves mock REST responses
+from a loopback server, drives every screen, and saves screenshots to the
+app's `files/shots/`. It uses the platform JUnit3 runner, so there's no
+AndroidX test dependency.
+
 Install: enable *Settings → Security → Unknown sources*, then open the APK, or
 `adb install -r app-release.apk`.
 

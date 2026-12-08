@@ -1,0 +1,438 @@
+package com.fivecord;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.test.InstrumentationTestCase;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.text.style.URLSpan;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.ListView;
+
+import com.fivecord.model.Channel;
+import com.fivecord.model.Guild;
+import com.fivecord.model.Message;
+import com.fivecord.model.Overwrite;
+import com.fivecord.model.Role;
+import com.fivecord.model.User;
+import com.fivecord.net.Api;
+import com.fivecord.net.Http;
+import com.fivecord.ui.ChatActivity;
+import com.fivecord.ui.ImageActivity;
+import com.fivecord.ui.MainActivity;
+import com.fivecord.ui.SettingsActivity;
+import com.fivecord.util.Markdown;
+import com.fivecord.util.Perms;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Drives the real UI against a local mock of Discord's REST API and a Store
+ * filled with fake READY data, saving screenshots to files/shots/.
+ * Run: ./gradlew connectedDebugAndroidTest (emulator/device on adb).
+ */
+public class ScreensTest extends InstrumentationTestCase {
+    static final String ME = "100000000000000001", ALICE = "100000000000000002", BOB = "100000000000000003";
+    static final String GUILD = "200000000000000001", ROLE_MOD = "200000000000000099";
+    static final String CAT = "300000000000000001", GENERAL = "300000000000000002", NEWS = "300000000000000003",
+            SECRET = "300000000000000004", RANDOM = "300000000000000005", DM = "300000000000000010";
+
+    private Mock server;
+    private App app;
+    private Instrumentation inst;
+    private File shots;
+
+    @Override protected void setUp() throws Exception {
+        super.setUp();
+        inst = getInstrumentation();
+        app = (App) inst.getTargetContext().getApplicationContext();
+        App.gatewayDisabledForTests = true;
+        // the emulator may push a system HTTP proxy; the mock lives on loopback
+        System.setProperty("http.nonProxyHosts", "127.0.0.1|localhost");
+        Http.allowCleartextForTests = true;
+        server = new Mock();
+        server.start();
+        Api.testBaseUrl = "http://127.0.0.1:" + server.port + "/api/v9";
+        shots = new File(app.getFilesDir(), "shots");
+        shots.mkdirs();
+    }
+
+    @Override protected void tearDown() throws Exception {
+        server.stop();
+        super.tearDown();
+    }
+
+    public void testMockReachable() throws Exception {
+        android.util.Log.i("5Cord/Mock", "direct call start " + Api.testBaseUrl);
+        String r = app.api.execute("GET", "/channels/" + GENERAL + "/messages?limit=50", null, "x");
+        android.util.Log.i("5Cord/Mock", "direct call ok " + r.length());
+        assertTrue(r.startsWith("["));
+    }
+
+    // ---- markdown ---------------------------------------------------------------
+
+    public void testMarkdown() throws Exception {
+        inst.runOnMainSync(new Runnable() { @Override public void run() { app.store.applyReady(ready()); } });
+        Markdown md = new Markdown(app, app.store);
+        for (String s : samples()) {
+            Message m = new Message();
+            m.content = s;
+            m.guildId = GUILD;
+            CharSequence out = md.render(m);
+            assertNotNull(out);
+        }
+        Message m = new Message();
+        m.content = "**bold** see https://example.com/x.";
+        Spanned sp = (Spanned) md.render(m);
+        assertEquals("bold see https://example.com/x.", sp.toString());
+        assertEquals(1, sp.getSpans(0, sp.length(), StyleSpan.class).length);
+        URLSpan[] urls = sp.getSpans(0, sp.length(), URLSpan.class);
+        assertEquals(1, urls.length);
+        assertEquals("https://example.com/x", urls[0].getURL()); // trailing dot not part of link
+        m.content = "snake_case_name stays plain";
+        assertEquals("snake_case_name stays plain", md.render(m).toString());
+        m.content = "unclosed **bold and `code";
+        assertEquals("unclosed **bold and `code", md.render(m).toString());
+    }
+
+    // ---- screens -----------------------------------------------------------------
+
+    public void testScreens() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setLastGuild(GUILD);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setClassName(app.getPackageName(), MainActivity.class.getName());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity main = inst.startActivitySync(i);
+        settle(3000);
+        shot(main, "1_guild_channels");
+        // hidden channel must not be listed
+        ListView channels = (ListView) main.findViewById(R.id.channels);
+        for (int p = 0; p < channels.getCount(); p++) {
+            Channel c = (Channel) channels.getItemAtPosition(p);
+            assertFalse("secret channel visible", SECRET.equals(c.id));
+        }
+        final ListView guilds = (ListView) main.findViewById(R.id.guilds);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            guilds.performItemClick(guilds.getChildAt(0), 0, 0);
+        }});
+        settle(1500);
+        shot(main, "2_dms");
+
+        Activity chat = inst.startActivitySync(ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
+        settle(6000);
+        shot(chat, "3_chat");
+        final ListView msgList = (ListView) chat.findViewById(R.id.messages);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { msgList.setSelectionFromTop(29, 0); } });
+        settle(2000);
+        shot(chat, "3b_markdown");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { msgList.setSelectionFromTop(36, 0); } });
+        settle(3000);
+        shot(chat, "3c_reply_image");
+
+        // scroll to top -> older page via ?before=
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelection(0); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.olderRequested; } }, 120000);
+        settle(4000);
+        shot(chat, "4_chat_older");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelection(list.getCount() - 1); } });
+        settle(1500);
+
+        // send a message
+        final EditText input = (EditText) chat.findViewById(R.id.input);
+        final View send = chat.findViewById(R.id.send);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            input.setText("Hello from **5Cord** on Android 5!");
+            send.performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.posted != null; } }, 120000);
+        settle(3000);
+        assertTrue(server.posted.contains("Hello from"));
+        // simulate an incoming gateway message that mentions me
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            try {
+                app.store.messageCreate(Message.parse(msg("400000000000009999", BOB, "hey <@" + ME + "> are you there?", null)));
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }});
+        settle(2500);
+        shot(chat, "5_chat_sent_and_mention");
+
+        Activity settings = inst.startActivitySync(new Intent(app, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2500);
+        shot(settings, "6_settings");
+
+        Intent img = new Intent(app, ImageActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        img.putExtra("url", "http://127.0.0.1:" + server.port + "/img.png?width=600&height=400");
+        img.putExtra("original", "http://127.0.0.1:" + server.port + "/img.png");
+        img.putExtra("name", "img.png");
+        Activity image = inst.startActivitySync(img);
+        settle(4000);
+        shot(image, "7_image");
+        assertTrue("ack sent", server.acked);
+    }
+
+    // ---- helpers ------------------------------------------------------------------
+
+    interface Check { boolean ok(); }
+
+    private void waitFor(Check c, long ms) throws InterruptedException {
+        long end = System.currentTimeMillis() + ms;
+        while (!c.ok() && System.currentTimeMillis() < end) Thread.sleep(200);
+        assertTrue("timed out", c.ok());
+    }
+
+    private void settle(long ms) throws InterruptedException {
+        inst.waitForIdleSync();
+        Thread.sleep(ms);
+        inst.waitForIdleSync();
+    }
+
+    private void shot(final Activity a, String name) throws Exception {
+        final Bitmap[] holder = new Bitmap[1];
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            View root = a.getWindow().getDecorView();
+            Bitmap bm = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(bm));
+            holder[0] = bm;
+        }});
+        Bitmap b = holder[0];
+        FileOutputStream f = new FileOutputStream(new File(shots, name + ".png"));
+        b.compress(Bitmap.CompressFormat.PNG, 100, f);
+        f.close();
+    }
+
+    static List<String> samples() {
+        return Arrays.asList(
+                "**Bold**, *italic*, __underline__, ~~strike~~ and ***both***",
+                "`inline code`, a link https://example.com/path and a [masked link](https://example.org)",
+                "```java\nint x = 1;\nSystem.out.println(x);\n```",
+                "> quoted text\nnormal line after the quote",
+                "Hey <@" + ME + "> look at <#" + RANDOM + ">, <@&" + ROLE_MOD + "> <:pepe:123456789012345678> <t:1700000000:R>",
+                "# Big header\n||spoiler|| text and an escaped \\*star\\*",
+                "snake_case_words_stay_plain and 2*3*4 math",
+                "");
+    }
+
+    static JSONObject user(String id, String name, String global) throws Exception {
+        JSONObject u = new JSONObject().put("id", id).put("username", name).put("discriminator", "0");
+        if (global != null) u.put("global_name", global);
+        return u;
+    }
+
+    static JSONObject msg(String id, String author, String content, JSONObject extra) throws Exception {
+        String name = author.equals(ME) ? "me" : author.equals(ALICE) ? "alice" : "bob";
+        JSONObject m = new JSONObject().put("id", id).put("channel_id", GENERAL).put("guild_id", GUILD)
+                .put("type", 0).put("content", content).put("author", user(author, name, name.equals("alice") ? "Alice" : null))
+                .put("mentions", new JSONArray()).put("attachments", new JSONArray()).put("embeds", new JSONArray());
+        if (content.contains("<@" + ME + ">")) m.put("mentions", new JSONArray().put(user(ME, "me", "Me")));
+        if (extra != null) {
+            JSONArray names = extra.names();
+            for (int i = 0; names != null && i < names.length(); i++) m.put(names.getString(i), extra.get(names.getString(i)));
+        }
+        return m;
+    }
+
+    static Store.ReadyData ready() {
+        Store.ReadyData r = new Store.ReadyData();
+        r.me = new User(); r.me.id = ME; r.me.username = "me"; r.me.globalName = "Me";
+        Guild g = new Guild();
+        g.id = GUILD; g.name = "Galaxy S4 Club"; g.ownerId = ALICE;
+        Role everyone = new Role(); everyone.id = GUILD; everyone.permissions = Perms.VIEW_CHANNEL | Perms.SEND_MESSAGES | Perms.READ_MESSAGE_HISTORY;
+        Role mod = new Role(); mod.id = ROLE_MOD; mod.name = "Moderators"; mod.color = 0x2ECC71; mod.position = 1;
+        g.roles.put(everyone.id, everyone); g.roles.put(mod.id, mod);
+        g.myRoles = new ArrayList<>();
+        g.channels.add(ch(CAT, Channel.GUILD_CATEGORY, "Text channels", 0, null));
+        Channel gen = ch(GENERAL, 0, "general", 0, CAT); gen.lastMessageId = "400000000000000060"; g.channels.add(gen);
+        Channel news = ch(NEWS, 5, "announcements", 1, CAT); news.lastMessageId = "400000000000000500"; g.channels.add(news);
+        Channel secret = ch(SECRET, 0, "mods-only", 2, CAT);
+        Overwrite deny = new Overwrite(); deny.id = GUILD; deny.type = 0; deny.deny = Perms.VIEW_CHANNEL;
+        secret.overwrites.add(deny); g.channels.add(secret);
+        Channel rnd = ch(RANDOM, 0, "random", 3, CAT); rnd.lastMessageId = "400000000000000700"; g.channels.add(rnd);
+        r.guilds.add(g);
+        Guild g2 = new Guild(); g2.id = "200000000000000002"; g2.name = "Retro Phones"; g2.myRoles = new ArrayList<>();
+        Role e2 = new Role(); e2.id = g2.id; e2.permissions = Perms.VIEW_CHANNEL; g2.roles.put(e2.id, e2);
+        Channel g2c = ch("300000000000000020", 0, "chat", 0, null); g2c.lastMessageId = "400000000000000900"; g2.channels.add(g2c);
+        r.guilds.add(g2);
+        r.readStates.put(GENERAL, new String[]{"400000000000000060", "0"});
+        r.readStates.put(NEWS, new String[]{"400000000000000100", "0"});
+        r.readStates.put(RANDOM, new String[]{"400000000000000100", "2"});
+        r.readStates.put("300000000000000020", new String[]{"400000000000000100", "0"});
+        Channel dm = ch(DM, Channel.DM, null, 0, null); dm.guildId = null; dm.lastMessageId = "400000000000000800";
+        User alice = new User(); alice.id = ALICE; alice.username = "alice"; alice.globalName = "Alice";
+        dm.recipients.add(alice);
+        r.privates.add(dm);
+        r.readStates.put(DM, new String[]{"400000000000000100", "1"});
+        Channel group = ch("300000000000000011", Channel.GROUP_DM, "Weekend plans", 0, null); group.guildId = null;
+        User bob = new User(); bob.id = BOB; bob.username = "bob";
+        group.recipients.add(alice); group.recipients.add(bob); group.lastMessageId = "400000000000000300";
+        r.privates.add(group);
+        return r;
+    }
+
+    static Channel ch(String id, int type, String name, int pos, String parent) {
+        Channel c = new Channel();
+        c.id = id; c.type = type; c.name = name; c.position = pos; c.parentId = parent; c.guildId = GUILD;
+        return c;
+    }
+
+    /** Minimal HTTP/1.1 server imitating the Discord endpoints the app uses. */
+    static final class Mock implements Runnable {
+        final ServerSocket ss;
+        final int port;
+        final AtomicInteger hits = new AtomicInteger();
+        volatile boolean olderRequested, acked;
+        volatile String posted;
+        volatile boolean stopped;
+        byte[] png;
+
+        Mock() throws Exception {
+            ss = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            port = ss.getLocalPort();
+            Bitmap b = Bitmap.createBitmap(600, 400, Bitmap.Config.RGB_565);
+            Canvas c = new Canvas(b);
+            c.drawColor(Color.rgb(88, 101, 242));
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(Color.WHITE);
+            p.setTextSize(90);
+            c.drawText("5Cord", 170, 230, p);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, bo);
+            png = bo.toByteArray();
+        }
+
+        void start() { Thread t = new Thread(this, "mock"); t.setDaemon(true); t.start(); }
+        void stop() throws Exception { stopped = true; ss.close(); }
+
+        @Override public void run() {
+            while (!stopped) {
+                try {
+                    final Socket s = ss.accept();
+                    android.util.Log.i("5Cord/Mock", "accepted");
+                    new Thread(new Runnable() { @Override public void run() { handle(s); } }).start();
+                } catch (Exception e) { return; }
+            }
+        }
+
+        private void handle(Socket s) {
+            try {
+                InputStream in = s.getInputStream();
+                OutputStream out = s.getOutputStream();
+                while (true) {
+                    String line = readLine(in);
+                    if (line == null || line.length() == 0) break;
+                    String[] req = line.split(" ");
+                    int len = 0;
+                    String h;
+                    while ((h = readLine(in)) != null && h.length() > 0) {
+                        if (h.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(h.substring(15).trim());
+                    }
+                    byte[] body = new byte[len];
+                    int got = 0;
+                    while (got < len) { int n = in.read(body, got, len - got); if (n < 0) break; got += n; }
+                    respond(out, req[0], req[1], new String(body, "UTF-8"));
+                }
+                s.close();
+            } catch (Exception e) { android.util.Log.e("5Cord/Mock", "handler failed", e); }
+        }
+
+        private static String readLine(InputStream in) throws Exception {
+            StringBuilder sb = new StringBuilder();
+            int c;
+            while ((c = in.read()) >= 0) {
+                if (c == '\n') return sb.toString().replace("\r", "");
+                sb.append((char) c);
+            }
+            return sb.length() == 0 ? null : sb.toString();
+        }
+
+        private void respond(OutputStream out, String method, String path, String body) throws Exception {
+            android.util.Log.i("5Cord/Mock", method + " " + path);
+            byte[] data;
+            String type = "application/json";
+            int code = 200;
+            if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
+            else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }
+            else if (method.equals("GET") && path.contains("/messages")) {
+                hits.incrementAndGet();
+                JSONArray arr = new JSONArray();
+                if (path.contains("before=")) {
+                    olderRequested = true;
+                    for (int i = 9; i >= 0; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Older message #" + i, null));
+                } else {
+                    List<JSONObject> l = page();
+                    for (int i = l.size() - 1; i >= 0; i--) arr.put(l.get(i));
+                }
+                data = arr.toString().replace("PORT", String.valueOf(port)).getBytes("UTF-8");
+            } else if (method.equals("POST") && path.endsWith("/messages")) {
+                posted = body;
+                JSONObject b = new JSONObject(body);
+                JSONObject m = msg("400000000000009000", ME, b.getString("content"), null);
+                m.put("nonce", b.optString("nonce"));
+                data = m.toString().getBytes("UTF-8");
+            } else { code = 404; data = "{\"message\":\"404\",\"code\":0}".getBytes("UTF-8"); }
+            String head = "HTTP/1.1 " + code + " OK\r\nContent-Type: " + type + "\r\nContent-Length: " + data.length
+                    + "\r\nX-RateLimit-Bucket: test\r\nX-RateLimit-Remaining: 4\r\nX-RateLimit-Reset-After: 1.0\r\n\r\n";
+            out.write(head.getBytes("UTF-8"));
+            out.write(data);
+            out.flush();
+        }
+
+        /** 50 messages (oldest first) so the client thinks there is older history. */
+        static List<JSONObject> page() throws Exception {
+            List<JSONObject> l = new ArrayList<>();
+            int id = 11;
+            for (; id < 39; id++) l.add(msg(String.format("4000000000000000%02d", id), id % 3 == 0 ? BOB : ALICE, "Filler message number " + id, null));
+            List<String> s = samples();
+            for (int i = 0; i < s.size() - 1; i++) l.add(msg(String.format("4000000000000000%02d", id++), i % 2 == 0 ? ALICE : ME, s.get(i), null));
+            JSONObject ref = msg("400000000000000011", ALICE, "Filler message number 11", null);
+            l.add(msg(String.format("4000000000000000%02d", id++), BOB, "Replying to Alice!",
+                    new JSONObject().put("type", 19).put("referenced_message", ref)));
+            l.add(msg(String.format("4000000000000000%02d", id++), ALICE, "This one was edited",
+                    new JSONObject().put("edited_timestamp", "2026-12-08T01:00:00.000000+00:00")
+                            .put("member", new JSONObject().put("roles", new JSONArray().put(ROLE_MOD)).put("nick", "Alice (mod)"))));
+            JSONObject att = new JSONObject().put("id", "500000000000000001").put("filename", "photo.png")
+                    .put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png")
+                    .put("content_type", "image/png").put("width", 600).put("height", 400).put("size", 20480);
+            l.add(msg(String.format("4000000000000000%02d", id++), BOB, "Look at this photo",
+                    new JSONObject().put("attachments", new JSONArray().put(att))));
+            JSONObject file = new JSONObject().put("id", "500000000000000002").put("filename", "notes.pdf")
+                    .put("url", "https://cdn.discordapp.com/attachments/1/2/notes.pdf").put("size", 1048576);
+            l.add(msg(String.format("4000000000000000%02d", id++), ALICE, "",
+                    new JSONObject().put("attachments", new JSONArray().put(file))));
+            l.add(msg(String.format("4000000000000000%02d", id++), BOB, "", new JSONObject().put("type", 7)));
+            while (l.size() < 50) l.add(msg(String.format("4000000000000000%02d", id++), ME, "Last few messages " + id, null));
+            return l;
+        }
+    }
+}

@@ -32,6 +32,8 @@ import okhttp3.ResponseBody;
 public final class Api {
     private static final String TAG = "5Cord/Api";
     public static final String BASE = "https://discord.com/api/v9";
+    /** Instrumentation tests point this at a local mock server. */
+    public static volatile String testBaseUrl;
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final Pattern SNOWFLAKE = Pattern.compile("/\\d{15,21}");
     private static final Pattern MAJOR = Pattern.compile("^/(channels|guilds|webhooks)/(\\d+)");
@@ -95,7 +97,7 @@ public final class Api {
         String route = routeKey(method, path);
         for (int attempt = 0; ; attempt++) {
             waitForBucket(route);
-            Request.Builder rb = new Request.Builder().url(BASE + path);
+            Request.Builder rb = new Request.Builder().url((testBaseUrl != null ? testBaseUrl : BASE) + path);
             if (tok != null) rb.header("Authorization", tok);
             RequestBody rbody = null;
             if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
@@ -108,6 +110,7 @@ public final class Api {
                 ResponseBody b = resp.body();
                 text = b != null ? b.string() : "";
             } catch (IOException e) {
+                Log.w(TAG, method + " " + route + " failed: " + e);
                 throw new ApiException(e);
             }
             updateBucket(route, resp);
