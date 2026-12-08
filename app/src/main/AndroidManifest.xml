@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- file:// picks from older file managers on Android 5 (granted at install there) -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
+    <!-- only to save screenshots to the gallery on Android 9 and older -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <application
         android:name=".App"
@@ -38,6 +40,8 @@
             android:parentActivityName=".ui.MainActivity"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" />
+        <activity android:name=".ui.MentionsActivity" />
+        <activity android:name=".ui.BookmarksActivity" />
         <activity android:name=".ui.MembersActivity" />
         <activity android:name=".ui.ThreadsActivity" />
         <activity android:name=".ui.FriendsActivity" />

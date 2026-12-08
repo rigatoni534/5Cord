@@ -48,6 +48,8 @@ final class MessageExtras {
     private final ReactionHandler reactions;
     int maxW, maxH;
     String guildId;
+    /** Re-render after a local change (poll vote, revealed spoiler). */
+    Runnable onChanged;
 
     MessageExtras(Activity act, Markdown md, ReactionHandler reactions) {
         this.act = act;
@@ -65,6 +67,12 @@ final class MessageExtras {
         for (Attachment a : m.attachments) atts.addView(attachment(a, loadImages, maxW, maxH));
         for (Embed e : m.embeds) atts.addView(embed(e, loadImages));
         for (Sticker s : m.stickers) atts.addView(sticker(s));
+        if (m.poll != null) atts.addView(Polls.card(act, m, onChanged));
+        if (m.content != null && m.content.length() > 8) {
+            java.util.regex.Matcher im = Actions.INVITE.matcher(m.content);
+            int shown = 0;
+            while (im.find() && shown < 3) { atts.addView(InviteCard.make(act, im.group(1))); shown++; }
+        }
         if (m.threadId != null && act instanceof ChatActivity) atts.addView(threadChip(m));
         atts.setVisibility(atts.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         bindReactions(m, reactRow);
@@ -149,6 +157,7 @@ final class MessageExtras {
             }
             iv.setContentDescription(a.filename);
             if (gif && !animate) out = withBadge(out, dw, dh);
+            if (a.filename != null && a.filename.startsWith("SPOILER_") && !revealed.contains(a.id)) out = spoilerCover(out, a, dw, dh);
             out.setLayoutParams(sizedLp(dw, dh));
             out.setTag(a);
             out.setOnClickListener(attachmentClick);
@@ -166,6 +175,31 @@ final class MessageExtras {
         tv.setTag(a);
         tv.setOnClickListener(attachmentClick);
         return tv;
+    }
+
+    /** Spoiler attachments the user has tapped open (for this app session). */
+    static final java.util.Set<String> revealed = new java.util.HashSet<>();
+
+    /** Black cover with "SPOILER" over a spoiler picture; a tap reveals it. */
+    private View spoilerCover(View content, final Attachment a, int dw, int dh) {
+        final FrameLayout f = new FrameLayout(act);
+        f.addView(content, new FrameLayout.LayoutParams(dw, dh));
+        final TextView cover = new TextView(act);
+        cover.setText("SPOILER");
+        cover.setGravity(Gravity.CENTER);
+        cover.setTextColor(Color.WHITE);
+        cover.setTypeface(Typeface.DEFAULT_BOLD);
+        cover.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cover.setBackgroundColor(0xFF1E1F22);
+        cover.setTag("spoiler");
+        cover.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                revealed.add(a.id);
+                cover.setVisibility(View.GONE);
+            }
+        });
+        f.addView(cover, new FrameLayout.LayoutParams(dw, dh));
+        return f;
     }
 
     private int maxWFor(View v) { return maxW; }

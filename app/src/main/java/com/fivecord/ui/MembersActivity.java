@@ -83,6 +83,16 @@ public final class MembersActivity extends Activity {
                 if (x != null && x.user != null) ProfileSheet.show(MembersActivity.this, x.user, guildId);
             }
         });
+        list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
+                Store.ListItem x = rows.get(pos);
+                Channel ch = store.channel(channelId);
+                if (guildId != null || x == null || x.user == null || ch == null || store.me == null) return false;
+                if (!store.me.id.equals(ch.ownerId) || x.user.id.equals(store.me.id)) return false;
+                Actions.removeFromGroup(MembersActivity.this, ch, x.user);
+                return true;
+            }
+        });
         if (guildId != null) {
             list.setOnScrollListener(new AbsListView.OnScrollListener() {
                 @Override public void onScrollStateChanged(AbsListView v, int s) {}
@@ -121,6 +131,7 @@ public final class MembersActivity extends Activity {
     private final Store.Listener listener = new Store.Listener() {
         @Override public void onMemberList(String gid) { if (gid.equals(guildId)) refresh(); }
         @Override public void onPresence(String uid) { if (guildId == null) refresh(); }
+        @Override public void onChannelsChanged(String gid) { if (guildId == null) refresh(); }
         @Override public void onStateChanged() {
             if (guildId != null && store.state == Store.ConnState.CONNECTED) app.gateway.requestMemberList(guildId, channelId, blocksRequested);
         }

@@ -32,7 +32,7 @@ public final class CameraProvider extends ContentProvider {
 
     public static File file(Context ctx, Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
-        if (name == null || !name.matches("photo_\\d+\\.jpg")) throw new FileNotFoundException();
+        if (name == null || !name.matches("(photo_\\d+\\.jpg|5cord_\\d+\\.png)")) throw new FileNotFoundException();
         return new File(dir(ctx), name);
     }
 
@@ -47,7 +47,15 @@ public final class CameraProvider extends ContentProvider {
         return ParcelFileDescriptor.open(f, m);
     }
 
-    @Override public String getType(Uri uri) { return "image/jpeg"; }
+    @Override public String getType(Uri uri) {
+        String n = uri.getLastPathSegment();
+        return n != null && n.endsWith(".png") ? "image/png" : "image/jpeg";
+    }
+
+    /** A screenshot file in the same private folder, shared through this provider. */
+    public static Uri shotUri(Context ctx, String name) {
+        return Uri.parse("content://" + ctx.getPackageName() + ".camera/" + name);
+    }
 
     @Override public Cursor query(Uri uri, String[] p, String s, String[] a, String o) {
         MatrixCursor c = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});

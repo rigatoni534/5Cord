@@ -173,6 +173,28 @@ public final class ProfileSheet {
             }
         }
         body.addView(buttons);
+        LinearLayout extra = new LinearLayout(act);
+        extra.setPadding(0, dp(8), 0, 0);
+        if (!isMe) {
+            Button note = button("Note");
+            note.setTag("note");
+            note.setBackgroundColor(0xFF4E5058);
+            note.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                Actions.editNote(act, user);
+            }});
+            extra.addView(note, new LinearLayout.LayoutParams(0, dp(40), 1));
+        }
+        if (app.prefs.copyIds()) {
+            Button cid = button("Copy user ID");
+            cid.setBackgroundColor(0xFF4E5058);
+            cid.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                Actions.copy(act, "User ID", user.id);
+            }});
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+            if (extra.getChildCount() > 0) lp.leftMargin = dp(8);
+            extra.addView(cid, lp);
+        }
+        if (extra.getChildCount() > 0) body.addView(extra);
 
         dialog.setContentView(sv);
         Window w = dialog.getWindow();

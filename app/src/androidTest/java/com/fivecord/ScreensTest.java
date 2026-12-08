@@ -465,6 +465,188 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { shared.finish(); } });
     }
 
+    // ---- v3 ----------------------------------------------------------------------------
+
+    public void testV3Features() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setCopyIds(true);
+        server.v3Page = true;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // categorized settings: the category list, then one page
+        final Activity settings = inst.startActivitySync(new Intent(app, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        View root = settings.getWindow().getDecorView();
+        for (String c : new String[]{"account", "privacy", "appearance", "chat", "notifications", "data", "advanced", "about"}) {
+            assertNotNull("category " + c, root.findViewWithTag("cat_" + c));
+        }
+        shot(settings, "41_settings_categories");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { settings.finish(); } });
+        final Activity chatPage = inst.startActivitySync(SettingsActivity.page(app, "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        assertNotNull(findText(chatPage.getWindow().getDecorView(), "Swipe to reply"));
+        shot(chatPage, "42_settings_chat");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chatPage.finish(); } });
+
+        // quick switcher
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Switcher.open(main); } });
+        settle(800);
+        final android.app.Dialog sw = com.fivecord.ui.Switcher.lastShown;
+        assertNotNull(sw);
+        final List<EditText> edits = new ArrayList<>();
+        collectEdits(sw.getWindow().getDecorView(), edits);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { edits.get(0).setText("ra"); } });
+        settle(800);
+        assertNotNull(findTextContaining(sw.getWindow().getDecorView(), "random"));
+        shotView(sw.getWindow().getDecorView(), "43_switcher");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sw.dismiss(); main.finish(); } });
+
+        // chat: poll, invite card, spoiler
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return server.hits.get() >= 1; } }, 120000);
+        final View chatRoot = chat.getWindow().getDecorView();
+        waitFor(new Check() { @Override public boolean ok() { return findText(chatRoot, "Retro Phones Hub") != null; } }, 30000);
+        settle(2000);
+        assertNotNull(chatRoot.findViewWithTag("invite_retro"));
+        assertNotNull(findTextContaining(chatRoot, "321 Online"));
+        shot(chat, "43b_invite_card");
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            List<Message> ms = chat.loadedMessages();
+            for (int i = 0; i < ms.size(); i++) if ("400000000000000058".equals(ms.get(i).id)) list.setSelection(i + list.getHeaderViewsCount());
+        }});
+        settle(1500);
+        assertNotNull(chatRoot.findViewWithTag("poll"));
+        shot(chat, "44_poll_invite");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chatRoot.findViewWithTag("poll_answer_1").performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            for (String c : server.v3Calls) if (c.startsWith("PUT ") && c.contains("/polls/400000000000000058/answers/@me")) return true;
+            return false;
+        }}, 20000);
+        String vote = null;
+        for (String c : server.v3Calls) if (c.contains("/polls/")) vote = c;
+        assertTrue(vote, vote.contains("\"answer_ids\":[\"1\"]"));
+        settle(1500);
+        assertNotNull(findText(chatRoot, "You voted"));
+        shot(chat, "45_voted");
+        // spoiler at the bottom
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelection(list.getCount() - 1); } });
+        settle(1500);
+        final View spoiler = chatRoot.findViewWithTag("spoiler");
+        assertNotNull(spoiler);
+        shot(chat, "46_spoiler");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { spoiler.performClick(); } });
+        settle(1500);
+        assertEquals("spoiler revealed", View.GONE, spoiler.getVisibility());
+
+        // swipe left on the newest message → reply bar; mention toggle off → replied_user:false
+        final int[] loc = new int[2];
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            View last = list.getChildAt(list.getChildCount() - 1);
+            last.getLocationOnScreen(loc);
+            loc[1] += Math.min(last.getHeight() / 2, 40);
+        }});
+        long t0 = android.os.SystemClock.uptimeMillis();
+        float x0 = list.getWidth() * 0.8f, y = loc[1];
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y, 0));
+        for (int k = 1; k <= 10; k++) {
+            inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + k * 20, android.view.MotionEvent.ACTION_MOVE, x0 - k * 30, y, 0));
+        }
+        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 240, android.view.MotionEvent.ACTION_UP, x0 - 300, y, 0));
+        settle(800);
+        final TextView ping = (TextView) chat.findViewById(R.id.mode_ping);
+        assertEquals(View.VISIBLE, ping.getVisibility());
+        assertEquals("@ ON", ping.getText().toString());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ping.performClick(); } });
+        assertEquals("@ OFF", ping.getText().toString());
+        shot(chat, "46b_swipe_reply");
+        final EditText input = (EditText) chat.findViewById(R.id.input);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            input.setText("on my way");
+            chat.findViewById(R.id.send).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return server.posted != null; } }, 30000);
+        assertTrue(server.posted, server.posted.contains("\"message_id\":\"400000000000000060\""));
+        assertTrue(server.posted, server.posted.contains("\"replied_user\":false"));
+        settle(1500);
+
+        // screenshots: clean (named and anonymous) and raw
+        final List<Message> few = new ArrayList<>();
+        for (Message m : chat.loadedMessages()) {
+            if (m.id != null && m.id.compareTo("400000000000000055") >= 0 && m.id.compareTo("400000000000000059") <= 0) few.add(m);
+        }
+        String[] names = {"47_shot_clean", "48_shot_anon"};
+        for (int k = 0; k < 2; k++) {
+            final boolean anon = k == 1;
+            com.fivecord.ui.Screenshot.lastPreview = null;
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.renderMessages(chat, few, anon); } });
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 20000);
+            settle(500);
+            Bitmap b = com.fivecord.ui.Screenshot.lastBitmap;
+            assertTrue("height " + b.getHeight(), b.getHeight() > 200);
+            FileOutputStream fo = new FileOutputStream(new File(shots, names[k] + ".png"));
+            b.compress(Bitmap.CompressFormat.PNG, 100, fo);
+            fo.close();
+            shotView(com.fivecord.ui.Screenshot.lastPreview.getWindow().getDecorView(), names[k] + "_preview");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
+        }
+        com.fivecord.ui.Screenshot.lastPreview = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.raw(chat); } });
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 20000);
+        Bitmap raw = com.fivecord.ui.Screenshot.lastBitmap;
+        assertEquals(chatRoot.getWidth(), raw.getWidth());
+        FileOutputStream fo = new FileOutputStream(new File(shots, "49_shot_raw.png"));
+        raw.compress(Bitmap.CompressFormat.PNG, 100, fo);
+        fo.close();
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
+
+        // profile sheet: note + copy ID (developer mode)
+        final User alice = new User(); alice.id = ALICE; alice.username = "alice"; alice.globalName = "Alice";
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.show(chat, alice, GUILD); } });
+        settle(1500);
+        final View sheet = com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView();
+        assertNotNull(findText(sheet, "Copy user ID"));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sheet.findViewWithTag("note").performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            for (String c : server.v3Calls) if (c.startsWith("GET ") && c.contains("/users/@me/notes/" + ALICE)) return true;
+            return false;
+        }}, 20000);
+        settle(1000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
+
+        // bookmark a message, then the bookmarks screen lists it
+        Bookmarks bm = new Bookmarks(app);
+        for (Message m : bm.list()) bm.toggle(m);
+        bm.toggle(few.get(0));
+        assertTrue(bm.has(few.get(0).id));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        final Activity marks = inst.startActivitySync(new Intent(app, com.fivecord.ui.BookmarksActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final ListView ml = findList(marks);
+        waitFor(new Check() { @Override public boolean ok() { return ml.getCount() == 1; } }, 10000);
+        settle(1000);
+        shot(marks, "50_bookmarks");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { marks.finish(); } });
+        bm.toggle(few.get(0));
+
+        // mentions inbox
+        final Activity mentions = inst.startActivitySync(new Intent(app, com.fivecord.ui.MentionsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final ListView mlist = findList(mentions);
+        waitFor(new Check() { @Override public boolean ok() { return mlist.getCount() == 2; } }, 20000);
+        settle(1500);
+        shot(mentions, "51_mentions");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { mentions.finish(); } });
+        app.prefs.setCopyIds(false);
+    }
+
     // ---- threads and forums ------------------------------------------------------------
 
     public void testThreadsAndForums() throws Exception {
@@ -794,6 +976,15 @@ public class ScreensTest extends InstrumentationTestCase {
             assertNotNull("no view with text " + text, t);
             ((View) t.getParent()).performClick();
         }});
+    }
+
+    private static View findTextContaining(View v, String text) {
+        if (v instanceof TextView && ((TextView) v).getText().toString().contains(text)) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View r = findTextContaining(g.getChildAt(i), text); if (r != null) return r; }
+        }
+        return null;
     }
 
     private static View findText(View v, String text) {
@@ -1236,6 +1427,9 @@ public class ScreensTest extends InstrumentationTestCase {
         final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean customAvatar;
+        /** v3: the channel page ends with a poll, an invite link and a spoiler picture. */
+        volatile boolean v3Page;
+        final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
         final ThreadLocal<String> curAuth = new ThreadLocal<>();
         final ThreadLocal<Socket> curSock = new ThreadLocal<>();
         /** Simulate no connection for message history (socket closed without an answer). */
@@ -1432,6 +1626,29 @@ public class ScreensTest extends InstrumentationTestCase {
                 }
             }
             else if (path.endsWith("/sticker-packs")) data = "{\"sticker_packs\":[]}".getBytes("UTF-8");
+            else if (path.startsWith("/api/v9/invites/") || path.contains("/polls/") || path.contains("/recipients/")
+                    || path.contains("/users/@me/notes/") || path.contains("/users/@me/guilds/") || path.contains("/read-states/")
+                    || path.contains("/users/@me/mentions")) {
+                v3Calls.add(method + " " + path + " " + body);
+                if (path.contains("/invites/")) {
+                    data = new JSONObject().put("code", "retro").put("type", 0)
+                            .put("guild", new JSONObject().put("id", "200000000000000005").put("name", "Retro Phones Hub"))
+                            .put("channel", new JSONObject().put("id", "300000000000000050").put("name", "lobby").put("type", 0))
+                            .put("approximate_member_count", 1234).put("approximate_presence_count", 321)
+                            .toString().getBytes("UTF-8");
+                } else if (path.contains("/users/@me/mentions")) {
+                    data = new JSONArray()
+                            .put(msg("400000000000000061", ALICE, "<@" + ME + "> are you coming tonight?", null).put("channel_id", GENERAL).put("guild_id", GUILD))
+                            .put(msg("400000000000000062", BOB, "hey <@" + ME + "> check the pins", null).put("channel_id", RANDOM).put("guild_id", GUILD))
+                            .toString().getBytes("UTF-8");
+                } else if (path.contains("/notes/") && method.equals("GET")) {
+                    code = 404; data = "{\"message\":\"Unknown User\",\"code\":10013}".getBytes("UTF-8");
+                } else if (path.contains("/read-states/")) {
+                    acked = true; data = "{}".getBytes("UTF-8");
+                } else if (path.contains("/users/@me/guilds/")) {
+                    data = "{}".getBytes("UTF-8");
+                } else { code = 204; data = new byte[0]; }
+            }
             else if (path.contains("/ack")) { acked = true; data = "{\"token\":null}".getBytes("UTF-8"); }
             else if (method.equals("GET") && path.contains("/messages")) {
                 hits.incrementAndGet();
@@ -1449,6 +1666,27 @@ public class ScreensTest extends InstrumentationTestCase {
                     for (int i = 9; i >= 0; i--) arr.put(msg(String.format("4000000000000000%02d", i), i % 2 == 0 ? ALICE : BOB, "Older message #" + i, null));
                 } else {
                     List<JSONObject> l = page();
+                    if (v3Page) {
+                        for (int k = 0; k < 3; k++) l.remove(l.size() - 1);
+                        long exp = System.currentTimeMillis() + 20 * 3600000L;
+                        String expiry = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US) {{
+                            setTimeZone(java.util.TimeZone.getTimeZone("UTC")); }}.format(new java.util.Date(exp));
+                        JSONObject poll = new JSONObject().put("question", new JSONObject().put("text", "Best Galaxy ever?"))
+                                .put("answers", new JSONArray()
+                                        .put(new JSONObject().put("answer_id", 1).put("poll_media", new JSONObject().put("text", "Galaxy S4")))
+                                        .put(new JSONObject().put("answer_id", 2).put("poll_media", new JSONObject().put("text", "Galaxy S3")))
+                                        .put(new JSONObject().put("answer_id", 3).put("poll_media", new JSONObject().put("text", "Galaxy Note 3"))))
+                                .put("expiry", expiry).put("allow_multiselect", false).put("layout_type", 1)
+                                .put("results", new JSONObject().put("is_finalized", false).put("answer_counts", new JSONArray()
+                                        .put(new JSONObject().put("id", 1).put("count", 5).put("me_voted", false))
+                                        .put(new JSONObject().put("id", 2).put("count", 2).put("me_voted", false))));
+                        l.add(msg("400000000000000058", ALICE, "", new JSONObject().put("poll", poll)));
+                        l.add(msg("400000000000000059", BOB, "join us! https://discord.gg/retro", null));
+                        JSONObject sp = new JSONObject().put("id", "500000000000000077").put("filename", "SPOILER_ending.png")
+                                .put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png")
+                                .put("content_type", "image/png").put("width", 600).put("height", 400).put("size", 20480);
+                        l.add(msg("400000000000000060", ALICE, "no peeking", new JSONObject().put("attachments", new JSONArray().put(sp))));
+                    }
                     for (int i = l.size() - 1; i >= 0; i--) arr.put(l.get(i));
                 }
                 data = arr.toString().replace("PORT", String.valueOf(port)).getBytes("UTF-8");

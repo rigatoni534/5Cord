@@ -70,6 +70,7 @@ public final class FriendsActivity extends Activity {
         getActionBar().setDisplayHomeAsUpEnabled(true);
         getActionBar().setTitle("Friends");
         if (b != null) tab = b.getInt("tab", ONLINE);
+        else if (getIntent().hasExtra("tab")) tab = getIntent().getIntExtra("tab", ONLINE);
         else if (store.incomingRequests() > 0) tab = PENDING;
 
         FrameLayout root = new FrameLayout(this);

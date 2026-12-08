@@ -77,10 +77,16 @@ public final class Notifier {
         if (c != null && c.muted) return;
         boolean dm = c != null ? c.isPrivate() : m.guildId == null;
         Guild g = store.guild(m.guildId);
+        String keyword = null;
         if (!dm) {
             if (g != null && g.muted && !m.mentionIds.contains(store.me.id)) return;
-            if (!store.mentionsMe(m)) return;
+            if (!store.mentionsMe(m)) {
+                // 5Cord keyword alerts: a word from the list, in a server that isn't muted
+                keyword = g != null && g.muted ? null : matchKeyword(app.prefs.keywords(), m.content);
+                if (keyword == null) return;
+            }
         }
+        boolean quiet = app.prefs.quietHours() && inQuietHours(app.prefs.quietStart(), app.prefs.quietEnd(), java.util.Calendar.getInstance());
         String who = store.displayName(m.guildId, m.author, m.nick);
         String text = Markdown.plain(m.content);
         if (text.length() == 0 && !m.attachments.isEmpty()) text = "[attachment]";
@@ -88,6 +94,7 @@ public final class Notifier {
         if (c != null && c.type == Channel.GROUP_DM) title = c.title();
         else if (dm) title = who;
         else title = (c != null ? c.title() : "#channel") + (g != null ? " (" + g.name + ")" : "");
+        if (keyword != null) title = "\u201C" + keyword + "\u201D in " + title;
 
         List<String> l = lines.get(m.channelId);
         if (l == null) { l = new ArrayList<>(); lines.put(m.channelId, l); }
@@ -109,12 +116,38 @@ public final class Notifier {
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
                 .setCategory(Notification.CATEGORY_MESSAGE)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS)
+                .setPriority(quiet ? Notification.PRIORITY_LOW : Notification.PRIORITY_HIGH)
+                .setDefaults(quiet ? Notification.DEFAULT_LIGHTS : Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS)
                 .setColor(0xFF5865F2)
                 .setContentIntent(pi)
                 .build();
         nm.notify(m.channelId, 2, n);
+    }
+
+    /** The first keyword (comma-separated list) found as a whole word in text, or null. */
+    public static String matchKeyword(String list, String text) {
+        if (list == null || list.trim().isEmpty() || text == null || text.isEmpty()) return null;
+        String low = text.toLowerCase(java.util.Locale.ROOT);
+        for (String k : list.split(",")) {
+            k = k.trim().toLowerCase(java.util.Locale.ROOT);
+            if (k.isEmpty()) continue;
+            int from = 0, at;
+            while ((at = low.indexOf(k, from)) >= 0) {
+                boolean startOk = at == 0 || !Character.isLetterOrDigit(low.charAt(at - 1));
+                int end = at + k.length();
+                boolean endOk = end >= low.length() || !Character.isLetterOrDigit(low.charAt(end));
+                if (startOk && endOk) return k;
+                from = at + 1;
+            }
+        }
+        return null;
+    }
+
+    /** Is the time in cal inside [start, end) minutes-of-day (wrapping past midnight)? */
+    public static boolean inQuietHours(int start, int end, java.util.Calendar cal) {
+        int now = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
+        if (start == end) return false;
+        return start < end ? now >= start && now < end : now >= start || now < end;
     }
 
     public void cancel(String channelId) {

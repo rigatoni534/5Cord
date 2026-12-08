@@ -24,6 +24,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.graphics.Color;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -116,6 +117,8 @@ public final class ChatActivity extends Activity {
     /** false while showing an older stretch of history (after a jump): newer pages load on scroll. */
     private boolean atLatest = true, loadingNewer;
     private String highlightId;
+    /** Read marker when the chat was opened: the NEW line goes above the first message after it. */
+    private String unreadAfter;
     private View jumpBar;
     private long lastTypingSent;
     private boolean canAttach, showAvatars;
@@ -126,6 +129,9 @@ public final class ChatActivity extends Activity {
     private final Handler handler = new Handler();
     private boolean loadingOlder, reachedTop, loaded, resumed, wasDisconnected;
     private Message replyTo, editing;
+    /** Whether the current reply pings its author (Discord's "@ ON / OFF"). */
+    private boolean replyPing = true;
+    private TextView modePing;
     private String lastAckedId;
     private long lastAckAt;
     private float density;
@@ -150,6 +156,32 @@ public final class ChatActivity extends Activity {
     /** For tests. */
     public String channelId() { return channelId; }
 
+    public String guildId() { return guildId; }
+
+    public List<Message> loadedMessages() { return messages; }
+
+    /** "#channel · Server", "@friend" or the group's name (screenshot header). */
+    String placeTitle() {
+        Channel c = store.channel(channelId);
+        if (c == null) return getIntent().getStringExtra(EXTRA_TITLE);
+        if (c.isPrivate()) return c.title();
+        Guild g = store.guild(guildId);
+        return "#" + c.name + (g != null ? "  ·  " + g.name : "");
+    }
+
+    private boolean shotMode;
+    private Message shotPrev;
+
+    /** A standalone row for message m as the chat draws it (screenshots); prev decides grouping. */
+    View renderRow(Message m, ViewGroup parent, Message prev) {
+        int i = indexOf(m.id);
+        if (i < 0) return new View(this);
+        shotMode = true;
+        shotPrev = prev;
+        try { return adapter.getView(i, null, parent); }
+        finally { shotMode = false; shotPrev = null; }
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         lastCreated = this;
@@ -171,6 +203,10 @@ public final class ChatActivity extends Activity {
         extras.maxW = thumbMaxW;
         extras.maxH = thumbMaxH;
         extras.guildId = guildId;
+        extras.onChanged = new Runnable() { @Override public void run() {
+            for (Message x : messages) if (x.poll != null) x.rendered = null;
+            adapter.notifyDataSetChanged();
+        }};
         new Thread(new Runnable() { @Override public void run() { EmojiData.get(ChatActivity.this); } }, "emoji-preload").start();
         setContentView(R.layout.activity_chat);
         getActionBar().setDisplayHomeAsUpEnabled(true);
@@ -182,6 +218,10 @@ public final class ChatActivity extends Activity {
         empty = (TextView) findViewById(R.id.empty);
         progress = findViewById(R.id.progress);
         modeBar = findViewById(R.id.mode_bar);
+        modePing = (TextView) findViewById(R.id.mode_ping);
+        modePing.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { replyPing = !replyPing; updatePing(); }
+        });
         modeText = (TextView) findViewById(R.id.mode_text);
         input = (EditText) findViewById(R.id.input);
         send = (ImageButton) findViewById(R.id.send);
@@ -208,6 +248,17 @@ public final class ChatActivity extends Activity {
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         list.addHeaderView(header, null, false);
         list.setAdapter(adapter);
+        ((SwipeListView) list).setOnSwipe(new SwipeListView.OnSwipe() {
+            @Override public void onSwipe(int pos) {
+                if (!app.prefs.swipeReply() || pos < 0 || pos >= messages.size() || !input.isEnabled()) return;
+                Message m = messages.get(pos);
+                if (m.isSystem() || m.pending || m.id == null) return;
+                setMode(m, null);
+                input.requestFocus();
+                android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (im != null) im.showSoftInput(input, 0);
+            }
+        });
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView v, int s) {}
             @Override public void onScroll(AbsListView v, int first, int visible, int total) {
@@ -241,6 +292,8 @@ public final class ChatActivity extends Activity {
             @Override public void onClick(View v) { loadInitial(); }
         });
         updatePermissions();
+        Channel opened = store.channel(channelId);
+        if (opened != null && opened.isUnread()) unreadAfter = opened.lastReadId;
         String jump = getIntent().getStringExtra(EXTRA_JUMP);
         if (jump != null) jumpTo(jump); else loadInitial();
         if (b == null) {
@@ -283,7 +336,7 @@ public final class ChatActivity extends Activity {
 
     /** Tells Discord we're typing at most every 8 s (each one lasts ~10 s), only while text is being entered. */
     private void sendTyping() {
-        if (editing != null || !input.isEnabled() || store.me == null) return;
+        if (editing != null || !input.isEnabled() || store.me == null || !app.prefs.sendTyping()) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (lastTypingSent != 0 && now - lastTypingSent < 8000) return;
         lastTypingSent = now;
@@ -493,6 +546,25 @@ public final class ChatActivity extends Activity {
         if (jumpBar != null) jumpBar.setVisibility(v ? View.GONE : View.VISIBLE);
     }
 
+    /** Polls: in DMs always; in servers with the Send Polls permission. */
+    private boolean canPoll() {
+        Channel c = store.channel(channelId);
+        if (c == null || !input.isEnabled()) return false;
+        return c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Polls.SEND_POLLS);
+    }
+
+    /** Scroll to the first unread message (loading around it if needed). */
+    private void jumpToUnread() {
+        if (unreadAfter == null) { Toast.makeText(this, "No unread messages", Toast.LENGTH_SHORT).show(); return; }
+        for (int i = 0; i < messages.size(); i++) {
+            if (Snowflake.compare(messages.get(i).id, unreadAfter) > 0) {
+                list.setSelectionFromTop(i + list.getHeaderViewsCount(), (int) (40 * density));
+                return;
+            }
+        }
+        jumpTo(unreadAfter);
+    }
+
     private void scrollToMessage(int index, String id) {
         highlightId = id;
         adapter.notifyDataSetChanged();
@@ -592,6 +664,17 @@ public final class ChatActivity extends Activity {
 
     private final Store.Listener listener = new Store.Listener() {
         @Override public void onChannelCounts(String cid) { if (channelId.equals(cid)) updateSubtitle(); }
+        @Override public void onPollVote(String cid, String mid, int answerId, String userId, boolean add) {
+            if (!channelId.equals(cid)) return;
+            int i = indexOf(mid);
+            if (i < 0 || messages.get(i).poll == null) return;
+            boolean me = store.me != null && store.me.id.equals(userId);
+            Message m = messages.get(i);
+            // my own vote was already counted when I tapped it
+            if (me && add == m.poll.mine.contains(answerId)) return;
+            m.poll.vote(answerId, add, me);
+            adapter.notifyDataSetChanged();
+        }
         @Override public void onMemberList(String gid) { if (gid.equals(guildId)) updateSubtitle(); }
         @Override public void onTyping(String cid) {
             if (channelId.equals(cid)) updateTyping();
@@ -759,6 +842,30 @@ public final class ChatActivity extends Activity {
         modeBar.setVisibility(View.VISIBLE);
         if (edit != null) modeText.setText("Editing message");
         else modeText.setText("Replying to " + store.displayName(guildId, reply.author, reply.nick));
+        boolean mine = reply != null && reply.author != null && store.me != null && reply.author.id.equals(store.me.id);
+        modePing.setVisibility(reply != null && !mine ? View.VISIBLE : View.GONE);
+        if (reply != null) { replyPing = app.prefs.replyPing(); updatePing(); }
+    }
+
+    private void updatePing() {
+        modePing.setText(replyPing ? "@ ON" : "@ OFF");
+        modePing.setTextColor(replyPing ? 0xFF00A8FC : 0xFF949BA4);
+    }
+
+    /** message_reference plus allowed_mentions honouring the "@ ON/OFF" reply switch. */
+    private void putReply(JSONObject body) throws org.json.JSONException {
+        if (replyTo == null) return;
+        JSONObject ref = new JSONObject();
+        ref.put("message_id", replyTo.id);
+        ref.put("channel_id", channelId);
+        if (guildId != null) ref.put("guild_id", guildId);
+        ref.put("fail_if_not_exists", false);
+        body.put("message_reference", ref);
+        if (!replyPing) {
+            body.put("allowed_mentions", new JSONObject()
+                    .put("parse", new JSONArray().put("users").put("roles").put("everyone"))
+                    .put("replied_user", false));
+        }
     }
 
     private void send() {
@@ -830,14 +937,7 @@ public final class ChatActivity extends Activity {
                 }
                 body.put("attachments", atts);
             }
-            if (replyTo != null) {
-                JSONObject ref = new JSONObject();
-                ref.put("message_id", replyTo.id);
-                ref.put("channel_id", channelId);
-                if (guildId != null) ref.put("guild_id", guildId);
-                ref.put("fail_if_not_exists", false);
-                body.put("message_reference", ref);
-            }
+            putReply(body);
             messages.add(local);
             lastTypingSent = 0; // a sent message ends "typing"; the next keystroke starts it again
             adapter.notifyDataSetChanged();
@@ -944,14 +1044,7 @@ public final class ChatActivity extends Activity {
             JSONObject body = new JSONObject();
             body.put("sticker_ids", new JSONArray().put(sk.id));
             body.put("nonce", local.nonce);
-            if (replyTo != null) {
-                JSONObject ref = new JSONObject();
-                ref.put("message_id", replyTo.id);
-                ref.put("channel_id", channelId);
-                if (guildId != null) ref.put("guild_id", guildId);
-                ref.put("fail_if_not_exists", false);
-                body.put("message_reference", ref);
-            }
+            putReply(body);
             messages.add(local);
             adapter.notifyDataSetChanged();
             list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
@@ -1250,11 +1343,36 @@ public final class ChatActivity extends Activity {
             int xs = (int) (24 * density);
             FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(xs, xs, Gravity.TOP | Gravity.RIGHT);
             cell.addView(x, xl);
-            cell.setOnClickListener(new View.OnClickListener() {
+            final boolean spoiler = r.fileName.startsWith("SPOILER_");
+            if (spoiler) {
+                TextView sp = new TextView(this);
+                sp.setText("SPOILER");
+                sp.setTextColor(Color.WHITE);
+                sp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                sp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                sp.setBackgroundColor(0xCC000000);
+                sp.setGravity(Gravity.CENTER);
+                cell.addView(sp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (18 * density), Gravity.BOTTOM));
+            }
+            x.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     pending.remove(r);
                     r.discard();
                     refreshAttachBar();
+                }
+            });
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new BottomSheet(ChatActivity.this).title(r.fileName)
+                            .add(R.drawable.mi_visibility_off, spoiler ? "Remove spoiler" : "Mark as spoiler")
+                            .add(R.drawable.mi_delete, "Remove attachment")
+                            .show(new BottomSheet.OnPick() {
+                                @Override public void onPick(String a) {
+                                    if (a.startsWith("Remove attachment")) { pending.remove(r); r.discard(); }
+                                    else r.fileName = spoiler ? r.fileName.substring("SPOILER_".length()) : "SPOILER_" + r.fileName;
+                                    refreshAttachBar();
+                                }
+                            });
                 }
             });
             attachList.addView(cell);
@@ -1309,6 +1427,13 @@ public final class ChatActivity extends Activity {
         if (m.threadId != null) sheet.add(R.drawable.mi_chat_bubble_outline, "Open thread");
         else if (c != null && c.isText() && !m.isSystem()
                 && (c.myPerms == -1 || Perms.has(c.myPerms, ThreadsActivity.CREATE_PUBLIC_THREADS))) sheet.add(R.drawable.mi_chat_bubble_outline, "Create thread");
+        if (!m.isSystem()) sheet.add(R.drawable.mi_forward, "Forward");
+        sheet.add(R.drawable.mi_mark_chat_unread, "Mark unread");
+        sheet.add(R.drawable.mi_link, "Copy message link");
+        final boolean saved = new com.fivecord.Bookmarks(this).has(m.id);
+        sheet.add(saved ? R.drawable.mi_bookmark : R.drawable.mi_bookmark_border, saved ? "Remove bookmark" : "Bookmark");
+        sheet.add(R.drawable.mi_screenshot, "Screenshot");
+        if (app.prefs.copyIds()) sheet.add(R.drawable.mi_content_copy, "Copy message ID");
         if (mine && !m.isSystem()) sheet.add(R.drawable.mi_edit, "Edit");
         if (mine || moderate) sheet.add(R.drawable.mi_delete, "Delete");
         sheet.show(new BottomSheet.OnPick() {
@@ -1328,6 +1453,21 @@ public final class ChatActivity extends Activity {
                 else if (a.equals("Pin") || a.equals("Unpin")) setPinned(m, a.equals("Pin"));
                 else if (a.equals("Open thread")) openThread(m.threadId, m.threadName);
                 else if (a.equals("Create thread")) createThread(m);
+                else if (a.equals("Forward")) Actions.forward(ChatActivity.this, m, guildId);
+                else if (a.equals("Mark unread")) {
+                    Actions.markUnread(ChatActivity.this, m);
+                    // don't ack again until something new arrives; show the NEW line here
+                    for (int i = messages.size() - 1; i >= 0; i--) if (!messages.get(i).pending) { lastAckedId = messages.get(i).id; break; }
+                    unreadAfter = store.channel(channelId) != null ? store.channel(channelId).lastReadId : null;
+                    adapter.notifyDataSetChanged();
+                }
+                else if (a.equals("Copy message link")) Actions.copy(ChatActivity.this, "Message link", Actions.jumpLink(guildId, channelId, m.id));
+                else if (a.equals("Copy message ID")) Actions.copy(ChatActivity.this, "Message ID", m.id);
+                else if (a.equals("Bookmark") || a.equals("Remove bookmark")) {
+                    m.guildId = m.guildId != null ? m.guildId : guildId;
+                    boolean on = new com.fivecord.Bookmarks(ChatActivity.this).toggle(m);
+                    Toast.makeText(ChatActivity.this, on ? "Bookmarked (find it under Bookmarks on the main screen)" : "Bookmark removed", Toast.LENGTH_SHORT).show();
+                } else if (a.equals("Screenshot")) Screenshot.start(ChatActivity.this, m);
             }
         });
     }
@@ -1368,6 +1508,16 @@ public final class ChatActivity extends Activity {
         Channel c = store.channel(channelId);
         if (c != null && c.isText()) m.add(0, MENU_THREADS, 0, "Threads");
         if (c != null && c.isThread()) m.add(0, MENU_JOIN, 0, c.joined ? "Leave thread" : "Join thread");
+        if (c != null && !c.isPrivate() && !c.isThread()) m.add(0, MENU_INVITE, 0, "Invite people");
+        if (c != null && c.type == Channel.GROUP_DM) {
+            m.add(0, MENU_ADD, 0, "Add friends");
+            m.add(0, MENU_RENAME, 0, "Change group name");
+            m.add(0, MENU_LEAVE, 0, "Leave group");
+        }
+        if (c != null) m.add(0, MENU_MUTE, 0, c.muted ? "Unmute" : "Mute");
+        m.add(0, MENU_UNREAD, 0, "Jump to first unread");
+        m.add(0, MENU_SHOT, 0, "Screenshot");
+        if (canPoll()) m.add(0, MENU_POLL, 0, "Create poll");
         return true;
     }
 
@@ -1378,7 +1528,8 @@ public final class ChatActivity extends Activity {
         return super.onPrepareOptionsMenu(m);
     }
 
-    private static final int MENU_THREADS = 101, MENU_JOIN = 102;
+    private static final int MENU_THREADS = 101, MENU_JOIN = 102, MENU_INVITE = 103, MENU_ADD = 104, MENU_RENAME = 105,
+            MENU_LEAVE = 106, MENU_MUTE = 107, MENU_UNREAD = 108, MENU_SHOT = 109, MENU_POLL = 110;
 
     private void setJoined(final boolean join) {
         String path = "/channels/" + channelId + "/thread-members/@me";
@@ -1459,6 +1610,19 @@ public final class ChatActivity extends Activity {
         if (id == R.id.action_members) { MembersActivity.open(this, channelId, guildId); return true; }
         if (id == MENU_THREADS) { Channel c = store.channel(channelId); if (c != null) ThreadsActivity.open(this, c); return true; }
         if (id == MENU_JOIN) { Channel c = store.channel(channelId); if (c != null) setJoined(!c.joined); return true; }
+        Channel mc = store.channel(channelId);
+        if (id == MENU_INVITE && mc != null) { Actions.createInvite(this, mc); return true; }
+        if (id == MENU_ADD && mc != null) { Actions.pickFriends(this, mc); return true; }
+        if (id == MENU_RENAME && mc != null) { Actions.renameGroup(this, mc); return true; }
+        if (id == MENU_LEAVE && mc != null) { Actions.closeOrLeave(this, mc); return true; }
+        if (id == MENU_MUTE && mc != null) {
+            Actions.mute(this, mc.guildId, mc.id, mc.muted, mc.isPrivate() ? mc.title() : "#" + mc.name);
+            invalidateOptionsMenu();
+            return true;
+        }
+        if (id == MENU_UNREAD) { jumpToUnread(); return true; }
+        if (id == MENU_SHOT) { Screenshot.start(this, null); return true; }
+        if (id == MENU_POLL) { Polls.create(this, channelId); return true; }
         if (id == R.id.action_pins) { SearchActivity.openPins(this, channelId, guildId, REQ_FIND); return true; }
         if (id == R.id.action_search) { SearchActivity.openSearch(this, channelId, guildId, REQ_FIND); return true; }
         if (id == R.id.action_bottom) {
@@ -1541,7 +1705,7 @@ public final class ChatActivity extends Activity {
                 ((TextView) v.findViewById(R.id.content)).setOnTouchListener(LinkTouch.INSTANCE);
             }
             Message m = messages.get(pos);
-            Message prev = pos > 0 ? messages.get(pos - 1) : null;
+            Message prev = shotMode ? shotPrev : pos > 0 ? messages.get(pos - 1) : null;
             v.setTag(m);
             v.findViewById(R.id.avatar).setTag(R.id.tag_message, m);
             v.findViewById(R.id.author).setTag(R.id.tag_message, m);
@@ -1553,7 +1717,11 @@ public final class ChatActivity extends Activity {
             LinearLayout atts = (LinearLayout) v.findViewById(R.id.attachments);
             ImageView avatar = (ImageView) v.findViewById(R.id.avatar);
 
-            boolean grouped = prev != null && m.referenced == null && m.type != 19 && !m.isSystem() && !prev.isSystem()
+            boolean firstNew = unreadAfter != null && !m.pending && Snowflake.compare(m.id, unreadAfter) > 0
+                    && (prev == null ? reachedTop : Snowflake.compare(prev.id, unreadAfter) <= 0)
+                    && !(m.author != null && store.me != null && m.author.id.equals(store.me.id));
+            v.findViewById(R.id.new_divider).setVisibility(firstNew ? View.VISIBLE : View.GONE);
+            boolean grouped = !firstNew && prev != null && m.referenced == null && m.type != 19 && !m.isSystem() && !prev.isSystem()
                     && prev.author != null && m.author != null && prev.author.id.equals(m.author.id)
                     && Snowflake.time(m.id) - Snowflake.time(prev.id) < GROUP_MS;
 

@@ -45,6 +45,7 @@ public final class Store {
         public void onTyping(String channelId) {}
         public void onRelationships() {}
         public void onChannelCounts(String channelId) {}
+        public void onPollVote(String channelId, String messageId, int answerId, String userId, boolean add) {}
     }
 
     /** A friend, blocked user or friend request (Discord "relationship"). */
@@ -104,6 +105,7 @@ public final class Store {
         public final Map<String, String> activities = new HashMap<>();  // user -> activity text
         public String status;                                           // my status, null = unknown
         public String customText, customEmoji;
+        public org.json.JSONObject settings;
     }
 
     public User me;
@@ -127,6 +129,17 @@ public final class Store {
     private final Map<String, String> activities = new HashMap<>();
     /** Friends, blocked users and requests by user id, in arrival order. */
     public final Map<String, Relationship> relationships = new java.util.LinkedHashMap<>();
+    /** Discord's own user settings (privacy etc.) as last received; never null. */
+    public org.json.JSONObject settings = new org.json.JSONObject();
+
+    public void settingsUpdate(org.json.JSONObject changed) {
+        java.util.Iterator<String> it = changed.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            try { settings.put(k, changed.get(k)); } catch (Exception ignored) {}
+        }
+    }
+
     /** My own status (online / idle / dnd / invisible) and custom status. */
     public String myStatus = "online";
     public String myCustomText, myCustomEmoji;
@@ -161,6 +174,7 @@ public final class Store {
         presences.clear();
         activities.clear();
         myStatus = "online";
+        settings = new org.json.JSONObject();
         myCustomText = myCustomEmoji = null;
         openChannelId = null;
         state = ConnState.DISCONNECTED;
@@ -196,6 +210,7 @@ public final class Store {
         presences.putAll(r.presences);
         activities.putAll(r.activities);
         if (r.status != null) { myStatus = r.status; myCustomText = r.customText; myCustomEmoji = r.customEmoji; }
+        if (r.settings != null) settings = r.settings;
         ready = true;
         if (!cached) {
             state = ConnState.CONNECTED;
@@ -625,6 +640,41 @@ public final class Store {
             c.mentionCount = Math.max(0, mentionCount);
             for (Listener l : listeners) l.onUnreadChanged();
         }
+    }
+
+    public void pollVote(String channelId, String messageId, int answerId, String userId, boolean add) {
+        for (Listener l : listeners) l.onPollVote(channelId, messageId, answerId, userId, add);
+    }
+
+    /** Mute state changed (by us or another client): applies to the guild or one channel. */
+    public void setMuted(String guildId, String channelId, boolean muted) {
+        if (channelId != null) {
+            if (muted) mutedChannels.put(channelId, true); else mutedChannels.remove(channelId);
+            Channel c = channelMap.get(channelId);
+            if (c != null) c.muted = muted;
+        } else if (guildId != null) {
+            if (muted) mutedGuilds.put(guildId, true); else mutedGuilds.remove(guildId);
+            Guild g = guildMap.get(guildId);
+            if (g != null) g.muted = muted;
+        }
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onUnreadChanged(); }
+    }
+
+    /** Group DM members joined or left (CHANNEL_RECIPIENT_ADD / REMOVE). */
+    public void recipient(String channelId, User u, boolean added) {
+        Channel c = channelMap.get(channelId);
+        if (c == null || u == null) return;
+        for (int i = c.recipients.size() - 1; i >= 0; i--) if (c.recipients.get(i).id.equals(u.id)) c.recipients.remove(i);
+        if (added) c.recipients.add(u);
+        for (Listener l : listeners) l.onChannelsChanged(null);
+    }
+
+    /** Mark unread: move the read marker back to just before a message. */
+    public void markUnreadFrom(String channelId, String beforeId) {
+        Channel c = channelMap.get(channelId);
+        if (c == null) return;
+        c.lastReadId = beforeId;
+        for (Listener l : listeners) l.onUnreadChanged();
     }
 
     /** Locally mark a channel read (after we ack it). */

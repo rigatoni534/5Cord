@@ -5,6 +5,13 @@
     android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="2dp"
     android:paddingBottom="2dp">
 
+    <!-- "NEW" line above the first unread message -->
+    <TextView android:id="@+id/new_divider" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:background="@drawable/new_divider" android:gravity="right|center_vertical"
+        android:text="NEW" android:textColor="#FFF23F43" android:textSize="11sp"
+        android:textStyle="bold" android:visibility="gone" />
+
     <TextView android:id="@+id/reply" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:ellipsize="end" android:singleLine="true" android:textColor="@color/text_muted"

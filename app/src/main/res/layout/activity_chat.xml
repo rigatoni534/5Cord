@@ -10,7 +10,7 @@
 
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1">
-        <ListView android:id="@+id/messages" android:layout_width="match_parent"
+        <com.fivecord.ui.SwipeListView android:id="@+id/messages" android:layout_width="match_parent"
             android:layout_height="match_parent" android:cacheColorHint="@android:color/transparent"
             android:divider="@null" android:stackFromBottom="true"
             android:transcriptMode="normal" android:paddingBottom="6dp" android:clipToPadding="false" />
@@ -49,6 +49,11 @@
             android:layout_height="wrap_content" android:layout_weight="1"
             android:ellipsize="end" android:singleLine="true"
             android:textColor="@color/text_muted" android:textSize="14sp" />
+        <TextView android:id="@+id/mode_ping" android:layout_width="wrap_content"
+            android:layout_height="44dp" android:gravity="center" android:paddingLeft="10dp"
+            android:paddingRight="10dp" android:background="?android:attr/selectableItemBackground"
+            android:fontFamily="sans-serif-medium" android:textSize="14sp" android:visibility="gone"
+            android:contentDescription="Mention the author" />
         <ImageButton android:id="@+id/mode_cancel" android:layout_width="48dp"
             android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Cancel" android:src="@drawable/mi_close" android:tint="@color/text_muted" />

@@ -77,7 +77,7 @@ public final class Gateway {
     private WebSocket ws;
     private int gen;
     private String token;
-    private String sessionId;
+    private volatile String sessionId;
     private String resumeUrl;
     private long seq = -1;
     private long hbInterval;
@@ -700,6 +700,35 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() { store.presenceUpdate(uid, status, act); } });
                 break;
             }
+            case "USER_GUILD_SETTINGS_UPDATE": {
+                final String gid = User.str(d, "guild_id");
+                final boolean gm = isMuted(d);
+                final List<String[]> ov = new ArrayList<>();
+                JSONArray co = d.optJSONArray("channel_overrides");
+                if (co != null) for (int i = 0; i < co.length(); i++) {
+                    JSONObject c = co.optJSONObject(i);
+                    if (c != null) ov.add(new String[]{ c.optString("channel_id"), isMuted(c) ? "1" : "" });
+                }
+                main.post(new Runnable() { @Override public void run() {
+                    if (gid != null) store.setMuted(gid, null, gm);
+                    for (String[] o : ov) store.setMuted(gid, o[0], !o[1].isEmpty());
+                }});
+                break;
+            }
+            case "CHANNEL_RECIPIENT_ADD": case "CHANNEL_RECIPIENT_REMOVE": {
+                final String cid = User.str(d, "channel_id");
+                final User u = User.parse(d.optJSONObject("user"));
+                final boolean add = t.equals("CHANNEL_RECIPIENT_ADD");
+                if (cid != null && u != null) main.post(new Runnable() { @Override public void run() { store.recipient(cid, u, add); } });
+                break;
+            }
+            case "MESSAGE_POLL_VOTE_ADD": case "MESSAGE_POLL_VOTE_REMOVE": {
+                final String cid = User.str(d, "channel_id"), mid = User.str(d, "message_id"), uid = User.str(d, "user_id");
+                final int aid = d.optInt("answer_id");
+                final boolean add = t.endsWith("ADD");
+                if (cid != null && mid != null) main.post(new Runnable() { @Override public void run() { store.pollVote(cid, mid, aid, uid, add); } });
+                break;
+            }
             case "CHANNEL_MEMBER_COUNT_UPDATE": {
                 final String gid = User.str(d, "guild_id"), cid = User.str(d, "channel_id");
                 final int mc = d.optInt("member_count", -1), pc = d.optInt("presence_count", -1);
@@ -735,6 +764,8 @@ public final class Gateway {
                 break;
             }
             case "USER_SETTINGS_UPDATE": {
+                final JSONObject changed = d;
+                main.post(new Runnable() { @Override public void run() { store.settingsUpdate(changed); } });
                 if (!d.has("status") && !d.has("custom_status")) break;
                 final String status = User.str(d, "status");
                 final String[] cs = customStatus(d);
@@ -772,6 +803,18 @@ public final class Gateway {
             default:
         }
     }
+
+    /** muted, unless a timed mute has already ended. */
+    static boolean isMuted(JSONObject o) {
+        if (!o.optBoolean("muted", false)) return false;
+        JSONObject mc = o.optJSONObject("mute_config");
+        String end = mc != null ? User.str(mc, "end_time") : null;
+        if (end == null) return true;
+        long t = com.fivecord.util.TimeFmt.parseIso(end);
+        return t <= 0 || t > System.currentTimeMillis();
+    }
+
+    public String sessionId() { return sessionId; }
 
     /** The "all" pseudo-session carries the status other people see (changed here or elsewhere). */
     private void sessionsReplace(JSONArray sa) {
@@ -880,7 +923,8 @@ public final class Gateway {
         JSONObject us = d.optJSONObject("user_settings");
         if (us != null) {
             JSONObject t = new JSONObject();
-            for (String k : new String[] { "guild_folders", "guild_positions", "status", "custom_status" }) if (us.has(k)) t.put(k, us.get(k));
+            for (String k : new String[] { "guild_folders", "guild_positions", "status", "custom_status",
+                    "default_guilds_restricted", "friend_source_flags", "explicit_content_filter", "restricted_guilds" }) if (us.has(k)) t.put(k, us.get(k));
             o.put("user_settings", t);
         }
         JSONArray ga = d.optJSONArray("guilds");
@@ -967,11 +1011,11 @@ public final class Gateway {
             JSONObject e = gs.optJSONObject(i);
             if (e == null) continue;
             String gid = User.str(e, "guild_id");
-            if (gid != null && e.optBoolean("muted", false)) r.mutedGuilds.put(gid, true);
+            if (gid != null && isMuted(e)) r.mutedGuilds.put(gid, true);
             JSONArray ov = e.optJSONArray("channel_overrides");
             if (ov != null) for (int j = 0; j < ov.length(); j++) {
                 JSONObject c = ov.optJSONObject(j);
-                if (c != null && c.optBoolean("muted", false)) r.mutedChannels.put(c.optString("channel_id"), true);
+                if (c != null && isMuted(c)) r.mutedChannels.put(c.optString("channel_id"), true);
             }
         }
 
@@ -990,6 +1034,7 @@ public final class Gateway {
         }
 
         JSONObject us = d.optJSONObject("user_settings");
+        if (us != null) r.settings = us;
         if (us != null && us.has("status")) {
             r.status = User.str(us, "status");
             String[] cs = customStatus(us);

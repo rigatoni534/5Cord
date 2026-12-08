@@ -19,6 +19,13 @@ ICONS = [
     "reply", "edit", "delete", "content_copy", "tag", "play_arrow", "gif", "account_circle",
     "share", "chevron_right", "subdirectory_arrow_right", "add", "campaign", "star",
     "volume_up", "chat_bubble_outline", "link", "logout", "check", "label", "notifications",
+    # v3
+    "palette", "notifications_off", "storage", "tune", "info", "security", "bookmark",
+    "bookmark_border", "screenshot", "forward", "mark_chat_read", "mark_chat_unread",
+    "alternate_email", "poll", "group_add", "exit_to_app", "sticky_note_2", "schedule",
+    "folder", "visibility_off", "mic", "pause", "save_alt", "image", "flash_on", "manage_accounts",
+    "keyboard_arrow_down", "playlist_add_check", "crop_free", "add_link", "badge", "smartphone",
+    "dashboard", "radio_button_unchecked", "check_circle", "drag_handle", "notifications_active",
 ]
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "drawable")

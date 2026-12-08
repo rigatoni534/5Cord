@@ -52,7 +52,36 @@ public final class LinkTouch implements View.OnTouchListener {
         return spans.length == 0 ? null : spans[0];
     }
 
+    private static final java.util.regex.Pattern CHANNEL_LINK = java.util.regex.Pattern.compile(
+            "^https?://(?:(?:canary|ptb|www)\\.)?discord(?:app)?\\.com/channels/(@me|\\d+)/(\\d+)(?:/(\\d+))?/?$");
+
+    /** discord.com/channels/... and invite links open inside 5Cord; everything else in a browser. */
     public static void open(Context ctx, String url) {
+        if (ctx instanceof android.app.Activity && url != null && openInApp((android.app.Activity) ctx, url)) return;
+        openExternal(ctx, url);
+    }
+
+    static boolean openInApp(android.app.Activity act, String url) {
+        java.util.regex.Matcher m = CHANNEL_LINK.matcher(url);
+        if (m.find()) {
+            com.fivecord.App app = com.fivecord.App.get(act);
+            String gid = "@me".equals(m.group(1)) ? null : m.group(1);
+            com.fivecord.model.Channel c = app.store.channel(m.group(2));
+            if (c == null) {
+                Toast.makeText(act, "You can't see that channel (or it isn't loaded yet)", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            Intent i = com.fivecord.ui.ChatActivity.intent(act, c.id, gid != null ? gid : c.guildId, c.title());
+            if (m.group(3) != null) i.putExtra("jump_to", m.group(3));
+            act.startActivity(i);
+            return true;
+        }
+        String code = com.fivecord.ui.Actions.inviteCodeFromLink(url);
+        if (code != null) { com.fivecord.ui.Actions.openInvite(act, code); return true; }
+        return false;
+    }
+
+    public static void openExternal(Context ctx, String url) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

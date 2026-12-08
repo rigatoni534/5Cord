@@ -30,6 +30,7 @@ public final class Message {
     public Message referenced;     // replied-to message (shallow)
     public String nonce;
     public boolean pending;        // local echo while sending
+    public Poll poll;
     /** Cached rendered content, built lazily by the adapter. */
     public CharSequence rendered;
 
@@ -51,6 +52,7 @@ public final class Message {
             }
         }
         m.content = o.optString("content", "");
+        m.poll = Poll.parse(o.optJSONObject("poll"));
         m.editedTimestamp = User.str(o, "edited_timestamp");
         m.mentionEveryone = o.optBoolean("mention_everyone", false);
         m.nonce = User.str(o, "nonce");

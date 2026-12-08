@@ -62,6 +62,41 @@ public final class Prefs {
     public boolean dataSaver() { return sp.getBoolean("data_saver", false); }
     public void setDataSaver(boolean b) { sp.edit().putBoolean("data_saver", b).apply(); }
 
+    // ---- chat ----------------------------------------------------------------------------
+
+    /** Swipe a message to the left to reply to it. */
+    public boolean swipeReply() { return sp.getBoolean("swipe_reply", true); }
+    public void setSwipeReply(boolean b) { sp.edit().putBoolean("swipe_reply", b).apply(); }
+
+    /** Replies mention (ping) the author by default; can be toggled per reply. */
+    public boolean replyPing() { return sp.getBoolean("reply_ping", true); }
+    public void setReplyPing(boolean b) { sp.edit().putBoolean("reply_ping", b).apply(); }
+
+    /** Tell others when I'm typing (5Cord-only switch to hide it). */
+    public boolean sendTyping() { return sp.getBoolean("send_typing", true); }
+    public void setSendTyping(boolean b) { sp.edit().putBoolean("send_typing", b).apply(); }
+
+    /** Developer mode: "Copy ID" in menus. */
+    public boolean copyIds() { return sp.getBoolean("copy_ids", false); }
+    public void setCopyIds(boolean b) { sp.edit().putBoolean("copy_ids", b).apply(); }
+
+    /** Folded channel categories (ids). */
+    public java.util.Set<String> collapsed() { return new java.util.HashSet<>(sp.getStringSet("collapsed", new java.util.HashSet<String>())); }
+    public void setCollapsed(java.util.Set<String> s) { sp.edit().putStringSet("collapsed", new java.util.HashSet<>(s)).apply(); }
+
+    // ---- notifications (5Cord extras) ----------------------------------------------------
+
+    /** Quiet hours: notifications arrive silently between start and end (minutes of the day). */
+    public boolean quietHours() { return sp.getBoolean("quiet_on", false); }
+    public void setQuietHours(boolean b) { sp.edit().putBoolean("quiet_on", b).apply(); }
+    public int quietStart() { return sp.getInt("quiet_start", 22 * 60); }
+    public int quietEnd() { return sp.getInt("quiet_end", 7 * 60); }
+    public void setQuietRange(int start, int end) { sp.edit().putInt("quiet_start", start).putInt("quiet_end", end).apply(); }
+
+    /** Keyword alerts: comma-separated words that notify even without a mention. */
+    public String keywords() { return sp.getString("keywords", ""); }
+    public void setKeywords(String k) { sp.edit().putString("keywords", k).apply(); }
+
     // ---- accounts ----------------------------------------------------------------
 
     /** Saved accounts as JSON: [{id, username, global_name, avatar, token}]. */

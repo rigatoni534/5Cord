@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private float density;
     /** Sentinel row at the top of the DM list that opens Friends. */
     private static final Channel FRIENDS_ROW = new Channel();
+    public static final String EXTRA_GUILD = "guild";
     static { FRIENDS_ROW.id = "friends"; FRIENDS_ROW.type = -1; FRIENDS_ROW.name = "Friends"; }
 
     @Override protected void onCreate(Bundle b) {
@@ -66,17 +67,47 @@ public final class MainActivity extends Activity {
         guildList.setAdapter(guildAdapter);
         channelList.setAdapter(channelAdapter);
         selectedGuild = app.prefs.lastGuild();
+        if (getIntent().hasExtra(EXTRA_GUILD)) selectedGuild = getIntent().getStringExtra(EXTRA_GUILD);
+
+        // "+" under the servers: create one or join with an invite (as on Discord)
+        View add = LayoutInflater.from(this).inflate(R.layout.item_guild, guildList, false);
+        ImageView addIcon = (ImageView) add.findViewById(R.id.icon);
+        addIcon.setImageDrawable(Icons.get(this, R.drawable.mi_add, 0xFF23A55A, 26));
+        addIcon.setScaleType(ImageView.ScaleType.CENTER);
+        add.setContentDescription("Add a server");
+        add.setTag("add_server");
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { Actions.addServer(MainActivity.this); }
+        });
+        guildList.addFooterView(add, null, true);
 
         guildList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
+                if (pos >= guildAdapter.getCount()) return; // footer
                 Guild g = pos == 0 ? null : guildAdapter.getItem(pos);
                 selectGuild(g == null ? null : g.id);
+            }
+        });
+        guildList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
+                if (pos <= 0 || pos >= guildAdapter.getCount()) return false;
+                guildMenu(guildAdapter.getItem(pos));
+                return true;
+            }
+        });
+        channelList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
+                Channel c = channelAdapter.getItem(pos);
+                if (c == null || c == FRIENDS_ROW || c.type == Channel.GUILD_CATEGORY) return false;
+                channelMenu(c);
+                return true;
             }
         });
         channelList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 Channel c = channelAdapter.getItem(pos);
-                if (c == null || c.type == Channel.GUILD_CATEGORY) return;
+                if (c != null && c.type == Channel.GUILD_CATEGORY) { toggleCategory(c); return; }
+                if (c == null) return;
                 if (c == FRIENDS_ROW) { startActivity(new Intent(MainActivity.this, FriendsActivity.class)); return; }
                 if (c.isForum()) ThreadsActivity.open(MainActivity.this, c);
                 else ChatActivity.open(MainActivity.this, c);
@@ -84,6 +115,83 @@ public final class MainActivity extends Activity {
         });
         app.connectIfLoggedIn();
         if (b == null) Updater.autoCheck(this);
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.hasExtra(EXTRA_GUILD) && store != null) selectGuild(i.getStringExtra(EXTRA_GUILD));
+    }
+
+    // ---- long-press menus ------------------------------------------------------------
+
+    private void guildMenu(final Guild g) {
+        final boolean devMode = app.prefs.copyIds();
+        BottomSheet sh = new BottomSheet(this).title(g.name);
+        sh.add(R.drawable.mi_mark_chat_read, "Mark as read");
+        sh.add(R.drawable.mi_person_add, "Invite people");
+        sh.add(g.muted ? R.drawable.mi_notifications : R.drawable.mi_notifications_off, g.muted ? "Unmute server" : "Mute server");
+        sh.add(R.drawable.mi_badge, "Change nickname");
+        if (devMode) sh.add(R.drawable.mi_content_copy, "Copy server ID");
+        if (store.me == null || !store.me.id.equals(g.ownerId)) sh.add(R.drawable.mi_exit_to_app, "Leave server");
+        sh.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String a) {
+                switch (a) {
+                    case "Mark as read": Actions.markGuildRead(MainActivity.this, g); break;
+                    case "Invite people": {
+                        Channel c = Actions.inviteChannel(store, g);
+                        if (c != null) Actions.createInvite(MainActivity.this, c);
+                        break;
+                    }
+                    case "Mute server": case "Unmute server": Actions.mute(MainActivity.this, g.id, null, g.muted, g.name); break;
+                    case "Change nickname": Actions.changeNick(MainActivity.this, g); break;
+                    case "Copy server ID": Actions.copy(MainActivity.this, "Server ID", g.id); break;
+                    case "Leave server": Actions.leaveGuild(MainActivity.this, g); break;
+                    default:
+                }
+            }
+        });
+    }
+
+    private void channelMenu(final Channel c) {
+        BottomSheet sh = new BottomSheet(this).title(c.isPrivate() ? c.title() : "#" + c.name);
+        if (c.isUnread() || c.mentionCount > 0) sh.add(R.drawable.mi_mark_chat_read, "Mark as read");
+        sh.add(c.muted ? R.drawable.mi_notifications : R.drawable.mi_notifications_off, c.muted ? "Unmute" : "Mute");
+        if (c.type == Channel.GROUP_DM) {
+            sh.add(R.drawable.mi_group_add, "Add friends");
+            sh.add(R.drawable.mi_edit, "Change group name");
+            sh.add(R.drawable.mi_exit_to_app, "Leave group");
+        } else if (c.type == Channel.DM) {
+            sh.add(R.drawable.mi_person, "Profile");
+            sh.add(R.drawable.mi_close, "Close DM");
+        } else {
+            if (c.isText() || c.isForum()) sh.add(R.drawable.mi_person_add, "Invite people");
+            sh.add(R.drawable.mi_link, "Copy link");
+        }
+        if (app.prefs.copyIds()) sh.add(R.drawable.mi_content_copy, "Copy channel ID");
+        sh.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String a) {
+                switch (a) {
+                    case "Mark as read": Actions.markRead(MainActivity.this, c); break;
+                    case "Mute": case "Unmute": Actions.mute(MainActivity.this, c.guildId, c.id, c.muted, c.isPrivate() ? c.title() : "#" + c.name); break;
+                    case "Add friends": Actions.pickFriends(MainActivity.this, c); break;
+                    case "Change group name": Actions.renameGroup(MainActivity.this, c); break;
+                    case "Leave group": case "Close DM": Actions.closeOrLeave(MainActivity.this, c); break;
+                    case "Profile": if (!c.recipients.isEmpty()) ProfileSheet.show(MainActivity.this, c.recipients.get(0), null); break;
+                    case "Invite people": Actions.createInvite(MainActivity.this, c); break;
+                    case "Copy link": Actions.copy(MainActivity.this, "Link", Actions.jumpLink(c.guildId, c.id, null)); break;
+                    case "Copy channel ID": Actions.copy(MainActivity.this, "Channel ID", c.id); break;
+                    default:
+                }
+            }
+        });
+    }
+
+    /** Tap a category to fold it away (remembered on this phone). */
+    private void toggleCategory(Channel cat) {
+        java.util.Set<String> s = app.prefs.collapsed();
+        if (!s.remove(cat.id)) s.add(cat.id);
+        app.prefs.setCollapsed(s);
+        refreshChannels();
     }
 
     private final Store.Listener listener = new Store.Listener() {
@@ -146,6 +254,17 @@ public final class MainActivity extends Activity {
                 app.gateway.requestMembers(g.id, Collections.singletonList(store.me.id));
             }
             rows = g.unavailable ? new ArrayList<Channel>() : store.channelRows(g);
+            // folded categories keep only their unread / mentioned channels, like Discord
+            java.util.Set<String> folded = app.prefs.collapsed();
+            if (!folded.isEmpty()) {
+                List<Channel> kept = new ArrayList<>();
+                boolean inFolded = false;
+                for (Channel c : rows) {
+                    if (c.type == Channel.GUILD_CATEGORY) { inFolded = folded.contains(c.id); kept.add(c); continue; }
+                    if (!inFolded || (!c.muted && c.isUnread()) || c.mentionCount > 0) kept.add(c);
+                }
+                rows = kept;
+            }
         }
         channelAdapter.set(rows);
         if (rows.size() > (g == null && store.ready ? 1 : 0)) empty.setVisibility(View.GONE);
@@ -191,6 +310,11 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this, SettingsActivity.class));
             return true;
         }
+        if (item.getItemId() == R.id.action_search) { Switcher.open(this); return true; }
+        if (item.getItemId() == R.id.action_mentions) { startActivity(new Intent(this, MentionsActivity.class)); return true; }
+        if (item.getItemId() == R.id.action_new_group) { Actions.pickFriends(this, null); return true; }
+        if (item.getItemId() == R.id.action_screenshot) { Screenshot.raw(this); return true; }
+        if (item.getItemId() == R.id.action_bookmarks) { startActivity(new Intent(this, BookmarksActivity.class)); return true; }
         if (item.getItemId() == R.id.action_profile) {
             if (store.me != null) StatusSheet.show(this);
             return true;
@@ -257,7 +381,7 @@ public final class MainActivity extends Activity {
         @Override public int getCount() { return rows.size(); }
         @Override public Channel getItem(int p) { return rows.get(p); }
         @Override public long getItemId(int p) { return p; }
-        @Override public boolean isEnabled(int p) { return rows.get(p).type != Channel.GUILD_CATEGORY; }
+        @Override public boolean isEnabled(int p) { return true; }
         @Override public int getViewTypeCount() { return 1; }
         @Override public boolean areAllItemsEnabled() { return false; }
 
@@ -294,6 +418,9 @@ public final class MainActivity extends Activity {
                 v.setPadding((int) (12 * density), (int) (14 * density), (int) (12 * density), 0);
                 name.setText(c.name == null ? "" : c.name.toUpperCase(java.util.Locale.ROOT));
                 name.setTextSize(13);
+                boolean folded = app.prefs.collapsed().contains(c.id);
+                Icons.left(name, folded ? R.drawable.mi_chevron_right : R.drawable.mi_keyboard_arrow_down, getResources().getColor(R.color.text_muted), 16);
+                name.setCompoundDrawablePadding((int) (2 * density));
                 name.setTypeface(null, Typeface.BOLD);
                 name.setTextColor(getResources().getColor(R.color.text_muted));
                 sub.setVisibility(View.GONE);

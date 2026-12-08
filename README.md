@@ -49,6 +49,36 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Member lists for servers (Discord's lazy member list) and group DMs. Tap
   anyone for their profile. You can edit your own profile.
 
+**New in 3.0**
+- Swipe a message left to reply, with an @ ON/OFF switch for pinging the author.
+- Polls: see results, vote, and create your own. Invite links show a card
+  with the server's name and online count, and a Join button.
+- Forward messages, copy message links, mark as unread, and a NEW line that
+  shows where you stopped reading, plus "jump to first unread".
+- Group DMs: create one, add or remove people, rename it, leave it. Close DMs.
+- Servers: create one, join with an invite link, invite people, change your
+  nickname, leave. Mute servers and channels for 15 minutes up to "until I
+  turn it back on". Mark a whole server as read. Collapse categories.
+- Mentions inbox, a quick switcher to jump to any channel, DM or server, notes
+  on users, spoiler pictures, and Developer mode (Copy ID).
+- Animated stickers: Discord's built-in Lottie stickers, APNG and GIF
+  stickers all play. GIFs and GIF links play and loop in chat.
+- Online and member counts in the channel header.
+- Settings are now grouped into categories: Account, Privacy & Safety,
+  Appearance, Chat, Notifications, Data & Storage, Advanced and About. Privacy
+  covers who can DM you and who can send friend requests.
+
+**Only in 5Cord**
+- Screenshots: pick messages and get a clean picture of just those (with an
+  option to hide names and profile pictures), or capture the raw screen. Save
+  it, share it, or send it in the chat.
+- Bookmarks: save messages on your phone and come back to them.
+- Keyword alerts: get notified when a message contains words you choose.
+- Quiet hours: notifications arrive silently between the times you pick.
+- Data saver: on mobile data, pictures load only when you tap them and GIFs
+  don't play.
+- Hide that you're typing.
+
 **Friends and status**
 - Friends: Online, All, Pending and Blocked tabs. Accept, ignore or cancel
   requests, remove or block, add someone by username, and message them.
@@ -143,12 +173,16 @@ app/src/main/java/com/fivecord/
   App.java            app wiring, lifecycle, accounts, logout
   Store.java          in-memory state (main thread only)
   OfflineCache.java   saved READY + latest messages per channel (gzip, per account)
+  Bookmarks.java      local bookmarks (per account)
   net/  Tls, CompositeTrustManager, Http, Api (rate limits), Gateway
-  model/ User, Guild, Channel, Role, Overwrite, Message, Attachment
+  model/ User, Guild, Channel, Role, Overwrite, Message, Attachment, Poll, Sticker
   ui/   Login (password/2FA/token), Main, Chat, Threads, Search, Members,
-        Friends, StatusSheet, ProfileSheet, EmojiPicker, BottomSheet, Settings
+        Friends, StatusSheet, ProfileSheet, EmojiPicker, BottomSheet, Settings,
+        Actions (server/channel/DM actions), Switcher, Mentions, Bookmarks,
+        Polls, InviteCard, Screenshot, SwipeListView
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
-  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look
+  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net
+  util/anim/ Lottie, APNG and GIF players (one shared render thread), VideoLoop (GIF links)
 tools/make_icons.py   fetches Google Material Icons into res/drawable/mi_*.xml
 ```
