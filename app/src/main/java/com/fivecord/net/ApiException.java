@@ -7,6 +7,8 @@ public class ApiException extends IOException {
     public final int status;
     /** Discord JSON error code if present. */
     public final int code;
+    /** Raw response body for HTTP errors (field errors, captcha requests), or null. */
+    public String body;
 
     public ApiException(int status, int code, String message) {
         super(message);

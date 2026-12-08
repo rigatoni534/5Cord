@@ -75,6 +75,7 @@ public final class StatusSheet {
         sheet.add(R.drawable.mi_people, "Friends");
         sheet.add(R.drawable.mi_account_circle, "View profile");
         sheet.add(R.drawable.mi_edit, "Edit profile");
+        sheet.add(R.drawable.mi_group, "Switch account");
         sheet.show(new BottomSheet.OnPick() {
             @Override public void onPick(String label) {
                 for (int i = 0; i < LABELS.length; i++) if (LABELS[i].equals(label)) { setStatus(act, STATUSES[i]); return; }
@@ -83,6 +84,39 @@ public final class StatusSheet {
                 else if (label.equals("Friends")) act.startActivity(new android.content.Intent(act, FriendsActivity.class));
                 else if (label.equals("View profile")) ProfileSheet.show(act, store.me, null);
                 else if (label.equals("Edit profile")) act.startActivity(new android.content.Intent(act, EditProfileActivity.class));
+                else if (label.equals("Switch account")) accounts(act);
+            }
+        });
+    }
+
+    /** Saved accounts: tap one to switch, or add another. */
+    public static void accounts(final Activity act) {
+        final App app = App.get(act);
+        final java.util.Map<String, String> tokens = new java.util.HashMap<>();
+        BottomSheet sheet = new BottomSheet(act).title("Accounts");
+        String current = app.accountId();
+        for (org.json.JSONObject a : app.accounts()) {
+            String name = a.optString("global_name", "");
+            String user = a.optString("username", "?");
+            String label = (name.isEmpty() ? user : name + " (" + user + ")");
+            boolean isCurrent = a.optString("id").equals(current);
+            if (isCurrent) label += " · current";
+            tokens.put(label, isCurrent ? null : a.optString("token"));
+            sheet.add(isCurrent ? R.drawable.mi_check : R.drawable.mi_account_circle, label);
+        }
+        sheet.add(R.drawable.mi_person_add, "Add an account");
+        sheet.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String label) {
+                if (label.equals("Add an account")) {
+                    act.startActivity(new android.content.Intent(act, LoginActivity.class).putExtra(LoginActivity.EXTRA_ADD_ACCOUNT, true));
+                    return;
+                }
+                String tok = tokens.get(label);
+                if (tok == null) return;
+                app.switchAccount(tok);
+                android.content.Intent i = new android.content.Intent(act, MainActivity.class);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                act.startActivity(i);
             }
         });
     }

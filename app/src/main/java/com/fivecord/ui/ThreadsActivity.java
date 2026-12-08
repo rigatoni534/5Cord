@@ -55,6 +55,10 @@ import java.util.Set;
  * Also where new posts / threads are started.
  */
 public final class ThreadsActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final String EXTRA_CHANNEL = "channel_id";
     private static final int PAGE = 25;
     /** Discord's thread permissions. */

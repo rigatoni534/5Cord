@@ -109,6 +109,8 @@ public final class Store {
     public ConnState state = ConnState.DISCONNECTED;
     public String stateDetail;
     public boolean ready;
+    /** Showing the offline copy of the last READY until the live one arrives. */
+    public boolean fromCache;
     public final List<Guild> guilds = new ArrayList<>();
     public final List<Channel> privates = new ArrayList<>();
     private final Map<String, Guild> guildMap = new HashMap<>();
@@ -145,6 +147,7 @@ public final class Store {
     public void clear() {
         me = null;
         ready = false;
+        fromCache = false;
         guilds.clear();
         privates.clear();
         guildMap.clear();
@@ -165,7 +168,13 @@ public final class Store {
 
     // ---- gateway application ------------------------------------------
 
-    public void applyReady(ReadyData r) {
+    /** The saved READY: same as a live one, but the connection state stays as it is. */
+    public void applyCached(ReadyData r) { applyReady(r, true); }
+
+    public void applyReady(ReadyData r) { applyReady(r, false); }
+
+    private void applyReady(ReadyData r, boolean cached) {
+        fromCache = cached;
         me = r.me;
         guilds.clear();
         privates.clear();
@@ -187,8 +196,10 @@ public final class Store {
         activities.putAll(r.activities);
         if (r.status != null) { myStatus = r.status; myCustomText = r.customText; myCustomEmoji = r.customEmoji; }
         ready = true;
-        state = ConnState.CONNECTED;
-        stateDetail = null;
+        if (!cached) {
+            state = ConnState.CONNECTED;
+            stateDetail = null;
+        }
         for (Listener l : listeners) { l.onStateChanged(); l.onGuildsChanged(); l.onUnreadChanged(); l.onRelationships(); }
     }
 

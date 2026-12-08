@@ -38,6 +38,10 @@ import java.util.Locale;
  * Nothing is sent without pressing Send.
  */
 public final class ShareActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private App app;
     private Store store;
     private final List<Channel> all = new ArrayList<>(), shown = new ArrayList<>();

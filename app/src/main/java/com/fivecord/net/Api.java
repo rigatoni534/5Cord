@@ -207,7 +207,9 @@ public final class Api {
                 dcode = o.optInt("code", 0);
                 msg = o.optString("message", msg);
             } catch (Exception ignored) {}
-            throw new ApiException(code, dcode, msg);
+            ApiException ex = new ApiException(code, dcode, msg);
+            ex.body = text;
+            throw ex;
         }
     }
 

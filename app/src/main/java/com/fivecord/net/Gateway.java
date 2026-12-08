@@ -62,6 +62,8 @@ public final class Gateway {
         void onAuthFailed();
         /** Main thread: a message arrived (for notifications). */
         void onMessage(Message m);
+        /** Gateway thread: a trimmed READY worth saving for offline use. Don't block. */
+        void onReadyForCache(String userId, JSONObject trimmed);
     }
 
     private final Context ctx;
@@ -469,7 +471,7 @@ public final class Gateway {
                 break;
             case "GUILD_CREATE": {
                 final Guild g = Guild.parse(d);
-                findSelfMember(g, d.optJSONArray("members"));
+                if (myId != null) findSelfMember(g, d.optJSONArray("members"), myId);
                 main.post(new Runnable() { @Override public void run() { store.guildCreate(g); } });
                 break;
             }
@@ -830,12 +832,72 @@ public final class Gateway {
     }
 
     private void onReady(JSONObject d) {
-        final Store.ReadyData r = new Store.ReadyData();
         sessionId = d.optString("session_id", null);
         resumeUrl = User.str(d, "resume_gateway_url");
         backoff = 1000;
-        r.me = User.parse(d.optJSONObject("user"));
+        final Store.ReadyData r = parseReady(d);
         myId = r.me != null ? r.me.id : null;
+        if (myId != null) {
+            try { events.onReadyForCache(myId, trimForCache(d, myId)); } catch (Exception e) { Log.w(TAG, "cache", e); }
+        }
+        main.post(new Runnable() { @Override public void run() { store.applyReady(r); } });
+    }
+
+    /**
+     * READY without the parts that go stale or are big (member lists, presences, voice) and
+     * without the session id: enough to show servers, channels and DMs offline.
+     */
+    public static JSONObject trimForCache(JSONObject d, String myId) throws Exception {
+        JSONObject o = new JSONObject();
+        for (String k : new String[] { "user", "users", "private_channels", "relationships", "read_state", "user_guild_settings" }) {
+            if (d.has(k)) o.put(k, d.get(k));
+        }
+        JSONObject us = d.optJSONObject("user_settings");
+        if (us != null) {
+            JSONObject t = new JSONObject();
+            for (String k : new String[] { "guild_folders", "guild_positions", "status", "custom_status" }) if (us.has(k)) t.put(k, us.get(k));
+            o.put("user_settings", t);
+        }
+        JSONArray ga = d.optJSONArray("guilds");
+        JSONArray merged = d.optJSONArray("merged_members");
+        JSONArray out = new JSONArray();
+        if (ga != null) for (int i = 0; i < ga.length(); i++) {
+            JSONObject go = ga.optJSONObject(i);
+            if (go == null) continue;
+            JSONObject g = new JSONObject();
+            java.util.Iterator<String> it = go.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (k.equals("members") || k.equals("presences") || k.equals("voice_states") || k.equals("activity_instances")
+                        || k.equals("stage_instances") || k.equals("guild_scheduled_events") || k.equals("embedded_activities")) continue;
+                g.put(k, go.get(k));
+            }
+            JSONObject self = selfMemberJson(go.optJSONArray("members"), myId);
+            if (self == null && merged != null && i < merged.length()) self = selfMemberJson(merged.optJSONArray(i), myId);
+            if (self != null) g.put("members", new JSONArray().put(self));
+            out.put(g);
+        }
+        o.put("guilds", out);
+        return o;
+    }
+
+    private static JSONObject selfMemberJson(JSONArray members, String myId) {
+        if (members == null) return null;
+        for (int j = 0; j < members.length(); j++) {
+            JSONObject m = members.optJSONObject(j);
+            if (m == null) continue;
+            JSONObject u = m.optJSONObject("user");
+            String uid = u != null ? u.optString("id") : m.optString("user_id");
+            if (myId.equals(uid)) return m;
+        }
+        return null;
+    }
+
+    /** Pure parse of a READY payload (live or from the offline cache). Any thread. */
+    public static Store.ReadyData parseReady(JSONObject d) {
+        final Store.ReadyData r = new Store.ReadyData();
+        r.me = User.parse(d.optJSONObject("user"));
+        String myId = r.me != null ? r.me.id : null;
 
         Map<String, User> users = new HashMap<>();
         JSONArray ua = d.optJSONArray("users");
@@ -850,8 +912,8 @@ public final class Gateway {
             JSONObject go = ga.optJSONObject(i);
             if (go == null) continue;
             Guild g = Guild.parse(go);
-            findSelfMember(g, go.optJSONArray("members"));
-            if (g.myRoles == null && merged != null && i < merged.length()) findSelfMember(g, merged.optJSONArray(i));
+            findSelfMember(g, go.optJSONArray("members"), myId);
+            if (g.myRoles == null && merged != null && i < merged.length()) findSelfMember(g, merged.optJSONArray(i), myId);
             r.guilds.add(g);
         }
 
@@ -919,8 +981,7 @@ public final class Gateway {
             }
             if (r.guildOrder.isEmpty()) r.guildOrder.addAll(strings(us.optJSONArray("guild_positions")));
         }
-
-        main.post(new Runnable() { @Override public void run() { store.applyReady(r); } });
+        return r;
     }
 
     private static Store.ListItem listItem(JSONObject o) {
@@ -964,7 +1025,7 @@ public final class Gateway {
         return other;
     }
 
-    private void findSelfMember(Guild g, JSONArray members) {
+    private static void findSelfMember(Guild g, JSONArray members, String myId) {
         if (members == null || myId == null) return;
         for (int j = 0; j < members.length(); j++) {
             JSONObject m = members.optJSONObject(j);

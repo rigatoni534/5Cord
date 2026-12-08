@@ -18,6 +18,10 @@ import com.fivecord.R;
 import com.fivecord.update.Updater;
 
 public final class SettingsActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private App app;
 
     @Override protected void onCreate(Bundle b) {
@@ -28,7 +32,12 @@ public final class SettingsActivity extends Activity {
         getActionBar().setTitle(R.string.settings);
 
         TextView account = (TextView) findViewById(R.id.account);
-        account.setText(app.store.me != null ? "Logged in as " + app.store.me.username : "Logged in");
+        int n = app.accounts().size();
+        account.setText((app.store.me != null ? "Logged in as " + app.store.me.username : "Logged in")
+                + (n > 1 ? " · " + n + " accounts saved" : ""));
+        findViewById(R.id.accounts).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { StatusSheet.accounts(SettingsActivity.this); }
+        });
 
         Switch notify = (Switch) findViewById(R.id.notify);
         notify.setChecked(app.prefs.notificationsEnabled());
@@ -37,6 +46,37 @@ public final class SettingsActivity extends Activity {
                 app.prefs.setNotificationsEnabled(on);
                 app.syncService();
             }
+        });
+        Switch amoled = (Switch) findViewById(R.id.amoled);
+        amoled.setChecked(app.prefs.amoled());
+        amoled.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton c, boolean on) {
+                if (on == app.prefs.amoled()) return;
+                app.prefs.setAmoled(on);
+                restartScreens();
+            }
+        });
+        Switch compact = (Switch) findViewById(R.id.compact);
+        compact.setChecked(app.prefs.compact());
+        compact.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton c, boolean on) { app.prefs.setCompact(on); }
+        });
+        final int[] sizes = { 85, 100, 115, 130 };
+        android.widget.Spinner size = (android.widget.Spinner) findViewById(R.id.text_size);
+        android.widget.ArrayAdapter<String> sa = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[] { "Small", "Normal", "Large", "Huge" });
+        sa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        size.setAdapter(sa);
+        int cur = 1;
+        for (int i = 0; i < sizes.length; i++) if (sizes[i] == app.prefs.textScale()) cur = i;
+        size.setSelection(cur, false);
+        size.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (sizes[pos] == app.prefs.textScale()) return;
+                app.prefs.setTextScale(sizes[pos]);
+                restartScreens();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
         });
         Switch avatars = (Switch) findViewById(R.id.dm_avatars);
         avatars.setChecked(app.prefs.dmAvatars());
@@ -76,12 +116,14 @@ public final class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 new AlertDialog.Builder(SettingsActivity.this)
                         .setTitle("Log out?")
-                        .setMessage("This removes your token and all cached data from this phone. (Your token stays valid on Discord's side; change your password to revoke it everywhere.)")
+                        .setMessage("This removes this account's token and saved data from this phone"
+                                + (app.accounts().size() > 1 ? " and switches to your next account." : ".")
+                                + " (The token stays valid on Discord's side; change your password to revoke it everywhere.)")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Log out", new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int w) {
-                                app.logout();
-                                Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
+                                boolean still = app.logout();
+                                Intent i = new Intent(SettingsActivity.this, still ? MainActivity.class : LoginActivity.class);
                                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                                 startActivity(i);
                                 finish();
@@ -92,6 +134,13 @@ public final class SettingsActivity extends Activity {
         ((TextView) findViewById(R.id.about)).setText("5Cord " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
                 + "Unofficial lightweight Discord client for old Android phones.\n"
                 + "Updates: github.com/" + BuildConfig.UPDATE_REPO + "/releases");
+    }
+
+    /** Colours and text size apply when a screen is created: rebuild the open ones. */
+    private void restartScreens() {
+        Intent main = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivities(new Intent[] { main, new Intent(this, SettingsActivity.class) });
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {

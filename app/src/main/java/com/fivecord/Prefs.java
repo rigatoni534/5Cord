@@ -40,6 +40,28 @@ public final class Prefs {
     public boolean compactImages() { return sp.getBoolean("load_images", true); }
     public void setLoadImages(boolean b) { sp.edit().putBoolean("load_images", b).apply(); }
 
+    // ---- look & feel -----------------------------------------------------------
+
+    /** Pure black backgrounds for AMOLED screens like the S4's. */
+    public boolean amoled() { return sp.getBoolean("amoled", false); }
+    public void setAmoled(boolean b) { sp.edit().putBoolean("amoled", b).commit(); }
+
+    /** Text size as a percentage of the system font size (85..130). */
+    public int textScale() { return sp.getInt("text_scale", 100); }
+    public void setTextScale(int pct) { sp.edit().putInt("text_scale", pct).commit(); }
+
+    /** Compact chat: no profile pictures, name and message on tighter rows. */
+    public boolean compact() { return sp.getBoolean("compact", false); }
+    public void setCompact(boolean b) { sp.edit().putBoolean("compact", b).apply(); }
+
+    // ---- accounts ----------------------------------------------------------------
+
+    /** Saved accounts as JSON: [{id, username, global_name, avatar, token}]. */
+    public org.json.JSONArray accounts() {
+        try { return new org.json.JSONArray(sp.getString("accounts", "[]")); } catch (Exception e) { return new org.json.JSONArray(); }
+    }
+    public void setAccounts(org.json.JSONArray a) { sp.edit().putString("accounts", a.toString()).commit(); }
+
     /** Logout: wipe everything. */
     public void clearAll() { sp.edit().clear().commit(); }
 }

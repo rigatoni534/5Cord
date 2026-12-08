@@ -35,6 +35,10 @@ import okhttp3.Response;
  * because Android 5's media player can't verify Discord's current certificates.
  */
 public final class MediaActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final String EXTRA_URL = "url", EXTRA_PAGE = "page", EXTRA_GIF = "gif";
     private static final long MAX = 25L * 1024 * 1024;
     private FrameLayout root;

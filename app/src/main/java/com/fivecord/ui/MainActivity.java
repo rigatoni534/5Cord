@@ -30,6 +30,10 @@ import java.util.List;
 
 /** Server strip on the left, channels (or DMs) on the right. */
 public final class MainActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private App app;
     private Store store;
     private ListView guildList, channelList;
@@ -172,7 +176,7 @@ public final class MainActivity extends Activity {
     static String statusText(App app) {
         Store st = app.store;
         if (st.state == Store.ConnState.CONNECTED) return null;
-        if (!app.isNetworkUp()) return "No network connection";
+        if (!app.isNetworkUp()) return st.fromCache ? "Offline · showing saved servers and messages" : "No network connection";
         if (st.state == Store.ConnState.CONNECTING) return st.stateDetail != null ? st.stateDetail : "Connecting…";
         return st.stateDetail != null && !"Paused".equals(st.stateDetail) ? st.stateDetail : "Disconnected";
     }

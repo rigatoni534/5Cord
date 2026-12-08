@@ -668,6 +668,125 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(1000);
     }
 
+    // ---- login, accounts, offline cache, look & feel -----------------------------------
+
+    public void testLoginAccountsOffline() throws Exception {
+        inst.runOnMainSync(new Runnable() { @Override public void run() { app.prefs.clearAll(); app.store.clear(); } });
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        Intent li = new Intent(app, com.fivecord.ui.LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity login = inst.startActivitySync(li);
+        settle(1500);
+        shot(login, "36_login");
+        final EditText email = (EditText) login.findViewById(R.id.email);
+        final EditText pw = (EditText) login.findViewById(R.id.password);
+        final TextView error = (TextView) login.findViewById(R.id.error);
+
+        // wrong password -> Discord's field error
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            email.setText("bad@example.com"); pw.setText("hunter2"); login.findViewById(R.id.login_password).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return error.getText().toString().contains("invalid"); } }, 20000);
+        assertEquals("Login or password is invalid.", error.getText().toString());
+        // captcha -> explained, points at the token tab
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            email.setText("captcha@example.com"); pw.setText("hunter2"); login.findViewById(R.id.login_password).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return error.getText().toString().contains("captcha"); } }, 20000);
+
+        // right password -> two-factor step -> wrong code -> right code -> logged in
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            email.setText("me@example.com"); pw.setText("correct horse"); login.findViewById(R.id.login_password).performClick();
+        }});
+        final View mfa = login.findViewById(R.id.mfa_section);
+        waitFor(new Check() { @Override public boolean ok() { return mfa.getVisibility() == View.VISIBLE; } }, 20000);
+        assertEquals("", pw.getText().toString()); // password not kept around
+        final EditText code = (EditText) login.findViewById(R.id.mfa_code);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { login.findViewById(R.id.mfa_sms).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() {
+            return ((TextView) login.findViewById(R.id.mfa_help)).getText().toString().contains("+*******1234"); } }, 20000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { code.setText("654321"); login.findViewById(R.id.mfa_verify).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return error.getText().toString().contains("code"); } }, 20000);
+        settle(500);
+        shot(login, "37_two_factor");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { code.setText("123 456"); login.findViewById(R.id.mfa_verify).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return "mfa-token-0123456789abcdef".equals(app.prefs.token()); } }, 20000);
+        String sms = null;
+        for (String c : server.authCalls) if (c.contains("/auth/mfa/sms ") || c.contains("/auth/mfa/sms {")) sms = c;
+        assertNotNull(server.authCalls.toString(), sms);
+        assertEquals(1, app.accounts().size());
+        assertEquals(ME, app.accountId());
+        for (String c : server.authCalls) assertFalse("password must only go to /auth/login", !c.contains("/auth/login") && c.contains("correct horse"));
+        settle(1500);
+
+        // add a second account with a token, then switch back and log out of it
+        // (an action so Android doesn't treat it as the first login screen's task and just resume that)
+        final Activity add = inst.startActivitySync(new Intent(app, com.fivecord.ui.LoginActivity.class).setAction("add_account")
+                .putExtra(com.fivecord.ui.LoginActivity.EXTRA_ADD_ACCOUNT, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            add.findViewById(R.id.tab_token).performClick();
+            ((EditText) add.findViewById(R.id.token)).setText("second-token-abcdefghijklmnopqrstuvwxyz");
+        }});
+        settle(500);
+        shot(add, "38_add_account_token");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { add.findViewById(R.id.login).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return app.accounts().size() == 2; } }, 20000);
+        assertEquals("second-token-abcdefghijklmnopqrstuvwxyz", app.prefs.token());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { app.switchAccount("mfa-token-0123456789abcdef"); } });
+        assertEquals("mfa-token-0123456789abcdef", app.prefs.token());
+        final boolean[] still = new boolean[1];
+        inst.runOnMainSync(new Runnable() { @Override public void run() { still[0] = app.logout(); } });
+        assertTrue(still[0]);
+        assertEquals(1, app.accounts().size());
+        assertEquals("second-token-abcdefghijklmnopqrstuvwxyz", app.prefs.token());
+
+        // offline cache: READY trimmed (no session id, no member lists) and parsed back
+        JSONObject readyJson = new JSONObject()
+                .put("session_id", "secret-session").put("user", user(ME, "me", "Me"))
+                .put("guilds", new JSONArray().put(new JSONObject().put("id", GUILD).put("name", "Galaxy S4 Club").put("owner_id", ALICE)
+                        .put("roles", new JSONArray().put(new JSONObject().put("id", GUILD).put("name", "@everyone").put("permissions", "1024")))
+                        .put("channels", new JSONArray().put(new JSONObject().put("id", GENERAL).put("type", 0).put("name", "general")))
+                        .put("members", new JSONArray().put(new JSONObject().put("user", user(BOB, "bob", null)).put("roles", new JSONArray()))
+                                .put(new JSONObject().put("user", user(ME, "me", "Me")).put("roles", new JSONArray().put(ROLE_MOD))))
+                        .put("presences", new JSONArray().put(new JSONObject().put("user", new JSONObject().put("id", BOB)).put("status", "online")))))
+                .put("private_channels", new JSONArray());
+        JSONObject trimmed = com.fivecord.net.Gateway.trimForCache(readyJson, ME);
+        assertFalse(trimmed.has("session_id"));
+        assertEquals(1, trimmed.getJSONArray("guilds").getJSONObject(0).getJSONArray("members").length());
+        assertFalse(trimmed.getJSONArray("guilds").getJSONObject(0).has("presences"));
+        Store.ReadyData back = com.fivecord.net.Gateway.parseReady(new JSONObject(trimmed.toString()));
+        assertEquals("Galaxy S4 Club", back.guilds.get(0).name);
+        assertEquals(java.util.Collections.singletonList(ROLE_MOD), back.guilds.get(0).myRoles);
+
+        // offline chat: saved messages are shown when the network fails
+        inst.runOnMainSync(new Runnable() { @Override public void run() { app.store.applyReady(ready()); } });
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        Activity chat1 = inst.startActivitySync(ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final ListView l1 = (ListView) chat1.findViewById(R.id.messages);
+        waitFor(new Check() { @Override public boolean ok() { return l1.getCount() > 10; } }, 60000);
+        settle(1500); // saved on the cache thread
+        final Activity c1 = chat1;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { c1.finish(); } });
+        server.dropMessages = true;
+        app.prefs.setAmoled(true);
+        app.prefs.setCompact(true);
+        Activity chat2 = inst.startActivitySync(ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final ListView l2 = (ListView) chat2.findViewById(R.id.messages);
+        final ChatActivity cc = (ChatActivity) chat2;
+        waitFor(new Check() { @Override public boolean ok() { return cc.historyHeader().startsWith("Offline"); } }, 90000);
+        assertTrue(l2.getCount() > 10);
+        settle(2000);
+        shot(chat2, "39_offline_amoled_compact");
+        server.dropMessages = false;
+        app.prefs.setAmoled(false);
+        app.prefs.setCompact(false);
+        final Activity c2 = chat2;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { c2.finish(); add.finish(); login.finish(); } });
+        settle(1000);
+    }
+
     /** Click the row holding a TextView with exactly this text (bottom sheets, menus). */
     private void clickText(final View root, final String text) {
         inst.runOnMainSync(new Runnable() { @Override public void run() {
@@ -1058,6 +1177,11 @@ public class ScreensTest extends InstrumentationTestCase {
         final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean customAvatar;
+        final ThreadLocal<String> curAuth = new ThreadLocal<>();
+        final ThreadLocal<Socket> curSock = new ThreadLocal<>();
+        /** Simulate no connection for message history (socket closed without an answer). */
+        volatile boolean dropMessages;
+        final List<String> authCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile boolean stopped;
         byte[] png;
 
@@ -1099,7 +1223,10 @@ public class ScreensTest extends InstrumentationTestCase {
                     String[] req = line.split(" ");
                     int len = 0;
                     String h, ctype = "";
+                    curSock.set(s);
+                    curAuth.set(null);
                     while ((h = readLine(in)) != null && h.length() > 0) {
+                        if (h.toLowerCase().startsWith("authorization:")) curAuth.set(h.substring(14).trim());
                         if (h.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(h.substring(15).trim());
                         if (h.toLowerCase().startsWith("content-type:")) ctype = h.substring(13).trim();
                     }
@@ -1164,7 +1291,31 @@ public class ScreensTest extends InstrumentationTestCase {
             byte[] data;
             String type = "application/json";
             int code = 200;
+            if (dropMessages && method.equals("GET") && path.contains("/messages")) { curSock.get().close(); return; }
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
+            else if (path.contains("/auth/")) {
+                authCalls.add(method + " " + path + " " + body);
+                if (path.endsWith("/auth/login") && body.contains("bad@")) {
+                    code = 400;
+                    data = "{\"code\":50035,\"message\":\"Invalid Form Body\",\"errors\":{\"login\":{\"_errors\":[{\"code\":\"INVALID_LOGIN\",\"message\":\"Login or password is invalid.\"}]}}}".getBytes("UTF-8");
+                } else if (path.endsWith("/auth/login") && body.contains("captcha@")) {
+                    code = 400;
+                    data = "{\"captcha_key\":[\"captcha-required\"],\"captcha_sitekey\":\"x\",\"captcha_service\":\"hcaptcha\"}".getBytes("UTF-8");
+                } else if (path.endsWith("/auth/login")) {
+                    data = "{\"user_id\":\"100000000000000001\",\"mfa\":true,\"sms\":true,\"totp\":true,\"backup\":false,\"ticket\":\"ticket-1\",\"token\":null}".getBytes("UTF-8");
+                } else if (path.endsWith("/auth/mfa/sms/send")) {
+                    data = "{\"phone\":\"+*******1234\"}".getBytes("UTF-8");
+                } else if (path.contains("/auth/mfa/") && body.contains("\"123456\"") && body.contains("ticket-1")) {
+                    data = "{\"token\":\"mfa-token-0123456789abcdef\",\"user_settings\":{}}".getBytes("UTF-8");
+                } else {
+                    code = 400;
+                    data = "{\"code\":60008,\"message\":\"Invalid two-factor code\"}".getBytes("UTF-8");
+                }
+            }
+            else if (path.endsWith("/users/@me") && method.equals("GET")) {
+                String a = curAuth.get();
+                data = (a != null && a.startsWith("second-") ? user(ALICE, "alice", "Alice") : user(ME, "me", "Me")).toString().getBytes("UTF-8");
+            }
             else if (path.endsWith("/users/@me/settings")) { settingsPatches.add(method + " " + body); data = "{}".getBytes("UTF-8"); }
             else if (path.contains("/users/@me/relationships")) {
                 relCalls.add(method + " " + path + " " + body);

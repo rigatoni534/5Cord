@@ -43,6 +43,10 @@ import java.util.Locale;
 
 /** Friends: online / all / pending requests / blocked, plus "add friend" by username. */
 public final class FriendsActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     static final int ONLINE = 0, ALL = 1, PENDING = 2, BLOCKED = 3;
     private static final String[] TAB_NAMES = { "Online", "All", "Pending", "Blocked" };
 

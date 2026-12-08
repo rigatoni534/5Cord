@@ -50,6 +50,10 @@ import java.util.List;
  * Tapping a result jumps to it in the chat.
  */
 public final class SearchActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_PINS = "pins";
     static final String RESULT_MESSAGE = "message_id";
     private static final int PAGE = 25;

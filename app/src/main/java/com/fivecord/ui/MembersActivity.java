@@ -34,6 +34,10 @@ import java.util.Locale;
  * role / online / offline, with presence) or a group DM (its participants).
  */
 public final class MembersActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id";
     private App app;
     private Store store;

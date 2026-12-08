@@ -21,6 +21,10 @@ import okhttp3.Response;
 
 /** Full-size viewer. Loads a screen-sized copy (via Discord's media proxy) to stay within memory. */
 public final class ImageActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final String EXTRA_URL = "url", EXTRA_ORIGINAL = "original", EXTRA_NAME = "name";
     private ZoomImageView image;
     private ProgressBar progress;

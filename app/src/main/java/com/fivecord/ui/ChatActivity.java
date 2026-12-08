@@ -73,6 +73,10 @@ import java.util.List;
 import java.util.Set;
 
 public final class ChatActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_TITLE = "title";
     /** Open the chat scrolled to this message id instead of the newest ones. */
     static final String EXTRA_JUMP = "jump_to";
@@ -157,7 +161,8 @@ public final class ChatActivity extends Activity {
         guildId = getIntent().getStringExtra(EXTRA_GUILD);
         density = getResources().getDisplayMetrics().density;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        showAvatars = app.prefs.dmAvatars();
+        compact = app.prefs.compact();
+        showAvatars = app.prefs.dmAvatars() && !compact;
         avatarPx = (int) (40 * density);
         thumbMaxW = Math.min(screenW - (int) ((showAvatars ? 90 : 40) * density), (int) (300 * density));
         thumbMaxH = (int) (240 * density);
@@ -320,14 +325,42 @@ public final class ChatActivity extends Activity {
 
     // ---- loading -------------------------------------------------------------
 
+    /** For tests: the text above the history ("Loading older…", "Offline · …"). */
+    public String historyHeader() { return header.getText().toString(); }
+
+    /** Bumped on every initial load so late answers for an older one are dropped. */
+    private int loadGen;
+    /** The list currently shows the offline copy, not a live page. */
+    private boolean showingSaved;
+
     private void loadInitial() {
         loaded = false;
         setAtLatest(true);
         progress.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
         header.setText("");
+        final String account = app.accountId();
+        final int gen = ++loadGen;
+        // saved copy first (instant, works offline); the live page replaces it
+        app.offline.loadMessages(account, channelId, handler, new com.fivecord.OfflineCache.Loaded() {
+            @Override public void onLoaded(String json) {
+                if (json == null || gen != loadGen || loaded || isFinishing()) return;
+                List<Message> page = parsePage(json);
+                if (page.isEmpty()) return;
+                messages.clear();
+                messages.addAll(page);
+                showingSaved = true;
+                reachedTop = true; // older pages need the network
+                adapter.notifyDataSetChanged();
+                list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+                header.setText("Saved messages · loading new ones…");
+            }
+        });
         app.api.get("/channels/" + channelId + "/messages?limit=" + PAGE, new Api.Callback() {
             @Override public void onResult(String body) {
+                if (gen != loadGen) return;
+                app.offline.saveMessages(account, channelId, body);
+                showingSaved = false;
                 progress.setVisibility(View.GONE);
                 List<Message> page = parsePage(body);
                 messages.clear();
@@ -343,7 +376,13 @@ public final class ChatActivity extends Activity {
                 scheduleAck();
             }
             @Override public void onError(ApiException e) {
+                if (gen != loadGen) return;
                 progress.setVisibility(View.GONE);
+                if (showingSaved && e.isNetwork()) {
+                    // offline: keep the saved messages on screen
+                    header.setText("Offline · these are saved messages");
+                    return;
+                }
                 empty.setVisibility(View.VISIBLE);
                 if (e.status == 403) empty.setText("You don't have access to this channel.");
                 else empty.setText("Couldn't load messages.\n" + e.userMessage() + "\n\nTap to retry.");
@@ -1467,6 +1506,9 @@ public final class ChatActivity extends Activity {
         }
     };
 
+    /** Compact chat (Settings): no profile pictures and less space around names. */
+    private boolean compact;
+
     private final class MessageAdapter extends BaseAdapter {
         @Override public int getCount() { return messages.size(); }
         @Override public Message getItem(int p) { return messages.get(p); }
@@ -1538,6 +1580,9 @@ public final class ChatActivity extends Activity {
             if (grouped) headerRow.setVisibility(View.GONE);
             else {
                 headerRow.setVisibility(View.VISIBLE);
+                LinearLayout.LayoutParams hlp = (LinearLayout.LayoutParams) headerRow.getLayoutParams();
+                int ht = (int) ((compact ? 3 : 8) * density);
+                if (hlp.topMargin != ht) { hlp.topMargin = ht; headerRow.setLayoutParams(hlp); }
                 author.setText(store.displayName(guildId, m.author, m.nick) + (m.author != null && m.author.bot ? " [BOT]" : ""));
                 int color = m.author == null ? 0 : store.roleColor(guildId, m.author.id, m.memberRoles);
                 author.setTextColor(color != 0 ? color : getResources().getColor(R.color.text_bright));
@@ -1556,7 +1601,8 @@ public final class ChatActivity extends Activity {
             } else {
                 v.setBackgroundResource(R.drawable.row_bg);
             }
-            v.setPadding((int) (14 * density), (int) (2 * density), (int) (14 * density), (int) ((grouped ? 2 : 4) * density));
+            v.setPadding((int) ((compact ? 10 : 14) * density), (int) ((compact ? 1 : 2) * density), (int) ((compact ? 10 : 14) * density),
+                    (int) ((grouped || compact ? 1 : 4) * density) + (compact && !grouped ? (int) density : 0));
 
             extras.bind(m, atts, (FlowLayout) v.findViewById(R.id.reactions));
             return v;

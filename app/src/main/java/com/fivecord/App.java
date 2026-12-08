@@ -1,6 +1,11 @@
 package com.fivecord;
 
 import android.app.Activity;
+import com.fivecord.model.User;
+import java.util.List;
+import java.util.ArrayList;
+import org.json.JSONObject;
+import org.json.JSONArray;
 import android.app.Application;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -32,6 +37,7 @@ public final class App extends Application {
     public Gateway gateway;
     public ImageLoader images;
     public Notifier notifier;
+    public OfflineCache offline;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private int started;
@@ -49,6 +55,7 @@ public final class App extends Application {
         api = new Api(this);
         images = new ImageLoader(this);
         notifier = new Notifier(this);
+        offline = new OfflineCache(this);
         api.setToken(prefs.token());
         api.setUnauthorizedListener(new Api.UnauthorizedListener() {
             @Override public void onUnauthorized() {
@@ -58,7 +65,14 @@ public final class App extends Application {
         gateway = new Gateway(this, store, new Gateway.Events() {
             @Override public void onAuthFailed() { onTokenInvalid(); }
             @Override public void onMessage(Message m) { notifier.onMessage(m, started > 0); }
+            @Override public void onReadyForCache(String userId, org.json.JSONObject trimmed) {
+                offline.saveReady(userId, trimmed);
+                final User u = User.parse(trimmed.optJSONObject("user"));
+                final String tok = prefs.token();
+                if (u != null && tok != null) main.post(new Runnable() { @Override public void run() { rememberAccount(u, tok); } });
+            }
         });
+        loadOfflineState();
 
         gateway.setUseIntents(prefs.useIntents());
 
@@ -131,15 +145,109 @@ public final class App extends Application {
 
     public void setServiceRunning(boolean running) { serviceRunning = running; }
 
-    public void login(String token) {
+    /** Log in (or add and switch to) an account. me is the user from GET /users/@me, if known. */
+    public void login(String token, User me) {
+        gateway.disconnect();
+        notifier.cancelAll();
         prefs.setToken(token);
         api.setToken(token);
         store.clear();
+        if (me != null) rememberAccount(me, token);
+        loadOfflineState();
         connectIfLoggedIn();
     }
 
-    /** Wipe token and every bit of cached data. */
-    public void logout() {
+    public void login(String token) { login(token, null); }
+
+    // ---- accounts -------------------------------------------------------------------
+
+    /** Saved accounts, current one first is not guaranteed: order of adding. */
+    public List<JSONObject> accounts() {
+        List<JSONObject> out = new ArrayList<>();
+        JSONArray a = prefs.accounts();
+        for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) out.add(a.optJSONObject(i));
+        return out;
+    }
+
+    /** Id of the account in use (known before READY from the saved list), or null. */
+    public String accountId() {
+        if (store.me != null) return store.me.id;
+        String t = prefs.token();
+        for (JSONObject a : accounts()) if (t != null && t.equals(a.optString("token"))) return a.optString("id", null);
+        return null;
+    }
+
+    /** Add or refresh an account in the saved list. */
+    public void rememberAccount(User u, String token) {
+        JSONArray out = new JSONArray();
+        boolean found = false;
+        for (JSONObject a : accounts()) {
+            if (u.id.equals(a.optString("id"))) { out.put(accountJson(u, token)); found = true; }
+            else if (!token.equals(a.optString("token"))) out.put(a);
+        }
+        if (!found) out.put(accountJson(u, token));
+        prefs.setAccounts(out);
+    }
+
+    private static JSONObject accountJson(User u, String token) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", u.id).put("username", u.username).put("token", token);
+            if (u.globalName != null) o.put("global_name", u.globalName);
+            if (u.avatar != null) o.put("avatar", u.avatar);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    public void switchAccount(String token) {
+        if (token == null || token.equals(prefs.token())) return;
+        prefs.setLastGuild(null);
+        login(token, null);
+    }
+
+    /**
+     * Log out of the current account: forget its token and saved data. If other accounts
+     * are saved, switch to the next one and return true; otherwise wipe everything.
+     */
+    public boolean logout() {
+        String id = accountId();
+        String tok = prefs.token();
+        JSONArray rest = new JSONArray();
+        for (JSONObject a : accounts()) {
+            if (a.optString("id").equals(id) || a.optString("token").equals(tok)) continue;
+            rest.put(a);
+        }
+        if (rest.length() > 0) {
+            prefs.setAccounts(rest);
+            offline.delete(id);
+            prefs.setLastGuild(null);
+            login(rest.optJSONObject(0).optString("token"), null);
+            return true;
+        }
+        wipeAll();
+        return false;
+    }
+
+    // ---- offline state ----------------------------------------------------------------
+
+    /** Show the last saved servers/DMs right away; the live READY replaces them. */
+    private void loadOfflineState() {
+        final String id = accountId();
+        if (id == null || prefs.token() == null) return;
+        final String tok = prefs.token();
+        new Thread(new Runnable() { @Override public void run() {
+            String json = offline.loadReady(id);
+            if (json == null) return;
+            final Store.ReadyData r;
+            try { r = Gateway.parseReady(new org.json.JSONObject(json)); } catch (Exception e) { return; }
+            main.post(new Runnable() { @Override public void run() {
+                if (!store.ready && tok.equals(prefs.token()) && !gatewayDisabledForTests) store.applyCached(r);
+            }});
+        }}, "offline-load").start();
+    }
+
+    /** Wipe tokens of every account and every bit of cached data. */
+    private void wipeAll() {
         gateway.disconnect();
         stopService(new Intent(this, GatewayService.class));
         prefs.clearAll();
@@ -163,7 +271,14 @@ public final class App extends Application {
 
     private void onTokenInvalid() {
         if (prefs.token() == null) return;
-        logout();
+        String who = store.me != null ? store.me.username : "An account";
+        if (logout()) {
+            android.widget.Toast.makeText(this, who + " was logged out by Discord. Switched to your next account.", android.widget.Toast.LENGTH_LONG).show();
+            Intent i = new Intent(this, com.fivecord.ui.MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(i);
+            return;
+        }
         Intent i = new Intent(this, LoginActivity.class);
         i.putExtra(LoginActivity.EXTRA_REASON, "Your token was rejected by Discord (expired, changed password, or logged out). Please paste a new one.");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

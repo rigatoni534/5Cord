@@ -41,6 +41,10 @@ import java.util.List;
 
 /** Edit your own profile: picture, display name, pronouns, bio, and this server's nickname. */
 public final class EditProfileActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.fivecord.util.Look.wrap(base));
+    }
+
     private static final int REQ_AVATAR = 7;
     private App app;
     private Store store;
