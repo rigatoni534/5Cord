@@ -1,9 +1,9 @@
 {
-  "version": "3.9.2",
-  "versionCode": 17,
+  "version": "3.10.0",
+  "versionCode": 18,
   "apk": "5Cord.apk",
-  "sha256": "6d619228422d8eb1ce791cfde4fe3e15dac43788906ee16f07046d11dc331f2a",
-  "size": 2704850,
-  "notes": "- Smoother screen shares and cameras. When a bit of video gets lost on the way, 5Cord now asks for just the missing pieces again (like Discord's own apps do) instead of throwing the picture away and waiting for a whole new one. That was what made streams stall and crawl.\n- No more smeared, blocky pictures. If a frame does get lost for good, 5Cord now holds the last clean picture until the next full one arrives, instead of drawing the broken frames that follow.\n- Pictures go on screen as soon as the phone has decoded them (they could wait up to a tenth of a second before).\n- 5Cord understands the filler data Discord sometimes mixes into video. That data could corrupt pictures and set off needless requests for new ones.\n- Your own camera also answers Discord's requests for lost pieces, so people watching you see fewer glitches.",
+  "sha256": "6fee56b992783391e620fbe5c919abf3ae3d21cd380eb423a3ec152c70e63cb1",
+  "size": 2806983,
+  "notes": "- Smoother video when things move. Fast motion makes bigger frames, and those reach the phone in bunches. 5Cord used to show each frame as soon as it was decoded, so the picture jerked. Now frames go on screen at the times the sender gave them, behind a small buffer that grows only when frames run late and shrinks again when they don't. The decoder no longer stalls waiting for room, either.\n- Noise suppression. Turn it on in Settings → Voice & Video, or with the green equalizer button at the top of the call screen. It's on by default. 5Cord runs [RNNoise](https://github.com/xiph/rnnoise) on your microphone before anything is sent, which takes out fans, traffic, keyboard clicks and hum. It all happens on the phone. Discord's own Krisp is licensed only to Discord's apps, so RNNoise is the free equivalent.\n- Deafened icons. In a call, anyone who's deafened (you included) gets a red crossed-out headset on their tile; people who are only muted still get the crossed-out mic. The call notification now has Deafen / Undeafen next to Mute and says when you're muted or deafened.\n- Call messages in DMs are cards now, with the caller's picture. Each card shows a phone badge, how long the call lasted (\"Alice started a call that lasted 25 minutes\"), Missed call in red when you missed it, and the people who were in it. While a call is still going, the card is green and has a Join button.\n- New Settings → Voice & Video page, with noise suppression and \"Start calls on the speaker\".\n- In DMs, the name in the top bar sits a little further from the profile picture.",
   "page": "https://rigatoni534.github.io/5Cord/"
 }
