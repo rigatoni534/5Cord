@@ -1,9 +1,9 @@
 {
-  "version": "3.9.0",
-  "versionCode": 15,
+  "version": "3.9.1",
+  "versionCode": 16,
   "apk": "5Cord.apk",
-  "sha256": "4ed2c111f82f4d7a0a91d5bf8fbb0bce18caad7457c28edf71468f123425c857",
-  "size": 2698826,
-  "notes": "- Leave the call screen and stay in the call. Tap the arrow at the top left (or Back) to get back to your chats. A green bar across the top of every screen says who you're with and for how long, like In call with Alice, Bob • 4:12. Tap it to go back to the call. The bar follows your theme's green.\n- Video calls. Tap the camera button to turn your camera on (front camera first; the flip button switches). It sends H.264 at up to 640×480, 20 fps, end-to-end encrypted like the sound. Other people's cameras show in their tiles. Tap a video to see it big, tap again to go back. Your camera pauses while the call screen is closed and comes back when you return.\n- Watch screen shares. When someone shares their screen (Go Live), a Watch button appears in the call. Their screen opens big, with its sound mixed in; Stop watching leaves it without leaving the call.\n- Group DM calls. The call button now works in group DMs. Everyone in the call gets a tile with their picture, a green ring while they talk, and a mic icon when they're muted. The bar says In call in <group name>.\n- The call notification and the bar show \"Waiting for others to join…\" until someone else is there.",
+  "sha256": "cb87c6d17937023e2627b7ef7f69b181e6373fb73897702a2c55637ad351194e",
+  "size": 2701380,
+  "notes": "- No more Smurf camera. Some phones' video encoders (the Galaxy S4's included) read the colours in the opposite order from what Android documents, so your camera came out blue for everyone else. 5Cord now checks your phone's encoder the first time you turn the camera on (a split-second test picture) and feeds it the colours the way it actually wants them.\n- Screen shares stuck on \"Waiting for the picture…\": 5Cord joined the stream's end-to-end encryption under the wrong ID, so it could never unlock the picture. It also now says hello the way Discord's stream servers expect before they send anything, and keeps track of the streamer even when Discord announces them before the connection is fully up.\n- If a screen share still takes a while, the message under it now says why (\"Nothing has arrived yet\", \"Can't unlock it yet\", or how many packets have arrived).\n- Big screen-share keyframes arrive in a burst; 5Cord now gives them more room so they don't get dropped and requested over and over.",
   "page": "https://rigatoni534.github.io/5Cord/"
 }
