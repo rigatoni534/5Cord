@@ -29,8 +29,8 @@
   <p class="tag">A small, fast, native Discord client for old Android phones (Android 5.0+, made for the Galaxy S4).</p>
 
   <a class="btn" href="https://github.com/rigatoni534/5Cord/releases/latest/download/5Cord.apk">Download latest APK</a>
-  <a class="btn alt" href="5Cord.apk">Mirror: download from this site (v3.6.0)</a>
-  <p class="small">Version 3.6.0 · 1.57 MB · SHA-256: <code>1e6b5049380a232873f7481b40149f32ee04011bd05ec74ccbc40099c53b29fb</code><br>
+  <a class="btn alt" href="5Cord.apk">Mirror: download from this site (v3.7.0)</a>
+  <p class="small">Version 3.7.0 · 1.58 MB · SHA-256: <code>d93304439aaede9fd420faccd480ff201e87d8edb84337dd567a88a208bf6daa</code><br>
   <a href="https://github.com/rigatoni534/5Cord/releases">All releases</a> ·
   <a href="https://github.com/rigatoni534/5Cord">Source code</a></p>
 
@@ -57,7 +57,7 @@
     <li>Send, reply, edit and delete; typing indicator; autocomplete for mentions, channels and emoji; search everything (DMs, groups, servers, channels, messages) with filters</li>
     <li>Embeds, reactions and super reactions, built-in and custom emoji, animated stickers, GIFs that play and loop, a GIF picker, pins and search</li>
     <li>Server folders, voice channels with who's in them, bot buttons, menus and forms, slash commands, drafts and slowmode</li>
-    <li>Voice messages (play and send), videos with sound, picture popups you can zoom and swipe away</li>
+    <li>Voice messages (play and send), videos with sound, picture popups you can zoom and swipe away; spoilers on any file, alt text (see and add) and clips</li>
     <li>Swipe to reply, polls (vote and create), forward, mark unread, "Remind me" reminders, edit history, translate, message requests and spam, invite cards, spoilers, mentions inbox, quick switcher</li>
     <li>Create servers and group DMs, join by invite, invite people, add or remove group members, mute, nicknames</li>
     <li>Send photos and videos from a built-in picker, camera shots and files (up to 10), or share to 5Cord from other apps</li>
@@ -71,7 +71,15 @@
     <li>Modern TLS on Android 5 (bundled Conscrypt and current root certificates)</li>
     <li>Built-in updater, about 1.2 MB</li>
   </ul>
-  <p class="small">No voice or video. Not affiliated with Discord Inc.</p>
+  <h2>Codec pack (optional)</h2>
+  <p>Android 5 can't play many of today's videos (HEVC from phones, AV1, VP9, MKV…). 5Cord 3.7+ offers a
+    <b>Download codec pack</b> button on those videos: a 2.3 MB library made from FFmpeg (LGPL) and dav1d (BSD) that
+    plays them with sound. 5Cord only installs it if its SHA-256 matches the one built into the app.
+    Manage it in <b>Settings → Data &amp; Storage → Video codecs</b>.</p>
+  <p class="small"><a href="assets/codecs/">Files, licenses and hashes</a> ·
+    <a href="https://github.com/rigatoni534/5Cord/tree/main/codecs">Source and build script</a></p>
+
+  <p class="small">No voice or video calls. Not affiliated with Discord Inc.</p>
 </div>
 </body>
 </html>

@@ -1,0 +1,19 @@
+{
+  "packs": [
+    {
+      "file": "fivecodec-1-armeabi-v7a.zip",
+      "abi": "armeabi-v7a",
+      "size": 2361395,
+      "sha256": "a305f8052c04e742cac411c81713b33267c0bf29a964feb0ddda184e17306dfc",
+      "lib": "libfivecodec.so",
+      "lib_sha256": "9fc6f8e4cc60d5cf245481e2eee77af6c126cc6f8f1d7affd2d66eca3b671ec2",
+      "since": "3.7.0",
+      "components": [
+        { "name": "FFmpeg", "version": "7.1.1", "license": "LGPL-2.1-or-later", "license_file": "LICENSE-FFmpeg-LGPL-2.1.txt", "source": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz" },
+        { "name": "dav1d", "version": "1.5.1", "license": "BSD-2-Clause", "license_file": "LICENSE-dav1d.txt", "source": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz" }
+      ],
+      "build": "https://github.com/rigatoni534/5Cord/tree/main/codecs",
+      "plays": "HEVC/H.265, AV1, VP9, H.264 (all profiles, 10-bit), MPEG-4/DivX/Xvid, MPEG-2, ProRes, Theora, WMV/VC-1; AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC, ALAC, MP3, WMA, AMR; MKV/WebM, MP4/MOV, AVI, FLV, MPEG-TS, OGG"
+    }
+  ]
+}
