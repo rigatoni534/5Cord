@@ -1,9 +1,9 @@
 {
-  "version": "3.8.1",
-  "versionCode": 13,
+  "version": "3.8.2",
+  "versionCode": 14,
   "apk": "5Cord.apk",
-  "sha256": "63eae3d907018fe5ede69128486eafb0de3d39246d7f7bdb1b8423c84391b259",
-  "size": 2666735,
-  "notes": "- Speakerphone works. The Speaker button on the call screen didn't switch anything (5Cord was missing Android's permission to change audio settings, so the phone quietly ignored it). Now it does, it lights up white when on, and it's also in the call notification so you can switch with the screen off.\n- 5Cord remembers speaker or earpiece for your next call.\n- Calls now properly switch the phone into call mode, which also helps echo cancellation.",
+  "sha256": "68192c490e8bfc07777b71512f5bb38b5966bad8e419438e0ae8ffb09c58460f",
+  "size": 2667070,
+  "notes": "- Updates no longer fail with \"checksum mismatch\" right after a new version comes out. The download page keeps old copies for a few minutes, and 5Cord could get the previous APK with the new version's checksum. It now always asks for the exact new file, and tries once more by itself if the download doesn't match.",
   "page": "https://rigatoni534.github.io/5Cord/"
 }
