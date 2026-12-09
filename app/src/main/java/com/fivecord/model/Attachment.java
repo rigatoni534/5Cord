@@ -16,6 +16,14 @@ public final class Attachment {
     public float durationSecs;
     public String waveform;
     public boolean voice;
+    /** Alt text. */
+    public String description;
+    /** Discord attachment flags: 1 clip, 8 spoiler. */
+    public int flags;
+    /** Clips: the clip's title and who was in it. */
+    public String title;
+    public final java.util.List<String> clipPeople = new java.util.ArrayList<>();
+    public static final int FLAG_CLIP = 1, FLAG_SPOILER = 8;
 
     public static Attachment parse(JSONObject o) {
         Attachment a = new Attachment();
@@ -30,8 +38,22 @@ public final class Attachment {
         a.durationSecs = (float) o.optDouble("duration_secs", 0);
         a.waveform = User.str(o, "waveform");
         a.voice = a.waveform != null;
+        a.description = User.str(o, "description");
+        a.flags = o.optInt("flags", 0);
+        a.title = User.str(o, "title");
+        org.json.JSONArray cp = o.optJSONArray("clip_participants");
+        for (int i = 0; cp != null && i < cp.length(); i++) {
+            JSONObject u = cp.optJSONObject(i);
+            if (u == null) continue;
+            String n = User.str(u, "global_name");
+            if (n == null) n = User.str(u, "username");
+            if (n != null) a.clipPeople.add(n);
+        }
         return a;
     }
+
+    public boolean isSpoiler() { return (filename != null && filename.startsWith("SPOILER_")) || (flags & FLAG_SPOILER) != 0; }
+    public boolean isClip() { return (flags & FLAG_CLIP) != 0; }
 
     public boolean isGifv() { return "image/gifv".equals(contentType); }
 

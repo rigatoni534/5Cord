@@ -17,3 +17,6 @@
 # Keep stack traces readable in crash reports
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# The optional codec pack (libfivecodec.so) binds to these native methods by name
+-keep class com.fivecord.codec.NativePlayer { native <methods>; }

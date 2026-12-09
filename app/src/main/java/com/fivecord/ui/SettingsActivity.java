@@ -495,6 +495,7 @@ public final class SettingsActivity extends Activity {
         toggle("Load image previews", "Turn off to never load pictures in chats (links still work).", prefs.compactImages(), new Toggle() {
             @Override public void set(boolean on) { prefs.setLoadImages(on); }
         });
+        codecSection();
         header("STORAGE");
         button(R.drawable.mi_image, "Clear image cache", sizeOf(new File(getCacheDir(), "http")), new View.OnClickListener() {
             @Override public void onClick(final View v) {
@@ -517,6 +518,80 @@ public final class SettingsActivity extends Activity {
                 Toast.makeText(SettingsActivity.this, "Saved messages cleared", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    /** The optional codec pack: download, remove, always use. */
+    private void codecSection() {
+        header("VIDEO CODECS");
+        if (!com.fivecord.codec.Codecs.supported()) {
+            row(R.drawable.mi_movie, "Codec pack", "Not available for this phone's processor (needs ARM).");
+            return;
+        }
+        final View r = button(R.drawable.mi_movie, "Codec pack", codecSummary(), null);
+        r.setTag("codec_pack");
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (com.fivecord.codec.Codecs.installed(SettingsActivity.this)) {
+                    new AlertDialog.Builder(SettingsActivity.this).setTitle("Codec pack")
+                            .setMessage(codecInfo() + "\n\nRemove it? Videos the phone can't play by itself will offer the download again.")
+                            .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    com.fivecord.codec.Codecs.remove(SettingsActivity.this);
+                                    ((TextView) r.findViewWithTag("summary")).setText(codecSummary());
+                                }
+                            }).setNegativeButton(android.R.string.cancel, null).show();
+                    return;
+                }
+                new AlertDialog.Builder(SettingsActivity.this).setTitle("Download codec pack?")
+                        .setMessage("Plays videos this phone can't by itself: " + com.fivecord.codec.Codecs.CODECS + ".\n\n"
+                                + MessageExtras.size(com.fivecord.codec.Codecs.PACK_SIZE) + " from the 5Cord download page, checked against this version of 5Cord before it's used. "
+                                + "Built from FFmpeg (LGPL 2.1) and dav1d (BSD); the source is in the 5Cord repository.")
+                        .setPositiveButton("Download", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) { downloadCodecs((TextView) r.findViewWithTag("summary")); }
+                        }).setNegativeButton(android.R.string.cancel, null).show();
+            }
+        });
+        toggle("Always use the codec pack", "Play every video with it, not only ones this phone can't. Smoother on some videos, slower on others.",
+                prefs.codecAlways(), new Toggle() { @Override public void set(boolean on) { prefs.setCodecAlways(on); } });
+    }
+
+    private String codecSummary() {
+        return com.fivecord.codec.Codecs.installed(this)
+                ? "Installed · " + MessageExtras.size(com.fivecord.codec.Codecs.installedSize(this)) + " · tap to remove"
+                : "Not installed · HEVC, AV1, VP9, MKV and more · " + MessageExtras.size(com.fivecord.codec.Codecs.PACK_SIZE) + " download";
+    }
+
+    private String codecInfo() {
+        com.fivecord.codec.Codecs.load(this);
+        String v = com.fivecord.codec.Codecs.version();
+        return "Installed (" + MessageExtras.size(com.fivecord.codec.Codecs.installedSize(this)) + ")"
+                + (v != null ? "\n" + v : "") + "\nPlays " + com.fivecord.codec.Codecs.CODECS + ".";
+    }
+
+    private void downloadCodecs(final TextView summary) {
+        summary.setText("Downloading… 0%");
+        new Thread(new Runnable() { @Override public void run() {
+            String err = null;
+            try {
+                com.fivecord.codec.Codecs.download(SettingsActivity.this, new com.fivecord.codec.Codecs.Progress() {
+                    int last = -1;
+                    @Override public void onProgress(long done, long total) {
+                        final int pc = (int) (done * 100 / Math.max(1, total));
+                        if (pc == last) return;
+                        last = pc;
+                        runOnUiThread(new Runnable() { @Override public void run() { summary.setText("Downloading… " + pc + "%"); } });
+                    }
+                });
+                if (!com.fivecord.codec.Codecs.load(SettingsActivity.this)) err = "The codec pack couldn't start: " + com.fivecord.codec.Codecs.loadError();
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String fe = err;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                summary.setText(codecSummary());
+                Toast.makeText(SettingsActivity.this, fe != null ? fe : "Codec pack installed", Toast.LENGTH_LONG).show();
+            }});
+        }}, "codec-dl").start();
     }
 
     private void advanced() {

@@ -3,6 +3,15 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.7.0
+*December 9, 2026*
+- **Codec pack:** videos your phone can't play by itself (HEVC/H.265, AV1, VP9, MKV and more) now offer a **Download codec pack** button (2.3 MB). Once it's installed those videos just play, with sound, seeking and screenshots. It's optional, lives in **Settings → Data & Storage → Video codecs** (remove it there, or turn on **Always use the codec pack**), and only installs if it matches this version of 5Cord exactly. Built from FFmpeg and dav1d; the source and build script are in the 5Cord repository.
+- **Play with codec pack:** on any video, if Android's own player struggles, the new film button in the top bar switches over.
+- **No more crash on some HEVC videos:** Android 5.0 crashes on HEVC files with large headers (common with x265 encodes). 5Cord now spots them and leaves them to the codec pack.
+- **Spoilers on anything:** videos, voice messages and files marked as spoilers are covered until you tap them, not just pictures.
+- **Alt text:** pictures with a description show **ALT** in the corner; tap it to read or copy the text. Before sending, tap an attached file → **Add description (alt text)**.
+- **Clips:** clips show a **CLIP** badge with their title and who's in them.
+
 ## 3.6.0
 *December 9, 2026*
 - **Super reactions:** they show as their own glowing chips with a sparkle, in the colors Discord picks. Tap one to add or remove yours, long-press to see who sent them, or long-press a message → **Add super reaction**.

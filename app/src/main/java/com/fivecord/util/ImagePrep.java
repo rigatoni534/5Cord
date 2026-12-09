@@ -37,6 +37,8 @@ public final class ImagePrep {
     public static final class Result {
         public byte[] data;
         public String fileName;
+        /** Alt text (Discord's attachment description), or null. */
+        public String description;
         public String mime;
         public int width, height;
         public boolean resized;

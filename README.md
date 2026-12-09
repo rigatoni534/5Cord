@@ -88,6 +88,11 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.7** (the Media section of the roadmap is complete)
+- Optional **codec pack** (2.3 MB download from the 5Cord page): plays HEVC, AV1,
+  VP9, MKV and more that Android 5 can't. Source and build script in `codecs/`.
+- Spoilers on videos, sound and files; alt text (see and add); clips.
+
 **New in 3.6** (the Messages section of the roadmap is complete)
 - Super reactions: glowing chips in Discord's colors; add, remove and see who.
 - Message requests and Spam: accept, ignore or ignore all; requests don't notify.

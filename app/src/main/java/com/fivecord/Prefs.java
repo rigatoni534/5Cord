@@ -37,6 +37,10 @@ public final class Prefs {
     public boolean dmAvatars() { return sp.getBoolean("dm_avatars", true); }
     public void setDmAvatars(boolean b) { sp.edit().putBoolean("dm_avatars", b).apply(); }
 
+    /** Play every video with the codec pack (when installed), not only ones the phone can't. */
+    public boolean codecAlways() { return sp.getBoolean("codec_always", false); }
+    public void setCodecAlways(boolean b) { sp.edit().putBoolean("codec_always", b).apply(); }
+
     public boolean compactImages() { return sp.getBoolean("load_images", true); }
     public void setLoadImages(boolean b) { sp.edit().putBoolean("load_images", b).apply(); }
 

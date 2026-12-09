@@ -1093,6 +1093,7 @@ public final class ChatActivity extends Activity {
                     JSONObject a = new JSONObject();
                     a.put("id", i);
                     a.put("filename", f.fileName);
+                    if (f.description != null) a.put("description", f.description);
                     atts.put(a);
                     parts.add(new Api.Part(f.fileName, f.mime, f.data, f.file));
                 }
@@ -1714,6 +1715,31 @@ public final class ChatActivity extends Activity {
         refreshAttachBar();
     }
 
+    /** Test hooks: the last alt text editor and alt text shown. */
+    public static volatile android.app.AlertDialog lastDescribe, lastAlt;
+
+    /** Alt text for a file about to be sent: read out by screen readers, shown under "ALT". */
+    private void describe(final ImagePrep.Result r) {
+        final EditText et = new EditText(this);
+        et.setHint("Describe this for people who can't see it");
+        et.setText(r.description != null ? r.description : "");
+        et.setSelection(et.getText().length());
+        et.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(1024) });
+        et.setTag("describe_input");
+        int p = (int) (20 * density);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(p, p / 2, p, 0);
+        box.addView(et);
+        lastDescribe = new android.app.AlertDialog.Builder(this).setTitle("Description (alt text)").setView(box)
+                .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        String t = et.getText().toString().trim();
+                        r.description = t.isEmpty() ? null : t;
+                        refreshAttachBar();
+                    }
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void refreshAttachBar() {
         if (attachBar == null) return;
         attachList.removeAllViews();
@@ -1783,14 +1809,29 @@ public final class ChatActivity extends Activity {
                     refreshAttachBar();
                 }
             });
+            if (r.description != null) {
+                TextView alt = new TextView(this);
+                alt.setText("ALT");
+                alt.setTextColor(Color.WHITE);
+                alt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                alt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                alt.setBackgroundColor(0xCC000000);
+                int ap = (int) (3 * density);
+                alt.setPadding(ap, 0, ap, 0);
+                alt.setTag("pending_alt");
+                cell.addView(alt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
+            }
+            cell.setTag("pending_" + r.fileName);
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     new BottomSheet(ChatActivity.this).title(r.fileName)
                             .add(R.drawable.mi_visibility_off, spoiler ? "Remove spoiler" : "Mark as spoiler")
+                            .add(R.drawable.mi_edit, r.description != null ? "Edit description (alt text)" : "Add description (alt text)")
                             .add(R.drawable.mi_delete, "Remove attachment")
                             .show(new BottomSheet.OnPick() {
                                 @Override public void onPick(String a) {
                                     if (a.startsWith("Remove attachment")) { pending.remove(r); r.discard(); }
+                                    else if (a.contains("description")) { describe(r); return; }
                                     else r.fileName = spoiler ? r.fileName.substring("SPOILER_".length()) : "SPOILER_" + r.fileName;
                                     refreshAttachBar();
                                 }

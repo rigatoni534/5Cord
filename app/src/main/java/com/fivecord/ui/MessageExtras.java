@@ -161,14 +161,21 @@ final class MessageExtras {
                     app.images.load(iv, a.sized(dw, dh), dw, dh, false);
                 }
             }
-            iv.setContentDescription(a.filename);
+            iv.setContentDescription(a.description != null ? a.description : a.filename);
             if (gif && !animate) out = withBadge(out, dw, dh);
-            if (a.filename != null && a.filename.startsWith("SPOILER_") && !revealed.contains(a.id)) out = spoilerCover(out, a, dw, dh);
+            if (a.description != null) out = withAlt(out, a, dw, dh);
+            if (a.isSpoiler() && !revealed.contains(a.id)) out = spoilerCover(out, a, dw, dh);
             out.setLayoutParams(sizedLp(dw, dh));
             out.setTag(a);
             out.setOnClickListener(attachmentClick);
             return out;
         }
+        View other = otherAttachment(a, loadImages, maxW, maxH);
+        return a.isSpoiler() && !revealed.contains(a.id) ? spoilerOver(other, a) : other;
+    }
+
+    /** Sound, video and plain files. */
+    private View otherAttachment(final Attachment a, boolean loadImages, int maxW, int maxH) {
         if (a.url != null && AudioPlayer.isAudio(a)) return AudioPlayer.view(act, a, maxW);
         if (a.url != null && isVideo(a) && loadImages) return videoThumb(a, maxW, maxH);
         TextView tv = new TextView(act);
@@ -207,6 +214,85 @@ final class MessageExtras {
             }
         });
         f.addView(cover, new FrameLayout.LayoutParams(dw, dh));
+        return f;
+    }
+
+    /**
+     * Spoiler for a video, sound or file: over a video thumbnail (fixed size) the cover lies on
+     * top; a sound or file row is replaced by a cover row until it's tapped.
+     */
+    private View spoilerOver(final View content, final Attachment a) {
+        boolean video = isVideo(a), audio = AudioPlayer.isAudio(a);
+        final TextView cover = new TextView(act);
+        cover.setText(video ? "SPOILER · video" : audio ? "SPOILER · sound" : "SPOILER · file");
+        cover.setGravity(Gravity.CENTER);
+        cover.setTextColor(Color.WHITE);
+        cover.setTypeface(Typeface.DEFAULT_BOLD);
+        cover.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cover.setBackgroundColor(0xFF1E1F22);
+        cover.setTag("spoiler");
+        cover.setContentDescription("Spoiler, tap to show");
+        ViewGroup.LayoutParams clp = content.getLayoutParams();
+        if (clp != null && clp.width > 0 && clp.height > 0) {
+            FrameLayout f = new FrameLayout(act);
+            f.setLayoutParams(clp);
+            f.addView(content, new FrameLayout.LayoutParams(clp.width, clp.height));
+            f.addView(cover, new FrameLayout.LayoutParams(clp.width, clp.height));
+            cover.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    revealed.add(a.id);
+                    cover.setVisibility(View.GONE);
+                }
+            });
+            return f;
+        }
+        cover.setMinHeight(dp(44));
+        cover.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        cover.setLayoutParams(lp);
+        cover.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                revealed.add(a.id);
+                ViewGroup parent = (ViewGroup) v.getParent();
+                if (parent == null) return;
+                int i = parent.indexOfChild(v);
+                parent.removeViewAt(i);
+                if (content.getLayoutParams() == null) content.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                parent.addView(content, i);
+            }
+        });
+        return cover;
+    }
+
+    /** "ALT" in the corner of a picture with alt text; a tap on it shows the text. */
+    private View withAlt(View content, final Attachment a, int dw, int dh) {
+        FrameLayout f = new FrameLayout(act);
+        f.addView(content, new FrameLayout.LayoutParams(dw, dh));
+        TextView badge = new TextView(act);
+        badge.setText("ALT");
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackgroundResource(R.drawable.badge_dark);
+        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        badge.setTag("alt_badge");
+        badge.setContentDescription("Alt text: " + a.description);
+        badge.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ChatActivity.lastAlt = new android.app.AlertDialog.Builder(act).setTitle("Alt text").setMessage(a.description)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .setNeutralButton("Copy", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                android.content.ClipboardManager cm = (android.content.ClipboardManager) act.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Alt text", a.description));
+                            }
+                        }).show();
+            }
+        });
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.RIGHT);
+        blp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        f.addView(badge, blp);
         return f;
     }
 
@@ -288,8 +374,24 @@ final class MessageExtras {
         circle.setColor(0xB3000000);
         play.setBackground(circle);
         f.addView(play, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
+        if (a.isClip()) {
+            TextView clip = new TextView(act);
+            clip.setText(a.title != null ? "CLIP · " + a.title : "CLIP");
+            clip.setTextColor(Color.WHITE);
+            clip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            clip.setTypeface(Typeface.DEFAULT_BOLD);
+            clip.setSingleLine(true);
+            clip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            clip.setMaxWidth(dw - dp(8));
+            clip.setBackgroundResource(R.drawable.badge_dark);
+            clip.setPadding(dp(6), dp(2), dp(6), dp(2));
+            clip.setTag("clip_badge");
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
+            clp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            f.addView(clip, clp);
+        }
         TextView info = new TextView(act);
-        info.setText(a.size > 0 ? size(a.size) : "Video");
+        info.setText((a.size > 0 ? size(a.size) : "Video") + (a.isClip() && !a.clipPeople.isEmpty() ? " · with " + android.text.TextUtils.join(", ", a.clipPeople) : ""));
         info.setTextColor(Color.WHITE);
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         info.setBackgroundResource(R.drawable.badge_dark);
@@ -301,7 +403,7 @@ final class MessageExtras {
         lp.topMargin = dp(4);
         f.setLayoutParams(lp);
         f.setTag(a);
-        f.setContentDescription("Play video " + a.filename);
+        f.setContentDescription((a.isClip() ? "Play clip " : "Play video ") + (a.isClip() && a.title != null ? a.title : a.filename));
         f.setOnClickListener(attachmentClick);
         return f;
     }

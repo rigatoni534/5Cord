@@ -16,7 +16,10 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.fivecord.App;
 import com.fivecord.R;
+import com.fivecord.codec.Codecs;
+import com.fivecord.codec.NativePlayer;
 import com.fivecord.net.Http;
 import com.fivecord.util.LinkTouch;
 
@@ -30,8 +33,9 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 /**
- * Plays GIFs: Tenor/Giphy embeds as looping MP4 (VideoView), real .gif files with
- * the platform GIF decoder. The file is downloaded with 5Cord's own TLS stack first,
+ * Plays videos and GIFs: Tenor/Giphy embeds as looping MP4, real .gif files with the platform
+ * GIF decoder, videos with Android's player or, for formats the phone can't decode, the
+ * optional codec pack. The file is downloaded with 5Cord's own TLS stack first,
  * because Android 5's media player can't verify Discord's current certificates.
  */
 public final class MediaActivity extends Activity {
@@ -143,12 +147,22 @@ public final class MediaActivity extends Activity {
         String videoMime, why;
         int width, height;
         boolean videoOk = true;
+        /** Android's own media code would crash on this file: don't hand it over at all. */
+        boolean unsafe;
         final java.util.List<String> audioMimes = new java.util.ArrayList<>();
         final java.util.List<Boolean> audioOk = new java.util.ArrayList<>();
     }
 
     static Probe probe(File f) {
         Probe p = new Probe();
+        if (android.os.Build.VERSION.SDK_INT < 22 && riskyHevc(f)) {
+            // Android 5.0's extractor aborts the whole app on these (a fixed 1 KB buffer for the
+            // HEVC header); its media server would crash on them too, so leave them to the codec pack
+            p.videoMime = "video/hevc";
+            p.videoOk = false;
+            p.unsafe = true;
+            return p;
+        }
         android.media.MediaExtractor ex = new android.media.MediaExtractor();
         try {
             ex.setDataSource(f.getPath());
@@ -183,6 +197,65 @@ public final class MediaActivity extends Activity {
         return p;
     }
 
+    /**
+     * HEVC whose decoder setup (hvcC) is over ~1 KB: x265 writes its settings there, so many
+     * encodes have one. MP4/MOV: walk the top-level boxes to moov and look inside it; Matroska:
+     * any HEVC track counts (its setup is the same structure).
+     */
+    static boolean riskyHevc(File f) {
+        java.io.RandomAccessFile raf = null;
+        try {
+            raf = new java.io.RandomAccessFile(f, "r");
+            long len = raf.length();
+            byte[] head = new byte[12];
+            if (len < 12) return false;
+            raf.readFully(head);
+            if ((head[0] & 0xFF) == 0x1A && (head[1] & 0xFF) == 0x45 && (head[2] & 0xFF) == 0xDF && (head[3] & 0xFF) == 0xA3) {
+                byte[] b = new byte[(int) Math.min(len, 256 * 1024)];
+                raf.seek(0);
+                raf.readFully(b);
+                return indexOf(b, b.length, "V_MPEGH/ISO/HEVC".getBytes("US-ASCII")) >= 0;
+            }
+            long pos = 0;
+            for (int guard = 0; guard < 64 && pos + 8 <= len; guard++) {
+                raf.seek(pos);
+                long size = raf.readInt() & 0xFFFFFFFFL;
+                int type = raf.readInt();
+                long hdr = 8;
+                if (size == 1) { size = raf.readLong(); hdr = 16; }
+                else if (size == 0) size = len - pos;
+                if (size < hdr) return false;
+                if (type == 0x6D6F6F76) { // moov
+                    long n = Math.min(size - hdr, 16L << 20);
+                    byte[] b = new byte[(int) n];
+                    raf.readFully(b);
+                    byte[] tag = { 'h', 'v', 'c', 'C' };
+                    for (int i = indexOf(b, b.length, tag); i >= 4; i = indexOf(b, b.length, tag, i + 4)) {
+                        long box = ((b[i - 4] & 0xFFL) << 24) | ((b[i - 3] & 0xFF) << 16) | ((b[i - 2] & 0xFF) << 8) | (b[i - 1] & 0xFF);
+                        if (box - 8 > 1000) return true;
+                    }
+                    return false;
+                }
+                pos += size;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (raf != null) try { raf.close(); } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private static int indexOf(byte[] b, int n, byte[] what) { return indexOf(b, n, what, 0); }
+
+    private static int indexOf(byte[] b, int n, byte[] what, int from) {
+        outer:
+        for (int i = from; i <= n - what.length; i++) {
+            for (int j = 0; j < what.length; j++) if (b[i + j] != what[j]) continue outer;
+            return i;
+        }
+        return -1;
+    }
+
     /** "HEVC (H.265)" for "video/hevc". */
     static String codecName(String mime) {
         if (mime == null) return "an unknown format";
@@ -203,12 +276,14 @@ public final class MediaActivity extends Activity {
     /**
      * Plays on a TextureView (so screenshots can include the picture) with the system controls.
      * Before playing, the file is checked: if the phone has no decoder for the picture (for
-     * example HEVC or a resolution it can't handle) that's said plainly instead of a black
-     * screen; with several sound tracks (iPhone videos: spatial audio plus AAC) the first one
+     * example HEVC or a resolution it can't handle) the codec pack plays it, or is offered for
+     * download; with several sound tracks (iPhone videos: spatial audio plus AAC) the first one
      * this phone can decode is chosen.
      */
     private void showVideo(final boolean withSound) {
         final Probe pr = probe(file);
+        this.pr = pr;
+        this.withSound = withSound;
         StringBuilder pb = new StringBuilder();
         pb.append("video=").append(pr.videoMime).append(pr.videoOk ? "" : "(no decoder)");
         for (int i = 0; i < pr.audioMimes.size(); i++) pb.append(" audio=").append(pr.audioMimes.get(i)).append(pr.audioOk.get(i) ? "" : "(no decoder)");
@@ -216,33 +291,79 @@ public final class MediaActivity extends Activity {
         pb.append(" size=").append(file.length());
         probe = pb.toString();
         android.util.Log.i("5Cord/Video", probe);
-        // a TextureView (screenshots can copy its picture) when the window draws with the GPU;
-        // otherwise the classic SurfaceView
+        // a video whose picture Android doesn't even list (AV1 in MKV on Android 5) can't be shown either
+        boolean phoneCant = phoneCant(pr) || (withSound && pr.videoMime == null);
+        useNative = Codecs.supported() && Codecs.installed(this) && (phoneCant || App.get(this).prefs.codecAlways());
+        addVideoView();
+        if (!useNative && phoneCant) {
+            String what = pr.videoMime != null && !pr.videoOk
+                    ? "This video is " + codecName(pr.videoMime) + (pr.width > 0 ? " at " + pr.width + "×" + pr.height : "") + ", which this phone can't show by itself."
+                    : pr.videoMime == null && pr.audioMimes.isEmpty() ? "Android 5 can't read this video's format."
+                    : pr.videoMime == null ? "This phone can't find a picture it can show in this video."
+                    : "This video's sound (" + codecName(pr.audioMimes.get(0)) + ") can't play on this phone by itself.";
+            if (Codecs.supported()) offerPack(what);
+            else note(what + (pr.unsafe ? " Use Open in browser to watch it elsewhere." : " The sound still plays; use Open in browser to watch it elsewhere."));
+        }
+        chrome.action(R.drawable.mi_info, "Video details", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new android.app.AlertDialog.Builder(MediaActivity.this).setTitle("Video details").setMessage(details(pr))
+                        .setPositiveButton(android.R.string.ok, null).show();
+            }
+        });
+        if (!useNative && Codecs.supported() && Codecs.installed(this)) {
+            chrome.action(R.drawable.mi_movie, "Play with codec pack", new View.OnClickListener() {
+                @Override public void onClick(View v) { if (!useNative) switchToNative(); }
+            });
+        }
+    }
+
+    /** Whether Android alone can't play the picture or any of the sound. */
+    static boolean phoneCant(Probe pr) {
+        if (pr.videoMime == null && pr.audioMimes.isEmpty()) return true;
+        if (pr.videoMime != null && !pr.videoOk) return true;
+        return !pr.audioMimes.isEmpty() && !pr.audioOk.contains(Boolean.TRUE);
+    }
+
+    private Probe pr;
+    private boolean withSound;
+    /** Test hooks: playing through the codec pack, and its description of the file. */
+    public volatile boolean useNative, nativeStarted;
+    private volatile NativePlayer nplayer;
+    /** Test hook. */
+    public NativePlayer nativePlayer() { return nplayer; }
+    private android.view.Surface surface;
+
+    /** A fresh picture view; its surface starts whichever player is chosen. */
+    private void addVideoView() {
+        if (video != null) root.removeView(video);
         boolean hw = getWindow().getDecorView().isHardwareAccelerated();
         final View view;
         if (hw) {
             final android.view.TextureView tv = new android.view.TextureView(this);
             tv.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
-                @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { start(new android.view.Surface(st), pr, withSound); }
+                @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { begin(new android.view.Surface(st), w, h); }
                 @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) {}
-                @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { release(); return true; }
+                @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { if (video == tv) release(); return true; }
                 @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
             });
             view = tv;
         } else {
-            android.view.SurfaceView sv = new android.view.SurfaceView(this);
+            final android.view.SurfaceView sv = new android.view.SurfaceView(this);
             sv.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
-                @Override public void surfaceCreated(android.view.SurfaceHolder h) { start(h.getSurface(), pr, withSound); }
+                @Override public void surfaceCreated(android.view.SurfaceHolder h) { begin(h.getSurface(), root.getWidth(), root.getHeight()); }
                 @Override public void surfaceChanged(android.view.SurfaceHolder h, int f, int w, int hh) {}
-                @Override public void surfaceDestroyed(android.view.SurfaceHolder h) { release(); }
+                @Override public void surfaceDestroyed(android.view.SurfaceHolder h) { if (video == sv) release(); }
             });
             view = sv;
         }
-        // screenshots: the frame being shown, taken from the file (works for both kinds of view)
+        // screenshots: the frame being shown (from the codec pack, or taken from the file)
         view.setTag(R.id.tag_frame, new Windows.FrameSource() {
             @Override public android.graphics.Bitmap frame() {
+                NativePlayer np = nplayer;
+                if (np != null) return np.grab();
                 MediaPlayer mp = player;
-                long us = mp != null ? mp.getCurrentPosition() * 1000L : 0;
+                if (mp == null || pr.unsafe) return null;
+                long us = mp.getCurrentPosition() * 1000L;
                 android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
                 try {
                     r.setDataSource(file.getPath());
@@ -257,17 +378,145 @@ public final class MediaActivity extends Activity {
         video = view;
         view.setTag("viewer_video");
         root.addView(view, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        if (pr.videoMime != null && !pr.videoOk) {
-            note("This video is " + codecName(pr.videoMime) + (pr.width > 0 ? " at " + pr.width + "×" + pr.height : "")
-                    + ", which this phone can't show. The sound still plays; use Open in browser to watch it elsewhere.");
-        }
-        final String details = details(pr);
-        chrome.action(R.drawable.mi_info, "Video details", new View.OnClickListener() {
+    }
+
+    private void begin(android.view.Surface s, int w, int h) {
+        if (destroyed) return;
+        surface = s;
+        if (useNative) startNative(s, w > 0 ? w : root.getWidth(), h > 0 ? h : root.getHeight());
+        else if (!pr.unsafe) start(s, pr, withSound);
+    }
+
+    /** Drops Android's player and plays through the codec pack on a new picture view. */
+    private void switchToNative() {
+        release();
+        useNative = true;
+        removeTagged("video_note");
+        removeTagged("codec_offer");
+        removeTagged("video_fail");
+        if (controller != null) { controller.hide(); controller = null; }
+        addVideoView();
+    }
+
+    private void removeTagged(String tag) {
+        View v;
+        while ((v = root.findViewWithTag(tag)) != null) root.removeView(v);
+    }
+
+    /** Opens the file with the codec pack (off the main thread) and plays it into the surface. */
+    private void startNative(final android.view.Surface s, final int w, final int h) {
+        progress.setVisibility(View.VISIBLE);
+        new Thread(new Runnable() { @Override public void run() {
+            String err = null;
+            NativePlayer np = null;
+            if (!Codecs.load(MediaActivity.this)) err = "The codec pack couldn't start (" + Codecs.loadError() + ").";
+            else try {
+                np = NativePlayer.open(file.getPath());
+            } catch (java.io.IOException e) {
+                err = "Even the codec pack can't play this file (" + e.getMessage() + ").";
+            }
+            final NativePlayer fnp = np;
+            final String ferr = err;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                progress.setVisibility(View.GONE);
+                if (destroyed || surface != s) { if (fnp != null) fnp.close(); return; }
+                if (ferr != null) { fail(ferr); return; }
+                nplayer = fnp;
+                fnp.setSurface(s, w, h);
+                probe += " native=" + fnp.info();
+                android.util.Log.i("5Cord/Video", "codec pack: " + fnp.info());
+                if (fnp.hasVideo()) fitVideo(fnp.width(), fnp.height());
+                fnp.start(withSound);
+                nativeStarted = true;
+                prepared = true;
+                if (withSound) controls(nativeControl(fnp));
+                else loopNative(fnp);
+            }});
+        }}, "codec-open").start();
+    }
+
+    /** Silent looping (GIF-style videos) for the codec pack, which plays once by itself. */
+    private void loopNative(final NativePlayer np) {
+        root.postDelayed(new Runnable() { @Override public void run() {
+            if (destroyed || nplayer != np) return;
+            if (np.ended()) np.seekTo(0);
+            root.postDelayed(this, 250);
+        }}, 250);
+    }
+
+    private android.widget.MediaController.MediaPlayerControl nativeControl(final NativePlayer np) {
+        return new android.widget.MediaController.MediaPlayerControl() {
+            @Override public void start() { if (np.ended()) np.seekTo(0); np.resume(); }
+            @Override public void pause() { np.pause(); }
+            @Override public int getDuration() { return (int) np.duration(); }
+            @Override public int getCurrentPosition() {
+                long d = np.duration(), p = np.ended() && d > 0 ? d : np.position();
+                return (int) (d > 0 ? Math.min(p, d) : p);
+            }
+            @Override public void seekTo(int pos) { np.seekTo(pos); }
+            @Override public boolean isPlaying() { return np.isPlaying() && !np.ended(); }
+            @Override public int getBufferPercentage() { return 100; }
+            @Override public boolean canPause() { return true; }
+            @Override public boolean canSeekBackward() { return true; }
+            @Override public boolean canSeekForward() { return true; }
+            @Override public int getAudioSessionId() { return 0; }
+        };
+    }
+
+    /** Says why the video can't play here and offers the codec pack, with a download button. */
+    private void offerPack(String why) {
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setTag("codec_offer");
+        int p = (int) (24 * getResources().getDisplayMetrics().density);
+        box.setPadding(p, p, p, p);
+        box.setBackgroundColor(0xB0000000);
+        final TextView t = new TextView(this);
+        t.setText(why + " The optional codec pack (" + MessageExtras.size(Codecs.PACK_SIZE) + ") can play it.");
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+        final Button b = new Button(this);
+        b.setText("Download codec pack");
+        b.setTag("codec_download");
+        android.widget.LinearLayout.LayoutParams blp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        blp.topMargin = p / 2;
+        box.addView(b, blp);
+        b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new android.app.AlertDialog.Builder(MediaActivity.this).setTitle("Video details").setMessage(details)
-                        .setPositiveButton(android.R.string.ok, null).show();
+                b.setEnabled(false);
+                b.setText("Downloading… 0%");
+                new Thread(new Runnable() { @Override public void run() {
+                    String err = null;
+                    try {
+                        Codecs.download(MediaActivity.this, new Codecs.Progress() {
+                            int last = -1;
+                            @Override public void onProgress(long done, long total) {
+                                final int pc = (int) (done * 100 / Math.max(1, total));
+                                if (pc == last) return;
+                                last = pc;
+                                runOnUiThread(new Runnable() { @Override public void run() { b.setText("Downloading… " + pc + "%"); } });
+                            }
+                        });
+                    } catch (Exception e) {
+                        err = e.getMessage();
+                    }
+                    final String fe = err;
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        if (destroyed) return;
+                        if (fe != null) {
+                            b.setEnabled(true);
+                            b.setText("Try again");
+                            t.setText("Couldn't download the codec pack: " + fe);
+                            return;
+                        }
+                        switchToNative();
+                    }});
+                }}, "codec-dl").start();
             }
         });
+        root.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
     /** What's inside the file, in words, for when something doesn't play. */
@@ -275,14 +524,22 @@ public final class MediaActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("Picture: ").append(pr.videoMime == null ? "none found" : codecName(pr.videoMime)
                 + (pr.width > 0 ? ", " + pr.width + "×" + pr.height : "") + (pr.videoOk ? "" : " (this phone has no decoder for it)"));
-        if (pr.audioMimes.isEmpty()) sb.append("\nSound: none found");
+        if (pr.audioMimes.isEmpty() && !pr.unsafe) sb.append("\nSound: none found");
         for (int i = 0; i < pr.audioMimes.size(); i++) {
             sb.append("\nSound ").append(i + 1).append(": ").append(codecName(pr.audioMimes.get(i)))
                     .append(pr.audioOk.get(i) ? "" : " (this phone has no decoder for it)");
         }
         sb.append("\nSize: ").append(MessageExtras.size(file.length()));
-        if (pr.why != null) sb.append("\nAndroid couldn't read the file: ").append(pr.why);
+        if (pr.unsafe) sb.append("\nAndroid 5.0 can't open this file safely (its HEVC setup is larger than Android expects), so only the codec pack plays it.");
+        else if (pr.why != null) sb.append("\nAndroid couldn't read the file: ").append(pr.why);
         else if (pr.videoMime == null && pr.audioMimes.isEmpty()) sb.append("\nAndroid 5 couldn't read any tracks in this file.");
+        NativePlayer np = nplayer;
+        if (np != null) {
+            sb.append("\n\nPlaying with the codec pack:\n").append(np.info().replace("; ", "\n"));
+            if (np.hasVideo()) sb.append("\nFrames shown: ").append(np.shown()).append(", skipped to keep up: ").append(np.dropped());
+        } else if (Codecs.supported() && !Codecs.installed(this)) {
+            sb.append("\n\nThe optional codec pack (Settings → Data & Storage) plays HEVC, AV1, VP9, MKV and more.");
+        }
         return sb.toString();
     }
 
@@ -292,6 +549,7 @@ public final class MediaActivity extends Activity {
         try {
             mp.setDataSource(file.getPath());
             if (pr.videoOk || pr.videoMime == null) mp.setSurface(surface);
+            else probe += " (picture off)";
             mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override public void onPrepared(MediaPlayer m) {
                     if (destroyed) return;
@@ -308,12 +566,18 @@ public final class MediaActivity extends Activity {
             });
             mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override public boolean onError(MediaPlayer m, int what, int extra) {
-                    fail(pr.videoOk ? "This phone can't play this video." : "This phone can't play this video (" + codecName(pr.videoMime) + ").");
+                    if (destroyed || player != m) return true;
+                    if (Codecs.supported() && Codecs.installed(MediaActivity.this)) { switchToNative(); return true; }
+                    String msg = pr.videoOk ? "This phone can't play this video." : "This phone can't play this video (" + codecName(pr.videoMime) + ").";
+                    release();
+                    if (Codecs.supported()) { removeTagged("codec_offer"); offerPack(msg); }
+                    else fail(msg);
                     return true;
                 }
             });
             mp.prepareAsync();
         } catch (Exception e) {
+            if (Codecs.supported() && Codecs.installed(this)) { switchToNative(); return; }
             fail("This phone can't play this video.");
         }
     }
@@ -356,8 +620,7 @@ public final class MediaActivity extends Activity {
     private android.widget.MediaController controller;
 
     private void controls(final MediaPlayer mp) {
-        controller = new android.widget.MediaController(this);
-        controller.setMediaPlayer(new android.widget.MediaController.MediaPlayerControl() {
+        controls(new android.widget.MediaController.MediaPlayerControl() {
             @Override public void start() { mp.start(); }
             @Override public void pause() { mp.pause(); }
             @Override public int getDuration() { return mp.getDuration(); }
@@ -370,21 +633,32 @@ public final class MediaActivity extends Activity {
             @Override public boolean canSeekForward() { return true; }
             @Override public int getAudioSessionId() { return mp.getAudioSessionId(); }
         });
+    }
+
+    private void controls(android.widget.MediaController.MediaPlayerControl c) {
+        controller = new android.widget.MediaController(this);
+        controller.setMediaPlayer(c);
         controller.setAnchorView(root);
         controller.setEnabled(true);
         root.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 chrome.toggleBar();
-                if (controller.isShowing()) controller.hide(); else controller.show();
+                android.widget.MediaController mc = controller;
+                if (mc == null) return;
+                if (mc.isShowing()) mc.hide(); else mc.show();
             }
         });
-        root.post(new Runnable() { @Override public void run() { if (!destroyed) controller.show(); } });
+        final android.widget.MediaController mc = controller;
+        root.post(new Runnable() { @Override public void run() { if (!destroyed && mc == controller) mc.show(); } });
     }
 
     private void release() {
         MediaPlayer mp = player;
         player = null;
         if (mp != null) { try { mp.release(); } catch (Exception ignored) {} }
+        NativePlayer np = nplayer;
+        nplayer = null;
+        if (np != null) np.close();
     }
 
     /** A note over the video (e.g. the picture can't be shown), keeping the controls usable. */
@@ -415,6 +689,7 @@ public final class MediaActivity extends Activity {
 
     private void fail(String msg) {
         TextView t = new TextView(this);
+        t.setTag("video_fail");
         t.setText(msg);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
@@ -425,7 +700,8 @@ public final class MediaActivity extends Activity {
         super.onPause();
         if (controller != null) controller.hide();
         MediaPlayer mp = player;
-        if (mp != null && isFinishing()) release();
+        if ((mp != null || nplayer != null) && isFinishing()) release();
+        else if (nplayer != null && withSound) nplayer.pause();
     }
 
     @Override protected void onDestroy() {

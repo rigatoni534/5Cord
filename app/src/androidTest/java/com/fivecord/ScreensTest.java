@@ -845,6 +845,221 @@ public class ScreensTest extends InstrumentationTestCase {
     }
 
     /** 3.6: the rest of the Messages roadmap — super reactions, message requests, reminders, edit history. */
+    /**
+     * 3.7: the codec pack — offered for a video the phone can't play, downloaded, checked, played —
+     * then spoilers on anything, alt text and clips. Needs the pack on the device first
+     * (codecs/build.sh, then: adb push fivecodec-1-armeabi-v7a.zip /data/local/tmp/).
+     */
+    public void testV37() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setFloatShot(false);
+        app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
+        app.prefs.setCodecAlways(false);
+        com.fivecord.codec.Codecs.remove(app);
+        com.fivecord.codec.Codecs.testBase = "http://127.0.0.1:" + server.port + "/codecs/";
+        assertTrue("ARM build", com.fivecord.codec.Codecs.supported());
+
+        // a damaged download is refused and nothing is installed
+        server.codecDamaged = true;
+        try {
+            com.fivecord.codec.Codecs.download(app, null);
+            fail("damaged pack accepted");
+        } catch (java.io.IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("didn't match"));
+        }
+        assertFalse(com.fivecord.codec.Codecs.installed(app));
+        server.codecDamaged = false;
+
+        // AV1 in MKV: Android 5 can't, so the pack is offered
+        server.extra = asset("av1.mkv");
+        MediaActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            MediaActivity.playVideo(app, "http://127.0.0.1:" + server.port + "/extra.mov", "slop.mkv");
+        }});
+        waitFor(new Check() { @Override public boolean ok() {
+            MediaActivity m = MediaActivity.lastShown;
+            return m != null && m.getWindow().getDecorView().findViewWithTag("codec_download") != null;
+        } }, 60000);
+        final MediaActivity m1 = MediaActivity.lastShown;
+        android.util.Log.i("5Cord/Test", "probe: " + m1.probe);
+        settle(1000);
+        shot(m1, "130_codec_offer");
+        final View dl = m1.getWindow().getDecorView().findViewWithTag("codec_download");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { dl.performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return m1.nativeStarted; } }, 180000);
+        assertTrue(com.fivecord.codec.Codecs.installed(app));
+        assertTrue(m1.probe, m1.probe.contains("native=video=av1") && m1.probe.contains("audio=opus"));
+        settle(4000);
+        Bitmap cap = captureWindows(m1);
+        saveBitmap(cap, "131_codec_av1");
+        int[] at = new int[2];
+        m1.video.getLocationOnScreen(at);
+        int px = cap.getPixel(at[0] + m1.video.getWidth() / 4, at[1] + m1.video.getHeight() / 3);
+        assertTrue("AV1 frame in the screenshot: " + Integer.toHexString(px), Color.red(px) + Color.green(px) + Color.blue(px) > 120);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { m1.finish(); } });
+        settle(1500);
+
+        // HEVC: Android 5 has a decoder, so its own player runs; "Play with codec pack" switches over
+        server.extra = asset("hevc.mp4");
+        MediaActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            MediaActivity.playVideo(app, "http://127.0.0.1:" + server.port + "/extra.mov", "slop.mp4");
+        }});
+        waitFor(new Check() { @Override public boolean ok() { MediaActivity m = MediaActivity.lastShown; return m != null && (m.prepared || m.nativeStarted); } }, 60000);
+        final MediaActivity m2 = MediaActivity.lastShown;
+        android.util.Log.i("5Cord/Test", "probe: " + m2.probe);
+        if (!m2.nativeStarted) {
+            final View sw = m2.getWindow().getDecorView().findViewWithTag("viewer_Play with codec pack");
+            assertNotNull(sw);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return m2.nativeStarted; } }, 60000);
+        }
+        assertTrue(m2.probe, m2.probe.contains("native=video=hevc") && m2.probe.contains("audio=aac"));
+        settle(4000);
+        cap = captureWindows(m2);
+        saveBitmap(cap, "132_codec_hevc");
+        m2.video.getLocationOnScreen(at);
+        px = cap.getPixel(at[0] + m2.video.getWidth() / 4, at[1] + m2.video.getHeight() / 3);
+        assertTrue("HEVC frame in the screenshot: " + Integer.toHexString(px), Color.red(px) + Color.green(px) + Color.blue(px) > 120);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { m2.finish(); } });
+        settle(1500);
+
+        // HEVC Android can play: its own player first, then "Play with codec pack"; progress and seeking
+        server.extra = asset("hevc_ok.mp4");
+        MediaActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            MediaActivity.playVideo(app, "http://127.0.0.1:" + server.port + "/extra.mov", "fine.mp4");
+        }});
+        waitFor(new Check() { @Override public boolean ok() { MediaActivity m = MediaActivity.lastShown; return m != null && m.prepared; } }, 60000);
+        final MediaActivity m3 = MediaActivity.lastShown;
+        android.util.Log.i("5Cord/Test", "probe: " + m3.probe);
+        assertFalse(m3.probe, m3.useNative);
+        assertTrue(m3.probe, m3.probe.contains("video=video/hevc ") || m3.probe.contains("video=video/hevc audio"));
+        final View sw3 = m3.getWindow().getDecorView().findViewWithTag("viewer_Play with codec pack");
+        assertNotNull(sw3);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sw3.performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return m3.nativeStarted; } }, 60000);
+        final com.fivecord.codec.NativePlayer np = m3.nativePlayer();
+        assertNotNull(np);
+        assertEquals(10000, np.duration(), 200);
+        long p1 = np.position();
+        Thread.sleep(2000);
+        long p2 = np.position();
+        android.util.Log.i("5Cord/Test", "position " + p1 + " -> " + p2 + ", shown " + np.shown() + " dropped " + np.dropped());
+        assertTrue("plays: " + p1 + " -> " + p2, p2 > p1 + 500);
+        np.seekTo(7000);
+        waitFor(new Check() { @Override public boolean ok() { return np.position() >= 7000 && np.shown() > 0; } }, 10000);
+        Thread.sleep(1500);
+        assertTrue("after seek: " + np.position(), np.position() >= 7300);
+        waitFor(new Check() { @Override public boolean ok() { return np.ended(); } }, 15000);
+        assertNotNull(np.grab());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { m3.finish(); } });
+        settle(1500);
+
+        // media: alt text, spoilers on anything, clips
+        server.page37 = true;
+        app.prefs.setDraft(GENERAL, null);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final View croot = chat.getWindow().getDecorView();
+        waitFor(new Check() { @Override public boolean ok() {
+            for (Message m : chat.loadedMessages()) if ("400000000000000374".equals(m.id)) return true;
+            return false;
+        }}, 60000);
+        settle(1500);
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+        scrollTo(chat, list, "400000000000000372");
+        settle(1500);
+        shot(chat, "134_media_spoilers");
+        assertNull("file name hidden", findTextContaining(croot, "plot.txt"));
+        View spoilerVid = findText(croot, "SPOILER · video");
+        View spoilerFile = findText(croot, "SPOILER · file");
+        assertNotNull("spoiler over the video (flag)", spoilerVid);
+        assertNotNull("spoiler over the file (name)", spoilerFile);
+        final View sv = spoilerVid;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sv.performClick(); } });
+        settle(500);
+        assertEquals(View.GONE, spoilerVid.getVisibility());
+        final View sf = spoilerFile;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sf.performClick(); } });
+        settle(500);
+        assertNull(findText(croot, "SPOILER · file"));
+        assertNotNull(findTextContaining(croot, "SPOILER_plot.txt"));
+        scrollTo(chat, list, "400000000000000371");
+        settle(1500);
+        final View alt = croot.findViewWithTag("alt_badge");
+        assertNotNull("ALT badge", alt);
+        ChatActivity.lastAlt = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { alt.performClick(); } });
+        settle(800);
+        assertNotNull(ChatActivity.lastAlt);
+        assertNotNull(findText(ChatActivity.lastAlt.getWindow().getDecorView(), "A grey cat asleep on a Galaxy S4"));
+        shot(chat, "135_alt_text");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ChatActivity.lastAlt.dismiss(); } });
+        scrollTo(chat, list, "400000000000000374");
+        settle(1500);
+        View clipBadge = croot.findViewWithTag("clip_badge");
+        assertNotNull("clip badge", clipBadge);
+        assertEquals("CLIP · Clutch ace", ((TextView) clipBadge).getText().toString());
+        assertNotNull(findTextContaining(croot, "with Alice, bob"));
+        shot(chat, "136_clip");
+
+        // sending: alt text on a picture goes out as the attachment's description
+        File pic = new File(app.getCacheDir(), "shot.png");
+        Bitmap bm = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888);
+        bm.eraseColor(Color.rgb(200, 60, 60));
+        FileOutputStream fo = new FileOutputStream(pic);
+        bm.compress(Bitmap.CompressFormat.PNG, 100, fo);
+        fo.close();
+        final Uri picUri = Uri.fromFile(pic);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.attach(java.util.Collections.singletonList(picUri)); } });
+        waitFor(new Check() { @Override public boolean ok() { return chat.pendingCount() == 1; } }, 60000);
+        settle(800);
+        final View cell = croot.findViewWithTag("pending_shot.png");
+        assertNotNull(cell);
+        com.fivecord.ui.BottomSheet.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { cell.performClick(); } });
+        settle(1000);
+        final View addAlt = findText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Add description (alt text)");
+        assertNotNull(addAlt);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ((View) addAlt.getParent()).performClick(); } });
+        settle(1000);
+        final android.app.AlertDialog dd = ChatActivity.lastDescribe;
+        assertNotNull(dd);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ((EditText) dd.getWindow().getDecorView().findViewWithTag("describe_input")).setText("A red square");
+            dd.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        }});
+        settle(1000);
+        assertNotNull(croot.findViewWithTag("pending_alt"));
+        shot(chat, "137_pending_alt");
+        server.uploadedFile = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.send).performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.uploadedFile != null; } }, 60000);
+        assertTrue(server.uploadPayload, server.uploadPayload.contains("\"description\":\"A red square\""));
+        settle(1500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        server.page37 = false;
+        settle(800);
+
+        // settings: installed, with the size
+        final Activity data = inst.startActivitySync(SettingsActivity.page(app, "data").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        View row = data.getWindow().getDecorView().findViewWithTag("codec_pack");
+        assertNotNull(row);
+        assertTrue(((TextView) row.findViewWithTag("summary")).getText().toString().startsWith("Installed"));
+        shot(data, "133_codec_settings");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { data.finish(); } });
+        settle(800);
+    }
+
     public void testV36() throws Exception {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");
@@ -2385,8 +2600,13 @@ public class ScreensTest extends InstrumentationTestCase {
         final List<String> interactions = new java.util.concurrent.CopyOnWriteArrayList<>();
         String interaction(String needle) { for (String x : interactions) if (x.contains(needle)) return x; return null; }
         byte[] ogg, mp4, extra;
+        /** 3.7: the codec pack (read from /data/local/tmp), served damaged when asked. */
+        volatile boolean codecDamaged;
+        final java.util.concurrent.atomic.AtomicInteger codecHits = new java.util.concurrent.atomic.AtomicInteger();
         /** 3.4: a video and a picture at the end of the page; voice message upload steps. */
         volatile boolean page34, profileTheme;
+        /** 3.7: alt text picture, spoiler video and file, a clip. */
+        volatile boolean page37;
         volatile String voiceSlot, voicePost;
         volatile byte[] voiceFile;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -2510,6 +2730,19 @@ public class ScreensTest extends InstrumentationTestCase {
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
             else if (path.startsWith("/voice.ogg")) { data = ogg; type = "audio/ogg"; }
             else if (path.startsWith("/extra.mov")) { data = extra; type = "video/quicktime"; }
+            else if (path.startsWith("/codecs/")) {
+                codecHits.incrementAndGet();
+                java.io.File f = new java.io.File("/data/local/tmp/" + path.substring(8));
+                if (!f.isFile()) { data = "{}".getBytes(); code = 404; }
+                else {
+                    data = new byte[(int) f.length()];
+                    java.io.DataInputStream din = new java.io.DataInputStream(new java.io.FileInputStream(f));
+                    din.readFully(data);
+                    din.close();
+                    if (codecDamaged) data[data.length / 2] ^= 1;
+                    type = "application/zip";
+                }
+            }
             else if (path.startsWith("/video.mp4")) {
                 if (path.contains("format=jpeg")) { data = png; type = "image/png"; } else { data = mp4; type = "video/mp4"; }
             }
@@ -2736,6 +2969,27 @@ public class ScreensTest extends InstrumentationTestCase {
                                 .put("url", "http://127.0.0.1:PORT/video.mp4").put("proxy_url", "http://127.0.0.1:PORT/video.mp4")
                                 .put("content_type", "video/mp4").put("width", 320).put("height", 240).put("size", 24122);
                         l.add(msg("400000000000000059", BOB, "", new JSONObject().put("attachments", new JSONArray().put(vid))));
+                    }
+                    if (page37) {
+                        for (int k = 0; k < 4; k++) l.remove(l.size() - 1);
+                        JSONObject pic = new JSONObject().put("id", "500000000000000371").put("filename", "cat.png")
+                                .put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png")
+                                .put("content_type", "image/png").put("width", 600).put("height", 400).put("size", 20480)
+                                .put("description", "A grey cat asleep on a Galaxy S4");
+                        l.add(msg("400000000000000371", ALICE, "alt text", new JSONObject().put("attachments", new JSONArray().put(pic))));
+                        JSONObject vid = new JSONObject().put("id", "500000000000000372").put("filename", "ending.mp4").put("flags", 8)
+                                .put("url", "http://127.0.0.1:PORT/video.mp4").put("proxy_url", "http://127.0.0.1:PORT/video.mp4")
+                                .put("content_type", "video/mp4").put("width", 320).put("height", 240).put("size", 24122);
+                        JSONObject file = new JSONObject().put("id", "500000000000000373").put("filename", "SPOILER_plot.txt")
+                                .put("url", "http://127.0.0.1:PORT/plot.txt").put("content_type", "text/plain").put("size", 120);
+                        l.add(msg("400000000000000372", BOB, "spoilers", new JSONObject().put("attachments", new JSONArray().put(vid).put(file))));
+                        JSONObject clip = new JSONObject().put("id", "500000000000000374").put("filename", "clip.mp4").put("flags", 1)
+                                .put("title", "Clutch ace").put("clip_participants", new JSONArray()
+                                        .put(new JSONObject().put("id", "1").put("username", "alice").put("global_name", "Alice"))
+                                        .put(new JSONObject().put("id", "2").put("username", "bob")))
+                                .put("url", "http://127.0.0.1:PORT/video.mp4").put("proxy_url", "http://127.0.0.1:PORT/video.mp4")
+                                .put("content_type", "video/mp4").put("width", 320).put("height", 240).put("size", 24122);
+                        l.add(msg("400000000000000374", ALICE, "", new JSONObject().put("attachments", new JSONArray().put(clip))));
                     }
                     if (v3Page) {
                         for (int k = 0; k < 3; k++) l.remove(l.size() - 1);

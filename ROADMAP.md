@@ -40,10 +40,11 @@
 - [x] Voice messages: play
 - [x] Voice messages: record and send
 - [x] Audio files play
-- [~] Spoiler attachments (pictures only)
-- [ ] Alt text on pictures
-- [ ] Send files as spoilers
-- [ ] Clips
+- [x] Spoiler attachments (pictures, videos, sound and files)
+- [x] Alt text on pictures (see it, and add it when sending)
+- [x] Send files as spoilers
+- [x] Clips (badge, title and who's in it)
+- [x] Codec pack: HEVC, AV1, VP9, MKV and more on phones that can't play them (optional download)
 
 ## Servers and channels
 - [x] Server list, folders, unread and mention badges
