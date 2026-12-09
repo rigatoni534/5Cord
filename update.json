@@ -1,9 +1,9 @@
 {
-  "version": "3.8.2",
-  "versionCode": 14,
+  "version": "3.9.0",
+  "versionCode": 15,
   "apk": "5Cord.apk",
-  "sha256": "68192c490e8bfc07777b71512f5bb38b5966bad8e419438e0ae8ffb09c58460f",
-  "size": 2667070,
-  "notes": "- Updates no longer fail with \"checksum mismatch\" right after a new version comes out. The download page keeps old copies for a few minutes, and 5Cord could get the previous APK with the new version's checksum. It now always asks for the exact new file, and tries once more by itself if the download doesn't match.",
+  "sha256": "4ed2c111f82f4d7a0a91d5bf8fbb0bce18caad7457c28edf71468f123425c857",
+  "size": 2698826,
+  "notes": "- Leave the call screen and stay in the call. Tap the arrow at the top left (or Back) to get back to your chats. A green bar across the top of every screen says who you're with and for how long, like In call with Alice, Bob • 4:12. Tap it to go back to the call. The bar follows your theme's green.\n- Video calls. Tap the camera button to turn your camera on (front camera first; the flip button switches). It sends H.264 at up to 640×480, 20 fps, end-to-end encrypted like the sound. Other people's cameras show in their tiles. Tap a video to see it big, tap again to go back. Your camera pauses while the call screen is closed and comes back when you return.\n- Watch screen shares. When someone shares their screen (Go Live), a Watch button appears in the call. Their screen opens big, with its sound mixed in; Stop watching leaves it without leaving the call.\n- Group DM calls. The call button now works in group DMs. Everyone in the call gets a tile with their picture, a green ring while they talk, and a mic icon when they're muted. The bar says In call in <group name>.\n- The call notification and the bar show \"Waiting for others to join…\" until someone else is there.",
   "page": "https://rigatoni534.github.io/5Cord/"
 }
