@@ -175,8 +175,12 @@ public final class CallActivity extends Activity implements Calls.Listener {
                     @Override public void onClick(View x) { accept(); }
                 }));
             } else {
-                buttons.addView(toggle(R.drawable.mi_volume_up, R.drawable.mi_phone_in_talk, calls.speaker(), "Speaker", "call_speaker",
-                        new View.OnClickListener() { @Override public void onClick(View x) { calls.setSpeaker(!calls.speaker()); } }));
+                buttons.addView(toggle(R.drawable.mi_volume_up, R.drawable.mi_volume_up, calls.speaker(), "Speaker", "call_speaker",
+                        new View.OnClickListener() { @Override public void onClick(View x) {
+                            calls.setSpeaker(!calls.speaker());
+                            android.widget.Toast.makeText(CallActivity.this, calls.speaker() ? "Speaker on" : "Speaker off",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        } }));
                 buttons.addView(gap());
                 buttons.addView(toggle(R.drawable.mi_mic_off, R.drawable.mi_mic, calls.muted(), "Mute", "call_mute",
                         new View.OnClickListener() { @Override public void onClick(View x) { calls.setMuted(!calls.muted()); } }));
@@ -189,7 +193,7 @@ public final class CallActivity extends Activity implements Calls.Listener {
                 }));
             }
         } else if (shownState != Calls.State.INCOMING) {
-            refreshToggle("call_speaker", calls.speaker(), R.drawable.mi_volume_up, R.drawable.mi_phone_in_talk);
+            refreshToggle("call_speaker", calls.speaker(), R.drawable.mi_volume_up, R.drawable.mi_volume_up);
             refreshToggle("call_mute", calls.muted(), R.drawable.mi_mic_off, R.drawable.mi_mic);
             refreshToggle("call_deafen", calls.deafened(), R.drawable.mi_headset_off, R.drawable.mi_headset);
         }

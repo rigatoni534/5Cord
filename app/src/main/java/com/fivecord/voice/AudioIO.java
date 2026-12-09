@@ -84,7 +84,10 @@ public final class AudioIO {
 
     public void setMuted(boolean m) { muted = m; }
     public void setDeafened(boolean d) { deafened = d; }
-    public void setSpeaker(boolean on) { am.setSpeakerphoneOn(on); }
+    public void setSpeaker(boolean on) {
+        am.setMode(AudioManager.MODE_IN_COMMUNICATION);   // some Samsungs drop the route if the mode slipped
+        am.setSpeakerphoneOn(on);
+    }
     /** 0..1, for the "you're talking" ring. */
     public float micLevel() { return micLevel; }
 

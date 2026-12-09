@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- voice messages -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- calls: speakerphone and in-call audio mode (Android ignores both without it) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- the floating screenshot button stays above menus and popups (granted at install on Android 5) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

@@ -2660,6 +2660,19 @@ public class ScreensTest extends InstrumentationTestCase {
             View status = screen.getWindow().getDecorView().findViewWithTag("call_status");
             assertTrue(((TextView) status).getText().toString().matches("\\d+:\\d\\d"));
 
+            // Speaker: the phone really switches route (needs MODIFY_AUDIO_SETTINGS), and it's remembered.
+            final android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(android.content.Context.AUDIO_SERVICE);
+            assertEquals(android.media.AudioManager.MODE_IN_COMMUNICATION, am.getMode());
+            assertFalse(am.isSpeakerphoneOn());
+            final View spk = screen.getWindow().getDecorView().findViewWithTag("call_speaker");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { spk.performClick(); } });
+            assertTrue("speaker on", am.isSpeakerphoneOn());
+            assertTrue(app.prefs.callSpeaker());
+            settle(800);
+            shot(screen, "38_call_speaker");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { spk.performClick(); } });
+            assertFalse("speaker off", am.isSpeakerphoneOn());
+
             // Mute: five silence frames, then Speaking off, then nothing.
             final View mute = screen.getWindow().getDecorView().findViewWithTag("call_mute");
             inst.runOnMainSync(new Runnable() { @Override public void run() { mute.performClick(); } });

@@ -24,7 +24,7 @@ public final class CallService extends Service {
     public static final int CALL_ID = 4;
     private static final String CH_RING = "calls_incoming";
     private static final String CH_CALL = "calls_ongoing";
-    private static final String A_ACCEPT = "accept", A_DECLINE = "decline", A_HANGUP = "hangup", A_MUTE = "mute";
+    private static final String A_ACCEPT = "accept", A_DECLINE = "decline", A_HANGUP = "hangup", A_MUTE = "mute", A_SPEAKER = "speaker";
 
     private static boolean running;
     private String shownKey;
@@ -69,6 +69,8 @@ public final class CallService extends Service {
             calls.hangUp();
         } else if (A_MUTE.equals(a)) {
             calls.setMuted(!calls.muted());
+        } else if (A_SPEAKER.equals(a)) {
+            calls.setSpeaker(!calls.speaker());
         }
         if (!calls.active()) {
             stopForeground(true);
@@ -76,7 +78,7 @@ public final class CallService extends Service {
             return START_NOT_STICKY;
         }
         // Only re-post when something the notification shows changed (not every timer tick).
-        String key = calls.state() + "|" + calls.muted() + "|" + calls.peerId();
+        String key = calls.state() + "|" + calls.muted() + "|" + calls.speaker() + "|" + calls.peerId();
         if (!key.equals(shownKey)) {
             shownKey = key;
             startForeground(CALL_ID, build(calls));
@@ -112,6 +114,7 @@ public final class CallService extends Service {
                     .setWhen(calls.talkingSince() > 0 ? calls.talkingSince() : System.currentTimeMillis())
                     .addAction(calls.muted() ? R.drawable.mi_mic : R.drawable.mi_mic_off,
                             calls.muted() ? "Unmute" : "Mute", action(A_MUTE))
+                    .addAction(R.drawable.mi_volume_up, calls.speaker() ? "Earpiece" : "Speaker", action(A_SPEAKER))
                     .addAction(R.drawable.mi_call_end, "Hang up", action(A_HANGUP));
         }
         return b.build();

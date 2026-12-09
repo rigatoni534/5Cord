@@ -41,6 +41,10 @@ public final class Prefs {
     public boolean codecAlways() { return sp.getBoolean("codec_always", false); }
     public void setCodecAlways(boolean b) { sp.edit().putBoolean("codec_always", b).apply(); }
 
+    /** Calls start on the speaker (the last choice made on the call screen). */
+    public boolean callSpeaker() { return sp.getBoolean("call_speaker", false); }
+    public void setCallSpeaker(boolean b) { sp.edit().putBoolean("call_speaker", b).apply(); }
+
     public boolean compactImages() { return sp.getBoolean("load_images", true); }
     public void setLoadImages(boolean b) { sp.edit().putBoolean("load_images", b).apply(); }
 

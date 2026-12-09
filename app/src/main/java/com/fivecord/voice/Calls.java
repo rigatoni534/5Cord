@@ -202,6 +202,7 @@ public final class Calls {
 
     public void setSpeaker(boolean on) {
         speaker = on;
+        App.get().prefs.setCallSpeaker(on);
         synchronized (lock) { if (audio != null) audio.setSpeaker(on); }
         changed();
     }
@@ -307,6 +308,7 @@ public final class Calls {
     private void begin(String cid) {
         channelId = cid;
         peerId = peerOf(cid);
+        speaker = App.get().prefs.callSpeaker();
         state = State.CONNECTING;
         sessionId = voiceToken = endpoint = null;
         rang = false;

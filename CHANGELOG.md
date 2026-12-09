@@ -3,6 +3,12 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.8.1
+*December 9, 2026*
+- **Speakerphone works.** The Speaker button on the call screen didn't switch anything (5Cord was missing Android's permission to change audio settings, so the phone quietly ignored it). Now it does, it lights up white when on, and it's also in the call notification so you can switch with the screen off.
+- 5Cord remembers speaker or earpiece for your next call.
+- Calls now properly switch the phone into call mode, which also helps echo cancellation.
+
 ## 3.8.0
 *December 9, 2026*
 - **Voice calls in DMs.** Tap the phone in the top bar of a DM to call. It rings them, and the screen shows the time once they pick up. Mute, deafen and speakerphone are on the call screen and in the notification, so the call keeps going with the screen off or while you use other apps. Hold the phone to your ear and the screen turns off.
