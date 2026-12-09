@@ -3,6 +3,10 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.8.2
+*December 9, 2026*
+- **Updates no longer fail with "checksum mismatch"** right after a new version comes out. The download page keeps old copies for a few minutes, and 5Cord could get the previous APK with the new version's checksum. It now always asks for the exact new file, and tries once more by itself if the download doesn't match.
+
 ## 3.8.1
 *December 9, 2026*
 - **Speakerphone works.** The Speaker button on the call screen didn't switch anything (5Cord was missing Android's permission to change audio settings, so the phone quietly ignored it). Now it does, it lights up white when on, and it's also in the call notification so you can switch with the screen off.

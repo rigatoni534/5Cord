@@ -67,8 +67,10 @@ public final class Updater {
             String err = null;
             // 1) the download page's update.json (published with every build: no GitHub release needed)
             try {
-                Response resp = Http.client(a).newCall(new Request.Builder().url(BuildConfig.UPDATE_URL)
-                        .header("Cache-Control", "no-cache").build()).execute();
+                // GitHub Pages' CDN keeps files up to 10 minutes: a unique query skips its cache.
+                Response resp = Http.client(a).newCall(new Request.Builder()
+                        .url(BuildConfig.UPDATE_URL + "?t=" + System.currentTimeMillis())
+                        .cacheControl(okhttp3.CacheControl.FORCE_NETWORK).build()).execute();
                 String body = resp.body() != null ? resp.body().string() : "";
                 if (resp.isSuccessful()) r = parsePage(new JSONObject(body));
                 else err = "The download page returned HTTP " + resp.code();
@@ -186,8 +188,17 @@ public final class Updater {
         new Thread(new Runnable() { @Override public void run() {
             final File out = apkFile(a);
             String err = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+            err = null;
+            if (attempt > 0) try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
             try {
-                Response resp = Http.client(a).newCall(new Request.Builder().url(r.apkUrl).build()).execute();
+                // A URL unique to this build (its checksum) so no cache, the CDN's or ours, can hand
+                // back the previous APK; and never stored, since it's 2.5 MB we only need once.
+                String url = r.apkUrl + (r.sha256 == null ? "" : (r.apkUrl.contains("?") ? "&" : "?") + "sha=" + r.sha256
+                        + (attempt > 0 ? "&retry=" + System.currentTimeMillis() : ""));
+                Response resp = Http.client(a).newCall(new Request.Builder().url(url)
+                        .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                        .header("Cache-Control", "no-store").build()).execute();
                 if (!resp.isSuccessful() || resp.body() == null) throw new Exception("HTTP " + resp.code());
                 long total = resp.body().contentLength() > 0 ? resp.body().contentLength() : r.size;
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
@@ -214,17 +225,27 @@ public final class Updater {
                     fos.close();
                     in.close();
                 }
-                if (r.sha256 != null && !r.sha256.equals(hex(sha.digest()))) throw new Exception("checksum mismatch, download corrupted");
+                if (r.sha256 != null && !r.sha256.equals(hex(sha.digest()))) {
+                    throw new ChecksumException("The download doesn't match this update (the download page may still be "
+                            + "updating). Try again in a few minutes.");
+                }
                 verifyApk(a, out);
                 // Pre-Nougat installers read the file directly: make it readable for them.
                 //noinspection ResultOfMethodCallIgnored
                 out.getParentFile().setExecutable(true, false);
                 //noinspection ResultOfMethodCallIgnored
                 out.setReadable(true, false);
+            } catch (ChecksumException e) {
+                err = e.getMessage();
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+                continue;                       // try once more
             } catch (Exception e) {
                 err = e.getMessage();
                 //noinspection ResultOfMethodCallIgnored
                 out.delete();
+            }
+            break;
             }
             final String fe = err;
             a.runOnUiThread(new Runnable() { @Override public void run() {
@@ -286,5 +307,9 @@ public final class Updater {
         StringBuilder sb = new StringBuilder();
         for (byte x : b) sb.append(String.format("%02x", x));
         return sb.toString();
+    }
+
+    private static final class ChecksumException extends Exception {
+        ChecksumException(String m) { super(m); }
     }
 }
