@@ -1,9 +1,9 @@
 {
-  "version": "3.9.1",
-  "versionCode": 16,
+  "version": "3.9.2",
+  "versionCode": 17,
   "apk": "5Cord.apk",
-  "sha256": "cb87c6d17937023e2627b7ef7f69b181e6373fb73897702a2c55637ad351194e",
-  "size": 2701380,
-  "notes": "- No more Smurf camera. Some phones' video encoders (the Galaxy S4's included) read the colours in the opposite order from what Android documents, so your camera came out blue for everyone else. 5Cord now checks your phone's encoder the first time you turn the camera on (a split-second test picture) and feeds it the colours the way it actually wants them.\n- Screen shares stuck on \"Waiting for the picture…\": 5Cord joined the stream's end-to-end encryption under the wrong ID, so it could never unlock the picture. It also now says hello the way Discord's stream servers expect before they send anything, and keeps track of the streamer even when Discord announces them before the connection is fully up.\n- If a screen share still takes a while, the message under it now says why (\"Nothing has arrived yet\", \"Can't unlock it yet\", or how many packets have arrived).\n- Big screen-share keyframes arrive in a burst; 5Cord now gives them more room so they don't get dropped and requested over and over.",
+  "sha256": "6d619228422d8eb1ce791cfde4fe3e15dac43788906ee16f07046d11dc331f2a",
+  "size": 2704850,
+  "notes": "- Smoother screen shares and cameras. When a bit of video gets lost on the way, 5Cord now asks for just the missing pieces again (like Discord's own apps do) instead of throwing the picture away and waiting for a whole new one. That was what made streams stall and crawl.\n- No more smeared, blocky pictures. If a frame does get lost for good, 5Cord now holds the last clean picture until the next full one arrives, instead of drawing the broken frames that follow.\n- Pictures go on screen as soon as the phone has decoded them (they could wait up to a tenth of a second before).\n- 5Cord understands the filler data Discord sometimes mixes into video. That data could corrupt pictures and set off needless requests for new ones.\n- Your own camera also answers Discord's requests for lost pieces, so people watching you see fewer glitches.",
   "page": "https://rigatoni534.github.io/5Cord/"
 }
