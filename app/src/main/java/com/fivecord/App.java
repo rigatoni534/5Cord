@@ -95,8 +95,12 @@ public final class App extends Application {
             @Override public void onActivityResumed(Activity a) {
                 com.fivecord.util.ThemeChrome.onResumed(a);
                 com.fivecord.ui.FloatingShot.update(a);
+                com.fivecord.ui.CallBanner.update(a);   // "In call with …" strip while a call runs
             }
-            @Override public void onActivityPaused(Activity a) { com.fivecord.ui.FloatingShot.paused(a); }
+            @Override public void onActivityPaused(Activity a) {
+                com.fivecord.ui.FloatingShot.paused(a);
+                com.fivecord.ui.CallBanner.paused(a);
+            }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
             @Override public void onActivityDestroyed(Activity a) {}
         });

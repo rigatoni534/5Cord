@@ -2734,6 +2734,282 @@ public class ScreensTest extends InstrumentationTestCase {
         }
     }
 
+    /** Start a DM call against MockVoice and get to CONNECTED with Alice there. */
+    private com.fivecord.voice.Calls connectCall(final String channel, final MockVoice voice, final String... others) throws Exception {
+        final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            assertTrue(calls.start(channel));
+            try {
+                calls.onVoiceState(new JSONObject().put("user_id", ME).put("channel_id", channel).put("session_id", "vsess"));
+                calls.onVoiceServer(new JSONObject().put("channel_id", channel).put("guild_id", JSONObject.NULL)
+                        .put("token", "vtoken").put("endpoint", "127.0.0.1:" + voice.wsPort));
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return calls.state() == com.fivecord.voice.Calls.State.OUTGOING; } }, 30000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            try {
+                for (String o : others) calls.onVoiceState(new JSONObject().put("user_id", o).put("channel_id", channel).put("session_id", "x" + o));
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }});
+        assertEquals(com.fivecord.voice.Calls.State.CONNECTED, calls.state());
+        return calls;
+    }
+
+    private void voiceTestSetup() {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        assertTrue(com.fivecord.voice.VoiceNative.load());
+        com.fivecord.voice.VoiceConnection.urlOverride = "ws://";
+        com.fivecord.voice.AudioIO.testToneHz = 440;
+        com.fivecord.voice.VideoSender.testPattern = true;
+        com.fivecord.voice.VideoReceiver.testDecodeWithoutSurface = true;
+        com.fivecord.net.Gateway.testLog = new java.util.concurrent.CopyOnWriteArrayList<>();
+        trackActivities();
+    }
+
+    private void voiceTestTeardown(MockVoice... mocks) {
+        final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+        if (calls.active()) inst.runOnMainSync(new Runnable() { @Override public void run() { calls.hangUp(); } });
+        com.fivecord.voice.VoiceConnection.urlOverride = null;
+        com.fivecord.voice.AudioIO.testToneHz = 0;
+        com.fivecord.voice.VideoSender.testPattern = false;
+        com.fivecord.voice.VideoReceiver.testDecodeWithoutSurface = false;
+        com.fivecord.net.Gateway.testLog = null;
+        for (MockVoice m : mocks) m.stop();
+    }
+
+    /**
+     * 3.9: leave the call screen and stay in the call (green banner on every screen, tap to come
+     * back); camera on (H.264 out, echoed back as Alice's camera and decoded); watch Alice's screen
+     * share on its own stream connection.
+     */
+    public void testVideoCall() throws Exception {
+        voiceTestSetup();
+        final MockVoice voice = new MockVoice(), streamSrv = new MockVoice(true);
+        voice.start();
+        streamSrv.start();
+        MockVoice.recorded.clear();
+        try {
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(1500);
+            Instrumentation.ActivityMonitor callScreen = inst.addMonitor(CallActivity.class.getName(), null, false);
+            final com.fivecord.voice.Calls calls = connectCall(DM, voice, ALICE);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { CallActivity.open(chat); } });
+            final Activity screen = callScreen.waitForActivityWithTimeout(10000);
+            assertNotNull(screen);
+            inst.removeMonitor(callScreen);
+
+            // Identify offers video; Select Protocol declares H.264; op 12 (no camera) and op 15 went out.
+            assertTrue(voice.identify.optBoolean("video"));
+            assertEquals("100", voice.identify.optJSONArray("streams").optJSONObject(0).optString("rid"));
+            JSONArray codecs = voice.select.optJSONArray("codecs");
+            assertNotNull(codecs);
+            assertTrue(codecs.toString(), codecs.toString().contains("\"H264\"") && codecs.toString().contains("\"payload_type\":103"));
+            waitFor(new Check() { @Override public boolean ok() { return voice.lastVideo != null && voice.sinkWants != null; } }, 10000);
+            assertEquals(0, voice.lastVideo.optLong("video_ssrc"));
+            assertEquals(100, voice.sinkWants.optInt("any"));
+            waitFor(new Check() { @Override public boolean ok() { return calls.hasVideo(ALICE); } }, 10000);
+
+            // Camera on: op 12 announces the stream, the gateway gets self_video, frames flow.
+            final View cam = screen.getWindow().getDecorView().findViewWithTag("call_camera");
+            assertNotNull(cam);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { cam.performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() {
+                return voice.lastVideo != null && voice.lastVideo.optLong("video_ssrc") == 0x1112; } }, 15000);
+            JSONObject st = voice.lastVideo.optJSONArray("streams").optJSONObject(0);
+            assertTrue(st.optBoolean("active"));
+            assertEquals(0x1113, st.optLong("rtx_ssrc"));
+            waitFor(new Check() { @Override public boolean ok() { return voice.videoIn.get() >= 60 && calls.framesSent() >= 10; } }, 30000);
+            assertTrue("camera frames encoded and sent: " + calls.framesSent(), calls.framesSent() >= 10);
+            boolean selfVideo = false;
+            for (String g : com.fivecord.net.Gateway.testLog) if (g.startsWith("4 ") && g.contains("\"self_video\":true")) selfVideo = true;
+            assertTrue("gateway op 4 says self_video: " + com.fivecord.net.Gateway.testLog, selfVideo);
+            // The echo comes back as Alice's camera and decodes.
+            waitFor(new Check() { @Override public boolean ok() { return calls.framesDecoded(false) >= 10; } }, 30000);
+            assertTrue("Alice's video decoded: " + calls.framesDecoded(false), calls.framesDecoded(false) >= 10);
+            assertEquals("no undecryptable packets", 0, voice.badPackets.get());
+            settle(800);
+            shot(screen, "39_video_call");
+
+            // Minimize: back in the app, call still up, banner on top; tap it to come back.
+            final View min = screen.getWindow().getDecorView().findViewWithTag("call_minimize");
+            Instrumentation.ActivityMonitor chatMon = inst.addMonitor(ChatActivity.class.getName(), null, false);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { min.performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return screen.isDestroyed(); } }, 10000);
+            assertTrue(calls.state() == com.fivecord.voice.Calls.State.CONNECTED);
+            settle(1500);
+            final Activity back = topActivity();
+            assertNotNull(back);
+            final View banner = back.getWindow().getDecorView().findViewWithTag("call_banner");
+            assertNotNull("call banner on " + back, banner);
+            String text = ((TextView) banner).getText().toString();
+            assertTrue(text, text.matches("In call with Alice • \\d+:\\d\\d"));
+            assertEquals(com.fivecord.util.Palette.get().success, back.getWindow().getStatusBarColor());
+            // The camera pauses while the call screen is closed.
+            waitFor(new Check() { @Override public boolean ok() { return voice.lastVideo.optLong("video_ssrc") == 0; } }, 10000);
+            assertTrue("camera stays wanted", calls.cameraOn());
+            shot(back, "39_call_banner");
+            Instrumentation.ActivityMonitor again = inst.addMonitor(CallActivity.class.getName(), null, false);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { banner.performClick(); } });
+            final Activity screen2 = again.waitForActivityWithTimeout(10000);
+            assertNotNull("tapping the banner opens the call", screen2);
+            inst.removeMonitor(again);
+            inst.removeMonitor(chatMon);
+            waitFor(new Check() { @Override public boolean ok() { return voice.lastVideo.optLong("video_ssrc") == 0x1112; } }, 15000);
+            settle(1000);
+            assertNull("no banner on the call screen", screen2.getWindow().getDecorView().findViewWithTag("call_banner"));
+
+            // Alice shares her screen: "Watch" → op 20 → STREAM_CREATE + STREAM_SERVER_UPDATE → stream connection.
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onVoiceState(new JSONObject().put("user_id", ALICE).put("channel_id", DM).put("session_id", "a")
+                            .put("self_video", true).put("self_stream", true));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            waitFor(new Check() { @Override public boolean ok() {
+                return screen2.getWindow().getDecorView().findViewWithTag("call_watch_" + ALICE) != null; } }, 10000);
+            final View watch = screen2.getWindow().getDecorView().findViewWithTag("call_watch_" + ALICE);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { watch.performClick(); } });
+            final String key = "call:" + DM + ":" + ALICE;
+            waitFor(new Check() { @Override public boolean ok() {
+                for (String g : com.fivecord.net.Gateway.testLog) if (g.startsWith("20 ") && g.contains(key)) return true;
+                return false; } }, 5000);
+            boolean op20 = true;
+            assertTrue("op 20 Watch Stream: " + com.fivecord.net.Gateway.testLog, op20);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onStream("STREAM_CREATE", new JSONObject().put("stream_key", key).put("rtc_server_id", "900000000000000999")
+                            .put("rtc_channel_id", "900000000000000998").put("region", "us-east").put("paused", false)
+                            .put("viewer_ids", new JSONArray().put(ME)));
+                    calls.onStream("STREAM_SERVER_UPDATE", new JSONObject().put("stream_key", key).put("token", "stoken")
+                            .put("endpoint", "127.0.0.1:" + streamSrv.wsPort));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            waitFor(new Check() { @Override public boolean ok() { return streamSrv.select != null; } }, 20000);
+            assertEquals("900000000000000999", streamSrv.identify.optString("server_id"));
+            assertEquals("stoken", streamSrv.identify.optString("token"));
+            assertEquals("a viewer offers no streams", 0, streamSrv.identify.optJSONArray("streams").length());
+            assertTrue(streamSrv.select.toString().contains("\"encode\":false"));
+            waitFor(new Check() { @Override public boolean ok() { return calls.framesDecoded(true) >= 10; } }, 30000);
+            assertTrue("Alice's screen decoded: " + calls.framesDecoded(true), calls.framesDecoded(true) >= 10);
+            waitFor(new Check() { @Override public boolean ok() { return calls.streamShowing(); } }, 10000);
+            assertNotNull(screen2.getWindow().getDecorView().findViewWithTag("call_stop_watching"));
+            settle(800);
+            shot(screen2, "39_watching_screen");
+
+            final View stop = screen2.getWindow().getDecorView().findViewWithTag("call_stop_watching");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { stop.performClick(); } });
+            assertNull(calls.watching());
+            waitFor(new Check() { @Override public boolean ok() {
+                for (String g : com.fivecord.net.Gateway.testLog) if (g.startsWith("19 ") && g.contains(key)) return true;
+                return false; } }, 5000);
+            boolean op19 = true;
+            assertTrue("op 19 when you stop watching", op19);
+            waitFor(new Check() { @Override public boolean ok() { return streamSrv.closed; } }, 10000);
+            assertTrue("the call itself is still up", calls.state() == com.fivecord.voice.Calls.State.CONNECTED);
+
+            final View hang = screen2.getWindow().getDecorView().findViewWithTag("call_hangup");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { hang.performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return voice.closed; } }, 10000);
+            settle(1500);
+            Activity after = topActivity();
+            if (after != null) assertNull("banner gone after hanging up", after.getWindow().getDecorView().findViewWithTag("call_banner"));
+        } finally {
+            voiceTestTeardown(voice, streamSrv);
+        }
+    }
+
+    /** 3.9: a group DM call: everyone's tile, the banner names the group. */
+    public void testGroupCall() throws Exception {
+        voiceTestSetup();
+        final String GROUP = "300000000000000011";
+        final MockVoice voice = new MockVoice();
+        voice.start();
+        try {
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, GROUP, null, "Weekend plans").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            Instrumentation.ActivityMonitor callScreen = inst.addMonitor(CallActivity.class.getName(), null, false);
+            assertTrue("call button in a group DM", inst.invokeMenuActionSync(chat, 111, 0));
+            final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+            waitFor(new Check() { @Override public boolean ok() { return calls.state() == com.fivecord.voice.Calls.State.CONNECTING; } }, 10000);
+            assertTrue(calls.isGroup());
+            assertNull("no single peer in a group", calls.peerId());
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onVoiceState(new JSONObject().put("user_id", ME).put("channel_id", GROUP).put("session_id", "vsess"));
+                    calls.onVoiceServer(new JSONObject().put("channel_id", GROUP).put("guild_id", JSONObject.NULL)
+                            .put("token", "vtoken").put("endpoint", "127.0.0.1:" + voice.wsPort));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            waitFor(new Check() { @Override public boolean ok() { return calls.state() == com.fivecord.voice.Calls.State.OUTGOING; } }, 30000);
+            assertTrue(server.callCalls.toString(), !server.callCalls.isEmpty() && server.callCalls.get(0).startsWith("/call/ring"));
+            assertEquals("Waiting for others to join…", calls.statusLine());
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onVoiceState(new JSONObject().put("user_id", ALICE).put("channel_id", GROUP).put("session_id", "a"));
+                    calls.onVoiceState(new JSONObject().put("user_id", BOB).put("channel_id", GROUP).put("session_id", "b").put("self_mute", true));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertEquals(com.fivecord.voice.Calls.State.CONNECTED, calls.state());
+            assertEquals(2, calls.participants().size());
+            assertTrue(calls.bannerText(), calls.bannerText().matches("In call in Weekend plans • \\d+:\\d\\d"));
+            final Activity screen = callScreen.waitForActivityWithTimeout(10000);
+            assertNotNull(screen);
+            inst.removeMonitor(callScreen);
+            waitFor(new Check() { @Override public boolean ok() {
+                View d = screen.getWindow().getDecorView();
+                return d.findViewWithTag("tile_" + ALICE) != null && d.findViewWithTag("tile_" + BOB) != null
+                        && d.findViewWithTag("tile_" + ME) != null; } }, 10000);
+            settle(1000);
+            shot(screen, "39_group_call");
+            // Bob leaves: still connected with Alice. Alice leaves: back to waiting, still in the call.
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try { calls.onVoiceState(new JSONObject().put("user_id", BOB).put("channel_id", JSONObject.NULL).put("session_id", "b")); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertEquals(com.fivecord.voice.Calls.State.CONNECTED, calls.state());
+            assertTrue(calls.bannerText().startsWith("In call in Weekend plans"));
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try { calls.onVoiceState(new JSONObject().put("user_id", ALICE).put("channel_id", JSONObject.NULL).put("session_id", "a")); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertEquals(com.fivecord.voice.Calls.State.OUTGOING, calls.state());
+        } finally {
+            voiceTestTeardown(voice);
+        }
+    }
+
+    private static volatile Activity resumed;
+    private static boolean tracking;
+
+    /** The activity in front, as the lifecycle callbacks saw it (registered by voiceTestSetup). */
+    private Activity topActivity() {
+        inst.waitForIdleSync();
+        return resumed;
+    }
+
+    private void trackActivities() {
+        if (tracking) return;
+        tracking = true;
+        app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityCreated(Activity a, android.os.Bundle b) {}
+            @Override public void onActivityStarted(Activity a) {}
+            @Override public void onActivityResumed(Activity a) { resumed = a; }
+            @Override public void onActivityPaused(Activity a) { if (resumed == a) resumed = null; }
+            @Override public void onActivityStopped(Activity a) {}
+            @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) {}
+            @Override public void onActivityDestroyed(Activity a) {}
+        });
+    }
+
     /** Discord's voice gateway (just enough of RFC 6455) + media server (UDP) in miniature. */
     static final class MockVoice {
         final java.net.ServerSocket ws;
@@ -2744,12 +3020,22 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile int discoveredPort;
         volatile boolean closed, speakingOn, speakingOff, speakingBeforeAudio;
         final AtomicInteger opusIn = new AtomicInteger(), silenceIn = new AtomicInteger(), badPackets = new AtomicInteger();
+        /** 3.9 video: packets in, RTCP keyframe requests in, op 12 / op 15 as sent by the client. */
+        final AtomicInteger videoIn = new AtomicInteger(), pliIn = new AtomicInteger(), rtcpIn = new AtomicInteger();
+        volatile JSONObject lastVideo, sinkWants;
+        /** A screen-share server: no send streams; replays {@link #recorded} video as Alice's screen. */
+        final boolean streamServer;
+        /** The client's camera packets as the call server saw them: [header(16), plaintext]. */
+        static final List<byte[][]> recorded = new java.util.concurrent.CopyOnWriteArrayList<>();
         private volatile java.net.SocketAddress client;
-        private int nonceOut = 1, seqOut;
+        private int nonceOut = 1, seqOut, videoSeqOut;
         private OutputStream wsOut;
         private volatile boolean stopped;
 
-        MockVoice() throws Exception {
+        MockVoice() throws Exception { this(false); }
+
+        MockVoice(boolean streamServer) throws Exception {
+            this.streamServer = streamServer;
             ws = new java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
             udp = new java.net.DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
             wsPort = ws.getLocalPort();
@@ -2829,19 +3115,39 @@ public class ScreensTest extends InstrumentationTestCase {
         private void onJson(JSONObject o) throws Exception {
             JSONObject d = o.optJSONObject("d");
             switch (o.optInt("op")) {
-                case 0:
+                case 0: {
                     identify = d;
-                    sendJson(2, new JSONObject().put("ssrc", 0x1111).put("ip", "127.0.0.1").put("port", udp.getLocalPort())
+                    JSONArray streams = new JSONArray();
+                    if (d.optJSONArray("streams") != null && d.optJSONArray("streams").length() > 0) {
+                        streams.put(new JSONObject().put("type", "video").put("rid", "100").put("quality", 100)
+                                .put("ssrc", 0x1112).put("rtx_ssrc", 0x1113).put("active", false));
+                    }
+                    sendJson(2, new JSONObject().put("ssrc", streamServer ? 0x7777 : 0x1111).put("ip", "127.0.0.1")
+                            .put("port", udp.getLocalPort()).put("streams", streams)
                             .put("modes", new JSONArray().put("aead_xchacha20_poly1305_rtpsize").put("aead_aes256_gcm_rtpsize")));
                     break;
+                }
+                case 12: lastVideo = d; break;
+                case 15: sinkWants = d; break;
                 case 1: {
                     select = d;
                     JSONArray k = new JSONArray();
                     for (byte b : key) k.put(b & 0xFF);
                     sendJson(4, new JSONObject().put("mode", "aead_aes256_gcm_rtpsize").put("secret_key", k)
-                            .put("dave_protocol_version", 0));
+                            .put("dave_protocol_version", 0).put("audio_codec", "opus").put("video_codec", "H264"));
                     sendJson(11, new JSONObject().put("user_ids", new JSONArray().put(ALICE)));
-                    sendJson(5, new JSONObject().put("user_id", ALICE).put("ssrc", 0x2222).put("speaking", 1));
+                    if (streamServer) {
+                        sendJson(12, new JSONObject().put("user_id", ALICE).put("audio_ssrc", 0x5554).put("video_ssrc", 0x5555)
+                                .put("streams", new JSONArray().put(new JSONObject().put("type", "video").put("rid", "100")
+                                        .put("ssrc", 0x5555).put("rtx_ssrc", 0x5556).put("active", true).put("quality", 100))));
+                        new Thread(new Runnable() { @Override public void run() { replay(); } }, "mock-stream-replay").start();
+                    } else {
+                        sendJson(5, new JSONObject().put("user_id", ALICE).put("ssrc", 0x2222).put("speaking", 1));
+                        // Alice's camera is on: we echo the client's own video back as hers (ssrc 0x2223).
+                        sendJson(12, new JSONObject().put("user_id", ALICE).put("audio_ssrc", 0x2222).put("video_ssrc", 0x2223)
+                                .put("streams", new JSONArray().put(new JSONObject().put("type", "video").put("rid", "100")
+                                        .put("ssrc", 0x2223).put("rtx_ssrc", 0x2224).put("active", true).put("quality", 100))));
+                    }
                     break;
                 }
                 case 3: sendJson(6, new JSONObject().put("t", d.optLong("t"))); break;
@@ -2872,9 +3178,26 @@ public class ScreensTest extends InstrumentationTestCase {
                         udp.send(new java.net.DatagramPacket(r, 74, p.getSocketAddress()));
                         continue;
                     }
+                    int b1 = buf[1] & 0xFF;
+                    if (b1 >= 200 && b1 <= 206) {                 // RTCP: 8-byte clear header
+                        try {
+                            crypt(javax.crypto.Cipher.DECRYPT_MODE, buf, 0, 8, buf, 8, n - 12, buf, n - 4);
+                            rtcpIn.incrementAndGet();
+                            if (b1 == 206 && (buf[0] & 0x1F) == 1) pliIn.incrementAndGet();
+                        } catch (Exception e) { badPackets.incrementAndGet(); }
+                        continue;
+                    }
+                    int aad = 12 + ((buf[0] & 0x10) != 0 ? 4 : 0);
                     byte[] plain;
-                    try { plain = crypt(javax.crypto.Cipher.DECRYPT_MODE, buf, 0, 12, buf, 12, n - 16, buf, n - 4); }
+                    try { plain = crypt(javax.crypto.Cipher.DECRYPT_MODE, buf, 0, aad, buf, aad, n - aad - 4, buf, n - 4); }
                     catch (Exception e) { badPackets.incrementAndGet(); continue; }
+                    if ((buf[1] & 0x7F) == 103) {
+                        videoIn.incrementAndGet();
+                        byte[] hdr = java.util.Arrays.copyOf(buf, aad);
+                        if (recorded.size() < 400) recorded.add(new byte[][]{hdr.clone(), plain});
+                        sendVideo(hdr, plain, 0x2223);
+                        continue;
+                    }
                     if (plain.length == 3 && (plain[0] & 0xFF) == 0xF8 && (plain[1] & 0xFF) == 0xFF && (plain[2] & 0xFF) == 0xFE) {
                         silenceIn.incrementAndGet();
                         continue;
@@ -2897,6 +3220,37 @@ public class ScreensTest extends InstrumentationTestCase {
                 } catch (Exception e) {
                     if (!stopped) android.util.Log.w("5Cord/MockVoice", "udp", e);
                 }
+            }
+        }
+
+        /** Re-seal a video packet as someone else's (ssrc), like the SFU forwarding it. */
+        private synchronized void sendVideo(byte[] hdr, byte[] plain, int ssrc) throws Exception {
+            hdr = hdr.clone();
+            hdr[2] = (byte) (videoSeqOut >> 8); hdr[3] = (byte) videoSeqOut; videoSeqOut++;
+            hdr[8] = (byte) (ssrc >> 24); hdr[9] = (byte) (ssrc >> 16); hdr[10] = (byte) (ssrc >> 8); hdr[11] = (byte) ssrc;
+            byte[] nonce = {(byte) (nonceOut >> 24), (byte) (nonceOut >> 16), (byte) (nonceOut >> 8), (byte) nonceOut};
+            nonceOut++;
+            byte[] sealed = crypt(javax.crypto.Cipher.ENCRYPT_MODE, hdr, 0, hdr.length, plain, 0, plain.length, nonce, 0);
+            byte[] out = new byte[hdr.length + sealed.length + 4];
+            System.arraycopy(hdr, 0, out, 0, hdr.length);
+            System.arraycopy(sealed, 0, out, hdr.length, sealed.length);
+            System.arraycopy(nonce, 0, out, hdr.length + sealed.length, 4);
+            if (client != null) udp.send(new java.net.DatagramPacket(out, out.length, client));
+        }
+
+        /** Screen share: play the recorded camera packets to the viewer as Alice's screen. */
+        private void replay() {
+            try {
+                for (int round = 0; round < 3 && !stopped; round++) {
+                    while (client == null && !stopped) Thread.sleep(50);
+                    for (byte[][] pk : recorded) {
+                        if (stopped) return;
+                        sendVideo(pk[0], pk[1], 0x5555);
+                        if ((pk[0][1] & 0x80) != 0) Thread.sleep(40);       // frame done: pace like 25 fps
+                    }
+                }
+            } catch (Exception e) {
+                if (!stopped) android.util.Log.w("5Cord/MockVoice", "replay", e);
             }
         }
 

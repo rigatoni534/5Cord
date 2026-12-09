@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- calls: speakerphone and in-call audio mode (Android ignores both without it) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 3.9: your camera in video calls (only while you have it switched on in a call) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <!-- the floating screenshot button stays above menus and popups (granted at install on Android 5) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -151,7 +155,7 @@
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:taskAffinity="com.fivecord.call"
-            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/AppTheme.NoBar" />
 
         <service

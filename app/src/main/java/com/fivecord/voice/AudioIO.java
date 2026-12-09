@@ -82,6 +82,16 @@ public final class AudioIO {
         am.abandonAudioFocus(null);
     }
 
+    /**
+     * A second engine to mix into the speaker (the sound of a screen share being watched).
+     * Setting 0 waits out any mix in progress, so that engine can be freed right after.
+     */
+    public void setExtra(long m) {
+        synchronized (extraLock) { extra = m; }
+    }
+    private final Object extraLock = new Object();
+    private volatile long extra;
+
     public void setMuted(boolean m) { muted = m; }
     public void setDeafened(boolean d) { deafened = d; }
     public void setSpeaker(boolean on) {
@@ -170,10 +180,21 @@ public final class AudioIO {
             if (track != null) track.release();
             track = null;
         }
-        short[] out = new short[1920];
+        short[] out = new short[1920], more = new short[1920];
         try {
             while (running) {
                 VoiceNative.mediaMix(media, out);
+                if (extra != 0) {
+                    synchronized (extraLock) {
+                        if (extra != 0) {
+                            VoiceNative.mediaMix(extra, more);
+                            for (int i = 0; i < out.length; i++) {
+                                int v = out[i] + more[i];
+                                out[i] = (short) (v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+                            }
+                        }
+                    }
+                }
                 if (deafened) java.util.Arrays.fill(out, (short) 0);
                 if (track != null) track.write(out, 0, out.length);
                 else try { Thread.sleep(20); } catch (InterruptedException e) { break; }

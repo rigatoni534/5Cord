@@ -2045,7 +2045,7 @@ public final class ChatActivity extends Activity {
     @Override public boolean onCreateOptionsMenu(Menu m) {
         getMenuInflater().inflate(R.menu.chat, m);
         Channel c = store.channel(channelId);
-        if (c != null && c.type == Channel.DM) {
+        if (c != null && (c.type == Channel.DM || c.type == Channel.GROUP_DM)) {
             com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
             boolean here = k.active() && channelId.equals(k.channelId());
             boolean join = k.joinable(channelId);

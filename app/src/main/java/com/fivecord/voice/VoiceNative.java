@@ -60,4 +60,17 @@ public final class VoiceNative {
     /** [received, sent, dropped, dave failures, ms since last send or -1]. */
     public static native int[] mediaStats(long m);
     public static native int[] mediaSpeaking(long m);
+
+    // ---- video (H.264 frames in Annex B; coding is MediaCodec's job) ----
+    public static native void mediaVideoSetup(long m, int videoSsrc);
+    /** Returns RTP packets sent, or -1. cvo: rotation / 90 (RTP video-orientation byte). */
+    public static native int mediaVideoSend(long m, byte[] frame, int len, int rtpTs90k, int cvo);
+    public static native boolean mediaKeyframeWanted(long m);
+    public static native void mediaRequestKeyframe(long m, int ssrc);
+    /** ssrc u32, rtp ts u32, flags u8 (1 key), rotation/90 u8, 2 spare, then the frame; null on timeout. */
+    public static native byte[] mediaVideoNext(long m, int timeoutMs);
+    public static native void mediaVideoClose(long m);
+    /** [frames in, frames dropped, PLIs sent, keyframe requests in, packets sent] */
+    public static native int[] mediaVideoStats(long m);
+    public static native void mediaVideoForget(long m, int ssrc);
 }

@@ -88,6 +88,12 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.9**
+- Leave the call screen and stay in the call: a green bar on every screen shows
+  who you're with and for how long. Tap it to go back.
+- **Video calls** (H.264 camera, end-to-end encrypted), **group DM calls**, and
+  **watching screen shares** (Go Live).
+
 **New in 3.8**
 - **Voice calls in DMs**: call, ring, answer or decline (full screen, even when
   locked), mute, deafen, speaker, ear proximity. End-to-end encrypted with DAVE
@@ -181,7 +187,8 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
   tap. The only exceptions are read acks and member lookups for what's on
   screen. No self-bot features.
 
-No voice or video calls.
+Calls are DMs and group DMs only (no server voice channels yet), and you can watch
+screen shares but not share your own.
 
 ## TLS on Android 5
 

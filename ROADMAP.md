@@ -98,9 +98,10 @@
 - [x] Text chat in voice channels
 - [ ] Join voice channels (listen and talk)
 - [x] DM voice calls (one-on-one: call, ring, answer, mute, deafen, speaker, end-to-end encrypted)
-- [ ] Group DM calls
-- [ ] Video calls
-- [ ] Go Live / screen share (watch)
+- [x] Group DM calls
+- [x] Video calls (camera on and off, see others' cameras)
+- [x] Go Live / screen share (watch)
+- [x] Stay in a call while using the rest of the app (call bar on every screen)
 - [ ] Stage channels
 - [ ] Soundboard
 

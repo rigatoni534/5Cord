@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * DM voice calls: one call at a time. Main thread only. The main gateway feeds it
+ * DM and group DM calls: one call at a time, with cameras and screen shares to watch. Main thread only. The main gateway feeds it
  * VOICE_STATE_UPDATE / VOICE_SERVER_UPDATE / CALL_* for DMs (guild_id null); it joins with
  * gateway op 4, rings with one REST call, and runs a {@link VoiceConnection} + {@link AudioIO}.
  * Nothing here acts on its own: every join, ring or hang-up is a button the user pressed.
@@ -42,6 +42,16 @@ public final class Calls {
     public enum State { IDLE, INCOMING, OUTGOING, CONNECTING, CONNECTED }
 
     public interface Listener { void onCallChanged(); }
+
+    /** Video on screen: key = a user id (their camera) or {@link #STREAM} (the shared screen). */
+    public interface VideoListener {
+        void onVideoSize(String key, int width, int height, int rotation);
+        void onFirstFrame(String key);
+    }
+
+    public static final String STREAM = "stream";
+    /** Per-user voice state bits, from VOICE_STATE_UPDATE. */
+    public static final int F_VIDEO = 1, F_STREAM = 2, F_MUTE = 4, F_DEAF = 8;
 
     private static Calls instance;
     public static Calls get() {
@@ -56,6 +66,9 @@ public final class Calls {
     private final Map<String, Set<String>> dmVoice = new HashMap<>();
     /** Who each DM call is ringing. */
     private final Map<String, Set<String>> dmRinging = new HashMap<>();
+    /** Camera / Go Live / mute flags of everyone in a DM call. */
+    private final Map<String, Integer> userFlags = new HashMap<>();
+    private final List<VideoListener> videoListeners = new ArrayList<>();
 
     private State state = State.IDLE;
     private String channelId, peerId;
@@ -68,9 +81,23 @@ public final class Calls {
     private long talkingSince;
     private String endReason;
 
-    private final Object lock = new Object();  // audio + media vs. the voice thread
+    private final Object lock = new Object();  // audio + media + video vs. the voice thread
     private AudioIO audio;
     private long media;
+    private VideoReceiver receiver;
+    private VideoSender sender;
+    private boolean cameraOn, cameraLive;
+    private int cameraW, cameraH;
+    private final Map<String, int[]> remoteVideo = new HashMap<>();
+    private final Map<String, android.view.Surface> surfaces = new HashMap<>();
+
+    // watching a screen share (Go Live): its own voice connection, receive only
+    private String watchUser, watchKey, streamStatus;
+    private String streamServerId, streamChannelId, streamEndpoint, streamToken;
+    private boolean streamPaused, streamShowing;
+    private VoiceConnection streamConn;
+    private long streamMedia;
+    private VideoReceiver streamRx;
 
     private Ringtone ringtone;
     private Vibrator vibrator;
@@ -91,6 +118,100 @@ public final class Calls {
     public long talkingSince() { return talkingSince; }
     public String endReason() { return endReason; }
 
+    public boolean isGroup() {
+        Channel c = channelId == null ? null : App.get().store.channel(channelId);
+        return c != null && c.type == Channel.GROUP_DM;
+    }
+
+    /** Everyone else in this call right now, in join order. */
+    public List<String> participants() {
+        List<String> out = new ArrayList<>();
+        if (channelId == null) return out;
+        String me = myId();
+        for (String u : inVoice(channelId)) if (!u.equals(me)) out.add(u);
+        return out;
+    }
+
+    public int flags(String userId) {
+        Integer f = userFlags.get(userId);
+        return f == null ? 0 : f;
+    }
+
+    /** People sharing their screen in this call (not me). */
+    public List<String> streamers() {
+        List<String> out = new ArrayList<>();
+        for (String u : participants()) if ((flags(u) & F_STREAM) != 0) out.add(u);
+        return out;
+    }
+
+    /** The DM's other person, or the group's name (or its members). */
+    public String title() {
+        Channel c = channelId == null ? null : App.get().store.channel(channelId);
+        if (c != null && c.type == Channel.GROUP_DM) return c.title();
+        User u = peerId == null ? null : App.get().store.knownUser(peerId);
+        return u != null ? u.displayName() : c != null ? c.title() : "Call";
+    }
+
+    public String nameOf(String userId) {
+        User u = App.get().store.knownUser(userId);
+        return u != null ? u.displayName() : "Someone";
+    }
+
+    /** "In call with A, B, 2 more • 3:07" / "In call in Weekend plans • 0:42" for the banner. */
+    public String bannerText() {
+        if (state == State.INCOMING) return "Incoming call · " + title();
+        Channel c = App.get().store.channel(channelId);
+        List<String> ps = participants();
+        String who;
+        if (c != null && c.type == Channel.GROUP_DM && c.name != null) {
+            who = "in " + c.name;
+        } else if (ps.isEmpty()) {
+            who = "with " + title();
+        } else {
+            StringBuilder sb = new StringBuilder("with ");
+            for (int i = 0; i < ps.size() && i < 2; i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(nameOf(ps.get(i)));
+            }
+            if (ps.size() > 2) sb.append(", ").append(ps.size() - 2).append(" more");
+            who = sb.toString();
+        }
+        String tail;
+        switch (state) {
+            case CONNECTED: tail = elapsed(); break;
+            case OUTGOING: tail = statusLine().replace("…", ""); break;
+            default: tail = "Connecting"; break;
+        }
+        return "In call " + who + " • " + tail;
+    }
+
+    private String elapsed() {
+        long s = talkingSince == 0 ? 0 : (System.currentTimeMillis() - talkingSince) / 1000;
+        return s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+
+    /** Whether we have a picture coming for this person (their camera is on). */
+    public boolean hasVideo(String userId) {
+        int[] v = remoteVideo.get(userId);
+        return v != null && v.length > 0;
+    }
+
+    public boolean cameraOn() { return cameraOn; }
+    public boolean cameraLive() { return cameraLive; }
+    public boolean cameraFront() { return sender == null || sender.front(); }
+    /** Whether this call can carry video at all (the voice server gave us a stream). */
+    public boolean videoAvailable() { return conn != null && conn.videoReady(); }
+
+    public String watching() { return watchUser; }
+    public String streamStatus() { return streamStatus; }
+    public boolean streamPaused() { return streamPaused; }
+    /** Frames of the shared screen are on screen. */
+    public boolean streamShowing() { return streamShowing; }
+
+    public void addVideoListener(VideoListener l) { if (!videoListeners.contains(l)) videoListeners.add(l); }
+    public void removeVideoListener(VideoListener l) { videoListeners.remove(l); }
+
     public Set<String> inVoice(String cid) {
         Set<String> s = dmVoice.get(cid);
         return s == null ? new HashSet<String>() : s;
@@ -108,12 +229,14 @@ public final class Calls {
             case CONNECTING: return connStatus != null ? connStatus : "Connecting…";
             case OUTGOING: {
                 Set<String> r = dmRinging.get(channelId);
-                return r != null && peerId != null && r.contains(peerId) ? "Ringing…" : "Waiting for them to join…";
+                boolean ringing = false;
+                if (r != null) for (String u : r) if (!u.equals(myId())) ringing = true;
+                if (ringing) return "Ringing…";
+                return isGroup() ? "Waiting for others to join…" : "Waiting for them to join…";
             }
             case CONNECTED: {
                 if (connStatus != null) return connStatus;
-                long s = (System.currentTimeMillis() - talkingSince) / 1000;
-                return String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+                return elapsed();
             }
             default: return "";
         }
@@ -125,6 +248,19 @@ public final class Calls {
             if (media == 0) return false;
             return VoiceNative.mediaSpeaking(media).length > 0;
         }
+    }
+
+    /** Who is talking right now (for the green rings in a group). */
+    public Set<String> speaking() {
+        Set<String> out = new HashSet<>();
+        synchronized (lock) {
+            if (media == 0 || conn == null) return out;
+            for (int s : VoiceNative.mediaSpeaking(media)) {
+                String u = conn.userForSsrc(s);
+                if (u != null) out.add(u);
+            }
+        }
+        return out;
     }
 
     public float micLevel() {
@@ -170,9 +306,16 @@ public final class Calls {
     public void hangUp() {
         if (!active()) return;
         if (state == State.INCOMING) { decline(); return; }
+        stopWatching();
         App.get().gateway.voiceState(null, null, muted, deafened);
-        // If they never picked up, stop their phone ringing too.
-        if (rang && peerId != null && !inVoice(channelId).contains(peerId)) stopRingingFor(channelId, peerId);
+        // If they never picked up, stop their phones ringing too.
+        if (rang) {
+            Set<String> r = dmRinging.get(channelId);
+            List<String> stop = new ArrayList<>();
+            if (r != null) for (String u : r) if (!u.equals(myId()) && !inVoice(channelId).contains(u)) stop.add(u);
+            if (stop.isEmpty() && peerId != null && !inVoice(channelId).contains(peerId)) stop.add(peerId);
+            if (!stop.isEmpty()) stopRingingFor(channelId, stop);
+        }
         VoiceConnection c = conn;
         conn = null;
         if (c != null) c.close();   // its onClosed stops audio and frees the engine
@@ -187,8 +330,12 @@ public final class Calls {
             synchronized (lock) { if (audio != null) audio.setDeafened(false); }
         }
         synchronized (lock) { if (audio != null) audio.setMuted(m); }
-        if (state != State.IDLE && state != State.INCOMING) App.get().gateway.voiceState(null, channelId, muted, deafened);
+        if (state != State.IDLE && state != State.INCOMING) sendVoiceState();
         changed();
+    }
+
+    private void sendVoiceState() {
+        App.get().gateway.voiceState(null, channelId, muted || deafened, deafened, cameraLive);
     }
 
     public void setDeafened(boolean d) {
@@ -196,8 +343,257 @@ public final class Calls {
         synchronized (lock) {
             if (audio != null) { audio.setDeafened(d); audio.setMuted(d || muted); }
         }
-        if (state != State.IDLE && state != State.INCOMING) App.get().gateway.voiceState(null, channelId, muted || d, d);
+        if (state != State.IDLE && state != State.INCOMING) sendVoiceState();
         changed();
+    }
+
+    // ---- camera ----------------------------------------------------------------------
+
+    /** The camera button. Turning it on takes effect once the call screen gives us a preview. */
+    public void setCamera(boolean on) {
+        if (on && !videoAvailable()) { toast("Video isn't available in this call yet"); return; }
+        cameraOn = on;
+        if (!on) pauseCamera();
+        else if (VideoSender.testPattern) startCamera(null, 0);    // emulator: no camera, no GPU preview
+        changed();
+    }
+
+    /** The call screen's self-view is ready: start the camera on it. */
+    public void startCamera(android.graphics.SurfaceTexture preview, int displayRotation) {
+        if (!cameraOn) return;
+        final VoiceConnection c = conn;
+        synchronized (lock) {
+            if (media == 0 || c == null || !c.videoReady()) return;
+            if (sender != null) { sender.start(preview, displayRotation); return; }
+            sender = new VideoSender(media, new VideoSender.Listener() {
+                @Override public void onCameraStarted(final int w, final int h) {
+                    main.post(new Runnable() { @Override public void run() {
+                        if (conn != c || !cameraOn) return;
+                        cameraW = w;
+                        cameraH = h;
+                        c.setVideo(true, w, h);
+                        if (!cameraLive) { cameraLive = true; sendVoiceState(); }
+                        changed();
+                    }});
+                }
+                @Override public void onCameraFailed(final String reason) {
+                    main.post(new Runnable() { @Override public void run() {
+                        toast(reason);
+                        cameraOn = false;
+                        pauseCamera();
+                        changed();
+                    }});
+                }
+            });
+            sender.start(preview, displayRotation);
+        }
+    }
+
+    public void setCameraRotation(int displayRotation) {
+        synchronized (lock) { if (sender != null) sender.setDisplayRotation(displayRotation); }
+    }
+
+    public void switchCamera() {
+        synchronized (lock) { if (sender != null) sender.switchCamera(); }
+        main.postDelayed(new Runnable() { @Override public void run() { changed(); } }, 300);
+    }
+
+    /** The self-view went away (call screen closed): stop sending until it's back. */
+    public void pauseCamera() {
+        VideoSender s;
+        synchronized (lock) { s = sender; sender = null; }
+        if (s != null) s.stop();
+        if (conn != null) conn.setVideo(false, 0, 0);
+        if (cameraLive) {
+            cameraLive = false;
+            if (state != State.IDLE && state != State.INCOMING) sendVoiceState();
+        }
+    }
+
+    public int framesSent() {
+        synchronized (lock) { return sender == null ? 0 : sender.framesSent.get(); }
+    }
+
+    public int framesDecoded(boolean stream) {
+        synchronized (lock) {
+            VideoReceiver r = stream ? streamRx : receiver;
+            return r == null ? 0 : r.decoded.get();
+        }
+    }
+
+    // ---- video on screen ---------------------------------------------------------------
+
+    /** The call screen has a surface for this person's video (or {@link #STREAM}); null to let go. */
+    public void bindVideo(String key, android.view.Surface s) {
+        if (s == null) surfaces.remove(key); else surfaces.put(key, s);
+        synchronized (lock) {
+            if (STREAM.equals(key)) {
+                if (streamRx != null && watchUser != null) streamRx.attach(watchUser, s);
+            } else if (receiver != null) {
+                receiver.attach(key, s);
+            }
+        }
+        if (STREAM.equals(key) && s == null) streamShowing = false;
+    }
+
+    private VideoReceiver.Listener videoRelay(final boolean stream) {
+        return new VideoReceiver.Listener() {
+            @Override public void onVideoSize(final String user, final int w, final int h, final int rot) {
+                main.post(new Runnable() { @Override public void run() {
+                    for (VideoListener l : new ArrayList<>(videoListeners)) l.onVideoSize(stream ? STREAM : user, w, h, rot);
+                }});
+            }
+            @Override public void onFirstFrame(final String user) {
+                main.post(new Runnable() { @Override public void run() {
+                    if (stream) { streamShowing = true; streamStatus = null; changed(); }
+                    for (VideoListener l : new ArrayList<>(videoListeners)) l.onFirstFrame(stream ? STREAM : user);
+                }});
+            }
+        };
+    }
+
+    // ---- watching a screen share -------------------------------------------------------
+
+    public void watchStream(String userId) {
+        if (!active() || state == State.INCOMING || userId == null) return;
+        if (userId.equals(watchUser)) return;
+        stopWatching();
+        watchUser = userId;
+        watchKey = "call:" + channelId + ":" + userId;
+        streamStatus = "Joining " + nameOf(userId) + "'s screen…";
+        streamShowing = streamPaused = false;
+        App.get().gateway.streamWatch(watchKey, true);
+        changed();
+    }
+
+    public void stopWatching() {
+        if (watchKey == null) return;
+        App.get().gateway.streamWatch(watchKey, false);
+        closeStream();
+        changed();
+    }
+
+    private void closeStream() {
+        VoiceConnection c = streamConn;
+        streamConn = null;
+        if (c != null) c.close();               // its onClosed stops the receiver and the extra mix
+        else stopStreamMedia();
+        watchUser = watchKey = streamStatus = null;
+        streamServerId = streamChannelId = streamEndpoint = streamToken = null;
+        streamShowing = streamPaused = false;
+    }
+
+    private void stopStreamMedia() {
+        VideoReceiver r;
+        synchronized (lock) {
+            r = streamRx;
+            streamRx = null;
+            if (audio != null) audio.setExtra(0);
+            streamMedia = 0;
+        }
+        if (r != null) r.stop();
+    }
+
+    /** STREAM_CREATE / STREAM_UPDATE / STREAM_SERVER_UPDATE / STREAM_DELETE from the main gateway. */
+    public void onStream(String type, JSONObject d) {
+        String key = User.str(d, "stream_key");
+        if (key == null || !key.equals(watchKey)) return;
+        switch (type) {
+            case "STREAM_CREATE": case "STREAM_UPDATE": {
+                String sid = User.str(d, "rtc_server_id");
+                if (sid != null) streamServerId = sid;
+                String cid = User.str(d, "rtc_channel_id");
+                if (cid != null) streamChannelId = cid;
+                streamPaused = d.optBoolean("paused", false);
+                break;
+            }
+            case "STREAM_SERVER_UPDATE": {
+                String ep = User.str(d, "endpoint");
+                String tok = User.str(d, "token");
+                if (ep == null) break;                     // being moved; another update follows
+                boolean moved = streamConn != null && (!ep.equals(streamEndpoint) || !tok.equals(streamToken));
+                streamEndpoint = ep;
+                streamToken = tok;
+                if (moved) {
+                    VoiceConnection c = streamConn;
+                    streamConn = null;
+                    c.close();
+                }
+                break;
+            }
+            case "STREAM_DELETE": {
+                String reason = User.str(d, "reason");
+                String who = nameOf(watchUser);
+                closeStream();
+                toast("stream_full".equals(reason) ? who + "'s stream is full"
+                        : "unauthorized".equals(reason) ? "You can't watch this stream" : who + " stopped sharing");
+                changed();
+                return;
+            }
+            default: break;
+        }
+        maybeConnectStream();
+        changed();
+    }
+
+    private void maybeConnectStream() {
+        if (streamConn != null || watchKey == null || streamServerId == null || streamEndpoint == null
+                || streamToken == null || sessionId == null) return;
+        long group;
+        try {
+            // The stream's E2EE group is its media session: rtc_channel_id, which is rtc_server_id - 1.
+            group = streamChannelId != null ? Long.parseLong(streamChannelId) : Long.parseLong(streamServerId) - 1;
+        } catch (NumberFormatException e) { return; }
+        final VoiceConnection[] self = new VoiceConnection[1];
+        self[0] = new VoiceConnection(ctx, streamEndpoint, streamServerId, group, myId(), sessionId, streamToken,
+                48000, true, new VoiceConnection.Listener() {
+            @Override public void onConnected(final long m, int rate) {
+                main.post(new Runnable() { @Override public void run() {
+                    synchronized (lock) {
+                        if (streamConn != self[0] || self[0].isClosed()) return;
+                        streamMedia = m;
+                        streamRx = new VideoReceiver(m, videoRelay(true));
+                        if (audio != null) audio.setExtra(m);
+                        android.view.Surface s = surfaces.get(STREAM);
+                        if (s != null && watchUser != null) streamRx.attach(watchUser, s);
+                    }
+                    streamStatus = "Waiting for the picture…";
+                    changed();
+                }});
+            }
+            @Override public void onStatus(final String st) {
+                main.post(new Runnable() { @Override public void run() {
+                    if (streamConn == self[0] && st != null && !streamShowing) { streamStatus = st; changed(); }
+                }});
+            }
+            @Override public void onSecure(int v) {}
+            @Override public void onPeers(Set<String> ids) {}
+            @Override public void onVideo(final String uid, final int[] ssrcs) {
+                main.post(new Runnable() { @Override public void run() {
+                    synchronized (lock) {
+                        if (streamConn != self[0] || streamRx == null) return;
+                        streamRx.setUser(uid, ssrcs);
+                        android.view.Surface s = surfaces.get(STREAM);
+                        if (s != null && uid.equals(watchUser)) streamRx.attach(uid, s);
+                    }
+                }});
+            }
+            @Override public void onClosed(final boolean fatal, final String reason) {
+                stopStreamMedia();                          // voice thread: before the engine goes
+                main.post(new Runnable() { @Override public void run() {
+                    if (streamConn != self[0]) return;
+                    streamConn = null;
+                    if (watchKey != null) {
+                        toast("Stopped watching: " + reason);
+                        App.get().gateway.streamWatch(watchKey, false);
+                        closeStream();
+                    }
+                    changed();
+                }});
+            }
+        });
+        streamConn = self[0];
+        streamConn.start();
     }
 
     public void setSpeaker(boolean on) {
@@ -213,6 +609,14 @@ public final class Calls {
         String uid = User.str(d, "user_id");
         String cid = User.str(d, "channel_id");
         if (uid == null) return;
+        int f = (d.optBoolean("self_video") ? F_VIDEO : 0) | (d.optBoolean("self_stream") ? F_STREAM : 0)
+                | (d.optBoolean("self_mute") || d.optBoolean("mute") ? F_MUTE : 0)
+                | (d.optBoolean("self_deaf") || d.optBoolean("deaf") ? F_DEAF : 0);
+        if (cid == null) userFlags.remove(uid); else userFlags.put(uid, f);
+        if (uid.equals(watchUser) && (cid == null || !cid.equals(channelId) || (f & F_STREAM) == 0)) {
+            toast(nameOf(uid) + " stopped sharing");
+            closeStream();
+        }
         for (Map.Entry<String, Set<String>> e : dmVoice.entrySet()) {
             if (!e.getKey().equals(cid)) e.getValue().remove(uid);
         }
@@ -236,9 +640,8 @@ public final class Calls {
                     dropConnection(mine ? "Disconnected" : "Moved to another device");
                 }
             }
-        } else if (active() && uid.equals(peerId)) {
-            if (cid != null && cid.equals(channelId)) peerJoined();
-            else if (state == State.CONNECTED) { state = State.OUTGOING; talkingSince = 0; }
+        } else if (active() && state != State.INCOMING) {
+            updateConnected();
         }
         changed();
     }
@@ -291,8 +694,7 @@ public final class Calls {
         boolean ringingMe = ringing.contains(myId());
         if (ringingMe && state == State.IDLE) incoming(cid);
         else if (!ringingMe && state == State.INCOMING && cid.equals(channelId)) { stopRinging(); end(null); }
-        if (active() && cid.equals(channelId) && peerId != null && inVoice(cid).contains(peerId)
-                && (state == State.OUTGOING)) peerJoined();
+        if (active() && cid.equals(channelId) && state != State.INCOMING) updateConnected();
         changed();
     }
 
@@ -307,7 +709,7 @@ public final class Calls {
 
     private void begin(String cid) {
         channelId = cid;
-        peerId = peerOf(cid);
+        peerId = isGroup() ? null : peerOf(cid);
         speaker = App.get().prefs.callSpeaker();
         state = State.CONNECTING;
         sessionId = voiceToken = endpoint = null;
@@ -321,7 +723,8 @@ public final class Calls {
     }
 
     private void join() {
-        App.get().gateway.voiceState(null, channelId, muted || deafened, deafened);
+        cameraOn = cameraLive = false;
+        sendVoiceState();
     }
 
     private void ring() {
@@ -334,10 +737,19 @@ public final class Calls {
     }
 
     private void stopRingingFor(String cid, String userId) {
-        if (cid == null || userId == null) return;
+        if (userId == null) return;
+        List<String> one = new ArrayList<>();
+        one.add(userId);
+        stopRingingFor(cid, one);
+    }
+
+    private void stopRingingFor(String cid, List<String> userIds) {
+        if (cid == null || userIds.isEmpty()) return;
         try {
             JSONObject body = new JSONObject();
-            body.put("recipients", new JSONArray().put(userId));
+            JSONArray r = new JSONArray();
+            for (String u : userIds) r.put(u);
+            body.put("recipients", r);
             App.get().api.post("/channels/" + cid + "/call/stop-ringing", body, quiet("stop-ringing"));
         } catch (Exception ignored) {}
     }
@@ -352,7 +764,7 @@ public final class Calls {
     private void incoming(String cid) {
         if (!VoiceNative.load()) return;
         channelId = cid;
-        peerId = peerOf(cid);
+        peerId = isGroup() ? null : peerOf(cid);
         state = State.INCOMING;
         endReason = null;
         daveVersion = -1;
@@ -369,10 +781,16 @@ public final class Calls {
         if (state == State.INCOMING) { stopRinging(); end("Missed call"); }
     }};
 
-    private void peerJoined() {
-        if (state == State.OUTGOING || (state == State.CONNECTING && media != 0)) {
+    /** Someone else is here (connected) or everyone else left (back to waiting). */
+    private void updateConnected() {
+        if (media == 0 || (state != State.OUTGOING && state != State.CONNECTED)) return;
+        boolean others = !participants().isEmpty();
+        if (others && state == State.OUTGOING) {
             state = State.CONNECTED;
-            talkingSince = System.currentTimeMillis();
+            if (talkingSince == 0) talkingSince = System.currentTimeMillis();
+        } else if (!others && state == State.CONNECTED) {
+            state = State.OUTGOING;
+            talkingSince = 0;
         }
     }
 
@@ -382,7 +800,15 @@ public final class Calls {
         final int micRate = AudioIO.pickMicRate();
         final VoiceConnection[] self = new VoiceConnection[1];
         self[0] = new VoiceConnection(ctx, endpoint, channelId, Long.parseLong(channelId), myId(),
-                sessionId, voiceToken, micRate, new VoiceConnection.Listener() {
+                sessionId, voiceToken, micRate, false, new VoiceConnection.Listener() {
+            @Override public void onVideo(final String uid, final int[] ssrcs) {
+                main.post(new Runnable() { @Override public void run() {
+                    if (conn != self[0]) return;
+                    if (ssrcs.length == 0) remoteVideo.remove(uid); else remoteVideo.put(uid, ssrcs);
+                    synchronized (lock) { if (receiver != null) receiver.setUser(uid, ssrcs); }
+                    changed();
+                }});
+            }
             @Override public void onConnected(final long m, final int rate) {
                 main.post(new Runnable() { @Override public void run() { connected(self[0], m, rate); } });
             }
@@ -424,25 +850,35 @@ public final class Calls {
             audio.setMuted(muted || deafened);
             audio.setDeafened(deafened);
             audio.start(speaker);
+            receiver = new VideoReceiver(m, videoRelay(false));
+            for (Map.Entry<String, int[]> e : remoteVideo.entrySet()) receiver.setUser(e.getKey(), e.getValue());
+            for (Map.Entry<String, android.view.Surface> e : surfaces.entrySet()) {
+                if (!STREAM.equals(e.getKey())) receiver.attach(e.getKey(), e.getValue());
+            }
         }
         connStatus = null;
-        if (peerId != null && inVoice(channelId).contains(peerId)) {
-            state = State.CONNECTED;
-            if (talkingSince == 0) talkingSince = System.currentTimeMillis();
-        } else {
-            state = State.OUTGOING;
-        }
+        state = State.OUTGOING;
+        updateConnected();
         changed();
     }
 
+    /** Stops everything that uses the call's media engine (any thread; it's freed right after). */
     private void stopAudio() {
         AudioIO a;
+        VideoReceiver r;
+        VideoSender vs;
         synchronized (lock) {
             a = audio;
             audio = null;
+            r = receiver;
+            receiver = null;
+            vs = sender;
+            sender = null;
             media = 0;
         }
-        if (a != null) a.stop();
+        if (vs != null) vs.stop();
+        if (r != null) r.stop();
+        if (a != null) { a.setExtra(0); a.stop(); }
     }
 
     private void dropConnection(String reason) {
@@ -455,6 +891,9 @@ public final class Calls {
 
     private void end(String reason) {
         main.removeCallbacks(ringTimeout);
+        if (watchKey != null) { App.get().gateway.streamWatch(watchKey, false); closeStream(); }
+        cameraOn = cameraLive = false;
+        remoteVideo.clear();
         state = State.IDLE;
         endReason = reason;
         wantRing = rang = false;

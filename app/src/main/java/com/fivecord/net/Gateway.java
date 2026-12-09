@@ -469,7 +469,12 @@ public final class Gateway {
         } catch (Exception e) { Log.e(TAG, "resume", e); }
     }
 
+    /** Tests: when set, voice and stream ops sent (or that would be sent) are recorded here. */
+    public static volatile java.util.List<String> testLog;
+
     private void send(int op, Object d) {
+        java.util.List<String> log = testLog;
+        if (log != null && (op == 4 || op == 19 || op == 20)) log.add(op + " " + d);
         if (ws == null) return;
         try {
             JSONObject o = new JSONObject();
@@ -783,6 +788,12 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceServer(vd); } });
                 break;
             }
+            case "STREAM_CREATE": case "STREAM_UPDATE": case "STREAM_SERVER_UPDATE": case "STREAM_DELETE": {
+                final String ev = t;
+                final JSONObject sd = d;
+                main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onStream(ev, sd); } });
+                break;
+            }
             case "CALL_CREATE": case "CALL_UPDATE": case "CALL_DELETE": {
                 final String ev = t;
                 final JSONObject cd = d;
@@ -864,6 +875,11 @@ public final class Gateway {
      * Only ever sent for a button the user pressed.
      */
     public void voiceState(final String guildId, final String channelId, final boolean mute, final boolean deaf) {
+        voiceState(guildId, channelId, mute, deaf, false);
+    }
+
+    public void voiceState(final String guildId, final String channelId, final boolean mute, final boolean deaf,
+                           final boolean video) {
         h.post(new Runnable() { @Override public void run() {
             try {
                 JSONObject d = new JSONObject();
@@ -871,9 +887,20 @@ public final class Gateway {
                 d.put("channel_id", channelId == null ? JSONObject.NULL : channelId);
                 d.put("self_mute", mute);
                 d.put("self_deaf", deaf);
-                d.put("self_video", false);
+                d.put("self_video", video);
                 send(4, d);
             } catch (Exception e) { Log.w(TAG, "voice state", e); }
+        }});
+    }
+
+    /**
+     * Op 20 Stream Watch: start watching someone's screen share ("call:&lt;channel&gt;:&lt;user&gt;").
+     * Answered with STREAM_CREATE + STREAM_SERVER_UPDATE (or STREAM_DELETE). Op 19 stops watching.
+     */
+    public void streamWatch(final String streamKey, final boolean watch) {
+        h.post(new Runnable() { @Override public void run() {
+            try { send(watch ? 20 : 19, new JSONObject().put("stream_key", streamKey)); }
+            catch (Exception e) { Log.w(TAG, "stream", e); }
         }});
     }
 

@@ -59,7 +59,25 @@ public final class DaveHostTest {
     static final class Relay extends Thread {
         final DatagramSocket sock;
         final Map<Integer, SocketAddress> peers = new ConcurrentHashMap<>();
-        final AtomicInteger daveFrames = new AtomicInteger(), plainFrames = new AtomicInteger(), badAead = new AtomicInteger();
+        final AtomicInteger daveFrames = new AtomicInteger(), plainFrames = new AtomicInteger(), badAead = new AtomicInteger(),
+                videoPackets = new AtomicInteger(), rtcpPackets = new AtomicInteger();
+        /** Count down video packets; the one that reaches 0 is dropped. */
+        volatile int dropVideo;
+        /** rtpsize AEAD: RTP authenticates header + CSRCs + extension preamble; RTCP its 8-byte header. */
+        boolean aeadOk(byte[] b, int n, boolean rtcp) {
+            try {
+                int aad = rtcp ? 8 : 12 + 4 * (b[0] & 0x0F) + ((b[0] & 0x10) != 0 ? 4 : 0);
+                byte[] nonce = new byte[12];
+                System.arraycopy(b, n - 4, nonce, 0, 4);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(KEY, "AES"), new GCMParameterSpec(128, nonce));
+                c.updateAAD(b, 0, aad);
+                c.doFinal(b, aad, n - aad - 4);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
         Relay() throws Exception {
             sock = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
             setDaemon(true);
@@ -85,9 +103,17 @@ public final class DaveHostTest {
                         sock.send(new DatagramPacket(r, 74, p.getSocketAddress()));
                         continue;
                     }
-                    inspect(buf, n);
+                    boolean rtcp = (buf[1] & 0xFF) >= 192 && (buf[1] & 0xFF) <= 223;
+                    if (rtcp) rtcpPackets.incrementAndGet();
+                    else if ((buf[1] & 0x7F) == 103) {
+                        videoPackets.incrementAndGet();
+                        if (dropVideo > 0 && --dropVideo == 0) continue;     // lose this one
+                    } else inspect(buf, n);
+                    if (rtcp || (buf[1] & 0x7F) == 103) {
+                        if (!aeadOk(buf, n, rtcp)) badAead.incrementAndGet();
+                    }
                     for (Map.Entry<Integer, SocketAddress> e : peers.entrySet()) {
-                        if (e.getKey() != ssrc) sock.send(new DatagramPacket(buf, n, e.getValue()));
+                        if (!e.getValue().equals(p.getSocketAddress())) sock.send(new DatagramPacket(buf, n, e.getValue()));
                     }
                 } catch (Exception e) {
                     return;
@@ -165,6 +191,8 @@ public final class DaveHostTest {
         talk(relay, a, b, 440, true);
         talk(relay, b, a, 660, true);
 
+        video(relay, a, b);
+
         // Downgrade: op 21 prepare transition 2 to v0, op 23, op 22 execute.
         a.dave.onPrepareTransition(2, 0);
         b.dave.onPrepareTransition(2, 0);
@@ -173,6 +201,7 @@ public final class DaveHostTest {
         b.dave.onExecuteTransition(2);
         check(a.dave.version() == 0 && b.dave.version() == 0, "both on DAVE v0 (passthrough)");
         talk(relay, a, b, 520, false);
+        webrtcStyle(relay, b);
 
         // A user leaving drops their decryptor and source.
         b.dave.userLeft(A);
@@ -182,6 +211,147 @@ public final class DaveHostTest {
         for (Client c : new Client[]{a, b}) { c.dave.close(); VoiceNative.mediaDestroy(c.media); }
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    static final java.util.Random RNG = new java.util.Random(42);
+
+    static byte[] nal(int header, int len) {
+        byte[] b = new byte[4 + len];
+        b[3] = 1;
+        b[4] = (byte) header;
+        // Slice header: first_mb_in_slice, slice_type, pps_id all exp-Golomb "1" (= 0).
+        if (len > 1) b[5] = (byte) 0xE0;
+        for (int i = 6; i < b.length; i++) b[i] = (byte) (1 + RNG.nextInt(255));   // no start codes inside
+        return b;
+    }
+
+    static byte[] cat(byte[]... parts) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        for (byte[] x : parts) o.write(x, 0, x.length);
+        return o.toByteArray();
+    }
+
+    /**
+     * A sends H.264 frames (keyframes with SPS/PPS, FU-A sized slices, small P frames); B must get
+     * byte-identical frames out of DAVE. Then a lost packet: B drops until a keyframe, asks for it
+     * with RTCP PLI, A's encoder is told, and the next keyframe gets through.
+     */
+    static void video(Relay relay, Client a, Client b) throws Exception {
+        final int VSSRC = 0x33333333;
+        VoiceNative.mediaVideoSetup(a.media, VSSRC);
+        VoiceNative.mediaSsrc(b.media, VSSRC, A);
+        byte[] sps = {0, 0, 0, 1, 0x67, 0x42, (byte) 0xC0, 0x1F, (byte) 0x8C, 0x68, 0x14, 0x19, 0x60};
+        byte[] pps = {0, 0, 0, 1, 0x68, (byte) 0xCE, 0x3C, (byte) 0x80};
+        final Map<Integer, byte[]> sentFrames = new ConcurrentHashMap<>();
+        final List<byte[]> got = java.util.Collections.synchronizedList(new ArrayList<byte[]>());
+        final boolean[] stop = {false};
+        Thread rx = new Thread(new Runnable() { @Override public void run() {
+            while (!stop[0]) {
+                byte[] f = VoiceNative.mediaVideoNext(b.media, 100);
+                if (f != null) got.add(f);
+            }
+        }});
+        rx.start();
+        int ts = 1000;
+        int relayed0 = relay.videoPackets.get();
+        for (int i = 0; i < 20; i++, ts += 3000) {
+            byte[] f = i % 10 == 0 ? cat(sps, pps, nal(0x65, 6000), nal(0x65, 2500)) : nal(0x41, 200 + RNG.nextInt(2200));
+            sentFrames.put(ts, f);
+            int pk = VoiceNative.mediaVideoSend(a.media, f, f.length, ts, 1);
+            if (i == 0) check(pk >= 9, "keyframe split into " + pk + " RTP packets (FU-A)");
+            Thread.sleep(20);
+        }
+        Thread.sleep(400);
+        int ok = 0;
+        boolean firstKey = !got.isEmpty() && got.get(0)[8] == 1, rot = true;
+        for (byte[] g : got) {
+            int fts = ((g[4] & 0xFF) << 24) | ((g[5] & 0xFF) << 16) | ((g[6] & 0xFF) << 8) | (g[7] & 0xFF);
+            byte[] want = sentFrames.get(fts);
+            byte[] data = java.util.Arrays.copyOfRange(g, 12, g.length);
+            if (want != null && java.util.Arrays.equals(want, data)) ok++;
+            if (g[9] != 1) rot = false;
+        }
+        int[] vs = VoiceNative.mediaVideoStats(b.media);
+        check(ok == 20 && got.size() == 20, "video: " + ok + "/20 frames arrived byte-identical (" + got.size() + " delivered)");
+        check(firstKey, "video: first delivered frame is the keyframe");
+        check(rot, "video: orientation (CVO) came through as 90 degrees");
+        check(relay.badAead.get() == 0, "video: RTP with header extensions passes transport AEAD");
+        check(relay.videoPackets.get() - relayed0 > 20, "video: " + (relay.videoPackets.get() - relayed0) + " packets relayed");
+
+        // Loss: drop the 2nd packet of the next (multi-packet) P frame.
+        got.clear();
+        VoiceNative.mediaKeyframeWanted(a.media);
+        relay.dropVideo = 2;
+        for (int i = 0; i < 6; i++, ts += 3000) {
+            byte[] f = nal(0x41, 2600);
+            sentFrames.put(ts, f);
+            VoiceNative.mediaVideoSend(a.media, f, f.length, ts, 1);
+            Thread.sleep(60);
+        }
+        Thread.sleep(300);
+        boolean wanted = VoiceNative.mediaKeyframeWanted(a.media);
+        check(wanted, "video: B's PLI reached A's encoder (RTCP sent " + VoiceNative.mediaVideoStats(b.media)[2]
+                + ", A got " + VoiceNative.mediaVideoStats(a.media)[3] + ")");
+        int before = got.size();
+        check(before <= 1, "video: frames after the loss are held back until a keyframe (" + before + " delivered)");
+        byte[] k = cat(sps, pps, nal(0x65, 5000));
+        sentFrames.put(ts, k);
+        VoiceNative.mediaVideoSend(a.media, k, k.length, ts, 0);
+        ts += 3000;
+        byte[] after = nal(0x41, 700);
+        sentFrames.put(ts, after);
+        VoiceNative.mediaVideoSend(a.media, after, after.length, ts, 0);
+        Thread.sleep(300);
+        boolean recovered = got.size() >= before + 2;
+        if (recovered) {
+            byte[] g = got.get(got.size() - 2);
+            recovered = g[8] == 1 && java.util.Arrays.equals(k, java.util.Arrays.copyOfRange(g, 12, g.length));
+        }
+        check(recovered, "video: keyframe after the PLI restores the picture");
+        stop[0] = true;
+        rx.join();
+    }
+
+    /** Seal one RTP packet like the SFU would (AES-GCM rtpsize, no extensions). */
+    static byte[] rtp(int pt, boolean marker, int seq, int ts, int ssrc, byte[] payload, int nonce) throws Exception {
+        byte[] h = {(byte) 0x80, (byte) ((marker ? 0x80 : 0) | pt), (byte) (seq >> 8), (byte) seq,
+                (byte) (ts >> 24), (byte) (ts >> 16), (byte) (ts >> 8), (byte) ts,
+                (byte) (ssrc >> 24), (byte) (ssrc >> 16), (byte) (ssrc >> 8), (byte) ssrc};
+        byte[] nb = {(byte) (nonce >> 24), (byte) (nonce >> 16), (byte) (nonce >> 8), (byte) nonce};
+        byte[] n12 = new byte[12];
+        System.arraycopy(nb, 0, n12, 0, 4);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(KEY, "AES"), new GCMParameterSpec(128, n12));
+        c.updateAAD(h);
+        byte[] sealed = c.doFinal(payload);
+        return cat(h, sealed, nb);
+    }
+
+    /**
+     * What a desktop (WebRTC) sender produces, unencrypted by DAVE (v0): SPS+PPS in one STAP-A,
+     * the IDR in FU-A pieces, delivered out of order. B must rebuild the Annex B frame.
+     */
+    static void webrtcStyle(Relay relay, Client b) throws Exception {
+        int SS = 0x44444444;
+        VoiceNative.mediaSsrc(b.media, SS, "1003");
+        byte[] sps = {0x67, 0x42, (byte) 0xC0, 0x1F, (byte) 0x8C, 0x68, 0x14, 0x19, 0x60};
+        byte[] pps = {0x68, (byte) 0xCE, 0x3C, (byte) 0x80};
+        byte[] stap = cat(new byte[]{0x18, 0, (byte) sps.length}, sps, new byte[]{0, (byte) pps.length}, pps);
+        byte[] idr = java.util.Arrays.copyOfRange(nal(0x65, 2000), 4, 2004);
+        byte[] fu1 = cat(new byte[]{0x7C, (byte) 0x85}, java.util.Arrays.copyOfRange(idr, 1, 1000));
+        byte[] fu2 = cat(new byte[]{0x7C, 0x45}, java.util.Arrays.copyOfRange(idr, 1000, idr.length));
+        InetSocketAddress to = null;
+        // B's address as the relay learned it from IP discovery.
+        for (Map.Entry<Integer, SocketAddress> e : relay.peers.entrySet()) if (e.getKey() == b.ssrc) to = (InetSocketAddress) e.getValue();
+        byte[][] pk = {rtp(103, false, 500, 9000, SS, stap, 9001), rtp(103, true, 502, 9000, SS, fu2, 9002),
+                rtp(103, false, 501, 9000, SS, fu1, 9003)};
+        for (byte[] x : pk) relay.sock.send(new DatagramPacket(x, x.length, to));
+        byte[] f = VoiceNative.mediaVideoNext(b.media, 1000);
+        byte[] want = cat(new byte[]{0, 0, 0, 1}, sps, new byte[]{0, 0, 0, 1}, pps, new byte[]{0, 0, 0, 1}, idr);
+        check(f != null && f[8] == 1 && java.util.Arrays.equals(want, java.util.Arrays.copyOfRange(f, 12, f.length)),
+                "video: WebRTC-style STAP-A + reordered FU-A rebuilt into one keyframe");
+        VoiceNative.mediaVideoClose(b.media);
+        check(VoiceNative.mediaVideoNext(b.media, 5000) == null, "video: closing the queue releases a waiting reader");
     }
 
     /** from speaks a tone for 1.2 s; to's mixer must hear roughly that tone. */

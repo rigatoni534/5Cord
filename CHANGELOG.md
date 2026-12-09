@@ -3,6 +3,14 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.9.0
+*December 9, 2026*
+- **Leave the call screen and stay in the call.** Tap the arrow at the top left (or Back) to get back to your chats. A green bar across the top of every screen says who you're with and for how long, like **In call with Alice, Bob • 4:12**. Tap it to go back to the call. The bar follows your theme's green.
+- **Video calls.** Tap the camera button to turn your camera on (front camera first; the flip button switches). It sends H.264 at up to 640×480, 20 fps, end-to-end encrypted like the sound. Other people's cameras show in their tiles. Tap a video to see it big, tap again to go back. Your camera pauses while the call screen is closed and comes back when you return.
+- **Watch screen shares.** When someone shares their screen (Go Live), a **Watch** button appears in the call. Their screen opens big, with its sound mixed in; **Stop watching** leaves it without leaving the call.
+- **Group DM calls.** The call button now works in group DMs. Everyone in the call gets a tile with their picture, a green ring while they talk, and a mic icon when they're muted. The bar says **In call in <group name>**.
+- The call notification and the bar show "Waiting for others to join…" until someone else is there.
+
 ## 3.8.2
 *December 9, 2026*
 - **Updates no longer fail with "checksum mismatch"** right after a new version comes out. The download page keeps old copies for a few minutes, and 5Cord could get the previous APK with the new version's checksum. It now always asks for the exact new file, and tries once more by itself if the download doesn't match.

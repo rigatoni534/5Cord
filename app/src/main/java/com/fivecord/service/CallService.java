@@ -10,9 +10,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 
-import com.fivecord.App;
 import com.fivecord.R;
-import com.fivecord.model.User;
 import com.fivecord.voice.Calls;
 
 /**
@@ -78,7 +76,8 @@ public final class CallService extends Service {
             return START_NOT_STICKY;
         }
         // Only re-post when something the notification shows changed (not every timer tick).
-        String key = calls.state() + "|" + calls.muted() + "|" + calls.speaker() + "|" + calls.peerId();
+        String key = calls.state() + "|" + calls.muted() + "|" + calls.speaker() + "|" + calls.title()
+                + "|" + calls.participants().size();
         if (!key.equals(shownKey)) {
             shownKey = key;
             startForeground(CALL_ID, build(calls));
@@ -92,8 +91,7 @@ public final class CallService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, ringing ? CH_RING : CH_CALL)
                 : new Notification.Builder(this);
-        User peer = calls.peerId() == null ? null : App.get().store.knownUser(calls.peerId());
-        String name = peer != null ? peer.displayName() : "Direct message";
+        String name = calls.title();
         PendingIntent screen = PendingIntent.getActivity(this, 0, calls.screen(), PendingIntent.FLAG_UPDATE_CURRENT);
         b.setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(name)
@@ -102,13 +100,16 @@ public final class CallService extends Service {
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC);
         if (ringing) {
-            b.setContentText("Incoming voice call")
+            b.setContentText(calls.isGroup() ? "Incoming group call" : "Incoming voice call")
                     .setPriority(Notification.PRIORITY_MAX)
                     .setFullScreenIntent(screen, true)
                     .addAction(R.drawable.mi_call_end, "Decline", action(A_DECLINE))
                     .addAction(R.drawable.mi_call, "Accept", action(A_ACCEPT));
         } else {
-            b.setContentText(calls.state() == Calls.State.CONNECTED ? "In a voice call" : "Calling…")
+            int n = calls.participants().size();
+            b.setContentText(calls.state() == Calls.State.CONNECTED
+                    ? (calls.isGroup() ? "In a call with " + (n + 1) + " people" : "In a call")
+                    : calls.statusLine())
                     .setPriority(Notification.PRIORITY_DEFAULT)
                     .setUsesChronometer(calls.state() == Calls.State.CONNECTED)
                     .setWhen(calls.talkingSince() > 0 ? calls.talkingSince() : System.currentTimeMillis())

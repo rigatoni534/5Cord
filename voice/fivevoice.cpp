@@ -8,6 +8,10 @@
 //     (aead_aes256_gcm_rtpsize / aead_xchacha20_poly1305_rtpsize, BoringSSL)
 //   - Opus encode (mic) and decode (per remote ssrc), jitter buffer, mixing
 //   - DAVE frame encryptor (self) and per-user decryptors
+//   - video: H.264 RTP packetizing (single NAL / FU-A) and depacketizing
+//     (single NAL / STAP-A / FU-A), frame assembly, RTCP keyframe requests
+//     (PLI/FIR) both ways and sender reports. Coding itself is Android's
+//     MediaCodec (hardware) on the Java side; frames cross JNI as Annex B.
 //
 // Nothing here talks to Discord on its own: packets go out only when Java
 // hands over a captured frame, so the send rate is the mic's 50 frames/s.
@@ -24,6 +28,9 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
@@ -46,7 +53,13 @@ const int RING = 32;              // jitter slots per source
 const int START_DEPTH = 2;        // frames buffered before a source starts
 const int MAX_DEPTH = 8;          // drop backlog beyond this (160 ms)
 const int MAX_MISSING = 5;        // concealed frames before a source pauses
-const uint8_t PT_OPUS = 0x78;
+const uint8_t PT_OPUS = 0x78;      // 120, as declared in Select Protocol
+const uint8_t PT_H264 = 103;
+const uint8_t PT_RTX = 104;
+const size_t VIDEO_MAX_PAYLOAD = 1100;  // per RTP packet, so packets stay well under 1280 bytes
+const int VRING = 1024;                 // video packets kept per source while frames assemble
+const size_t VQUEUE_MAX = 12;           // assembled frames waiting for the Java decoder
+const uint8_t EXT_TWCC = 5, EXT_CVO = 4;  // one-byte RTP header extension ids Discord uses
 const uint8_t SILENCE[3] = {0xF8, 0xFF, 0xFE};
 
 int64_t nowMs() {
@@ -103,13 +116,51 @@ struct Source {
     ~Source() { if (dec) opus_decoder_destroy(dec); }
 };
 
+// A received video packet, waiting for the rest of its frame.
+struct VPkt {
+    bool full = false;
+    uint16_t seq = 0;
+    uint32_t ts = 0;
+    bool marker = false;
+    int cvo = -1;
+    int64_t at = 0;
+    std::vector<uint8_t> data;
+};
+
+struct VSource {
+    uint32_t ssrc = 0;
+    VPkt ring[VRING];
+    bool haveLast = false;        // lastSeq = the last packet of the last frame handed on
+    uint16_t lastSeq = 0;
+    bool needKey = true;          // a frame was lost: drop until the next keyframe
+    int64_t lastPli = 0;
+    int64_t gapSince = 0;
+    int rotation = 0;             // from the video-orientation extension (CVO), degrees
+};
+
+struct VFrame {
+    uint32_t ssrc, ts;
+    bool key;
+    int rotation;
+    std::vector<uint8_t> data;
+};
+
+bool isSpsStart(const std::vector<uint8_t>& d) {
+    if (d.empty()) return false;
+    int t = d[0] & 0x1F;
+    if (t == 7) return true;
+    if (t == 24 && d.size() > 3) return (d[3] & 0x1F) == 7;            // STAP-A starting with the SPS
+    if (t == 28 && d.size() > 1) return (d[1] & 0x80) && ((d[1] & 0x1F) == 7 || (d[1] & 0x1F) == 5);
+    return false;
+}
+
 struct Engine {
     int fd = -1;
     sockaddr_in dst{};
     uint32_t ssrc = 0;
     uint16_t seq = 0;
     uint32_t ts = 0;
-    uint32_t nonce = 0;
+    std::atomic<uint32_t> nonce{0};
     int mode = -1;                // 0 aes256-gcm, 1 xchacha20-poly1305
     EVP_AEAD_CTX sealCtx, openCtx;
     bool aead = false;
@@ -132,6 +183,23 @@ struct Engine {
     std::atomic<int> recvd{0}, sent{0}, dropped{0}, daveFails{0};
     std::atomic<int64_t> lastSend{0};
 
+    // video out (under sendMu)
+    uint32_t vssrc = 0;
+    uint16_t vseq = 0, twcc = 0;
+    uint32_t vPackets = 0, vOctets = 0;
+    int64_t lastSr = 0;
+    std::vector<uint8_t> vbuf;
+    std::atomic<bool> keyWanted{false};
+    std::atomic<int> keyRequestsIn{0}, vSent{0};
+
+    // video in (sources under mu, queue under vqMu)
+    std::map<uint32_t, VSource*> vsources;
+    std::mutex vqMu;
+    std::condition_variable vqCv;
+    std::deque<VFrame> vq;
+    bool vqClosed = false;
+    std::atomic<int> vFramesIn{0}, vFramesDropped{0}, plisSent{0};
+
     ~Engine() {
         running = false;
         if (fd >= 0) shutdown(fd, SHUT_RDWR);
@@ -142,6 +210,13 @@ struct Engine {
         if (encryptor) daveEncryptorDestroy(encryptor);
         for (auto& d : decryptors) daveDecryptorDestroy(d.second);
         for (auto& s : sources) delete s.second;
+        for (auto& s : vsources) delete s.second;
+    }
+
+    void closeVideoQueue() {
+        std::lock_guard<std::mutex> g(vqMu);
+        vqClosed = true;
+        vqCv.notify_all();
     }
 
     DAVEDecryptorHandle decryptorFor(const std::string& user) {
@@ -154,6 +229,20 @@ struct Engine {
     }
 
     size_t nonceLen() const { return mode == 1 ? 24 : 12; }
+
+    // pkt[0..aad) is the clear header (also the AEAD's associated data); body is sealed after
+    // it and the 4-byte nonce counter goes on the end. Thread-safe: the AEAD context is
+    // read-only once keyed and the counter is atomic.
+    bool sealAndSend(uint8_t* pkt, size_t cap, size_t aad, const uint8_t* body, size_t blen) {
+        if (fd < 0 || !aead) return false;
+        uint8_t n[24] = {0};
+        put32(n, nonce++);
+        size_t out = 0;
+        if (cap < aad + 4 || !EVP_AEAD_CTX_seal(&sealCtx, pkt + aad, &out, cap - aad - 4, n, nonceLen(),
+                                                 body, blen, pkt, aad)) return false;
+        memcpy(pkt + aad + out, n, 4);
+        return sendto(fd, pkt, aad + out + 4, 0, (sockaddr*) &dst, sizeof(dst)) > 0;
+    }
 
     // RTP header + sealed payload + 4-byte nonce suffix.
     void sendFrame(const uint8_t* opus, size_t len) {
@@ -177,19 +266,358 @@ struct Engine {
         put16(pkt + 2, seq++);
         put32(pkt + 4, ts);
         put32(pkt + 8, ssrc);
-        uint8_t n[24] = {0};
-        uint32_t nv = nonce++;
-        put32(n, nv);
-        size_t out = 0;
-        size_t room = sizeof(pkt) - 12 - 4;
-        if (!EVP_AEAD_CTX_seal(&sealCtx, pkt + 12, &out, room, n, nonceLen(),
-                               payload, plen, pkt, 12)) return;
-        memcpy(pkt + 12 + out, n, 4);
-        size_t total = 12 + out + 4;
-        if (sendto(fd, pkt, total, 0, (sockaddr*) &dst, sizeof(dst)) > 0) {
+        if (sealAndSend(pkt, sizeof(pkt), 12, payload, plen)) {
             sent++;
             lastSend = nowMs();
         }
+    }
+
+    // ---- video out ----------------------------------------------------------------
+
+    // One RTP packet of video: header + one-byte extensions (transport-wide sequence number,
+    // video orientation) + payload. head is the FU-A indicator/header (or nothing).
+    void sendVideoPacket(const uint8_t* head, size_t hlen, const uint8_t* p, size_t n, bool marker,
+                         uint32_t rtpTs, int cvo) {
+        uint8_t body[VIDEO_MAX_PAYLOAD + 16];
+        size_t b = 0;
+        uint16_t tw = twcc++;
+        body[b++] = (uint8_t) (EXT_TWCC << 4 | 1);
+        body[b++] = (uint8_t) (tw >> 8);
+        body[b++] = (uint8_t) tw;
+        body[b++] = (uint8_t) (EXT_CVO << 4 | 0);
+        body[b++] = (uint8_t) cvo;
+        while (b % 4) body[b++] = 0;
+        size_t extWords = b / 4;
+        memcpy(body + b, head, hlen);
+        b += hlen;
+        memcpy(body + b, p, n);
+        b += n;
+        uint8_t pkt[1400];
+        pkt[0] = 0x90;                                        // V=2, X=1
+        pkt[1] = (uint8_t) ((marker ? 0x80 : 0) | PT_H264);
+        put16(pkt + 2, vseq++);
+        put32(pkt + 4, rtpTs);
+        put32(pkt + 8, vssrc);
+        pkt[12] = 0xBE; pkt[13] = 0xDE;
+        put16(pkt + 14, (uint16_t) extWords);
+        if (sealAndSend(pkt, sizeof(pkt), 16, body, b)) {
+            vPackets++;
+            vOctets += (uint32_t) (hlen + n);
+            vSent++;
+        }
+    }
+
+    // A whole encoded frame (Annex B): DAVE-encrypt it, then packetize NAL by NAL.
+    int sendVideo(const uint8_t* frame, size_t len, uint32_t rtpTs, int cvo) {
+        if (fd < 0 || !aead || !vssrc) return -1;
+        size_t cap = daveEncryptorGetMaxCiphertextByteSize(encryptor, DAVE_MEDIA_TYPE_VIDEO, len);
+        if (vbuf.size() < cap) vbuf.resize(cap);
+        size_t w = 0;
+        int r = daveEncryptorEncrypt(encryptor, DAVE_MEDIA_TYPE_VIDEO, vssrc, frame, len, vbuf.data(), cap, &w);
+        if (r != DAVE_ENCRYPTOR_RESULT_CODE_SUCCESS) { daveFails++; return -1; }
+        const uint8_t* d = vbuf.data();
+        // NAL boundaries, preferring 4-byte start codes (libdave writes those).
+        std::vector<std::pair<size_t, size_t>> nals;
+        size_t start = SIZE_MAX;
+        for (size_t i = 0; i + 3 <= w;) {
+            if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) {
+                size_t sc = (i > 0 && d[i - 1] == 0) ? i - 1 : i;
+                if (start != SIZE_MAX && sc > start) nals.push_back({start, sc - start});
+                start = i + 3;
+                i += 3;
+            } else {
+                i++;
+            }
+        }
+        if (start != SIZE_MAX && start < w) nals.push_back({start, w - start});
+        int packets = 0;
+        for (size_t k = 0; k < nals.size(); k++) {
+            const uint8_t* nal = d + nals[k].first;
+            size_t n = nals[k].second;
+            bool lastNal = k + 1 == nals.size();
+            if (n <= VIDEO_MAX_PAYLOAD) {
+                sendVideoPacket(nullptr, 0, nal, n, lastNal, rtpTs, cvo);
+                packets++;
+                continue;
+            }
+            uint8_t head[2] = {(uint8_t) ((nal[0] & 0xE0) | 28), (uint8_t) (nal[0] & 0x1F)};
+            size_t off = 1, chunk = VIDEO_MAX_PAYLOAD - 2;
+            bool first = true;
+            while (off < n) {
+                size_t m = n - off < chunk ? n - off : chunk;
+                bool end = off + m == n;
+                head[1] = (uint8_t) ((nal[0] & 0x1F) | (first ? 0x80 : 0) | (end ? 0x40 : 0));
+                sendVideoPacket(head, 2, nal + off, m, end && lastNal, rtpTs, cvo);
+                packets++;
+                off += m;
+                first = false;
+            }
+        }
+        int64_t now = nowMs();
+        if (now - lastSr >= 5000) { lastSr = now; senderReport(rtpTs); }
+        return packets;
+    }
+
+    // RTCP sender report for the video stream (receivers use it for timing and A/V sync).
+    void senderReport(uint32_t rtpTs) {
+        timespec rt;
+        clock_gettime(CLOCK_REALTIME, &rt);
+        uint32_t sec = (uint32_t) (rt.tv_sec + 2208988800u);
+        uint32_t frac = (uint32_t) (((uint64_t) rt.tv_nsec << 32) / 1000000000u);
+        uint8_t pkt[64], body[20];
+        pkt[0] = 0x80; pkt[1] = 200; put16(pkt + 2, 6); put32(pkt + 4, vssrc);
+        put32(body, sec); put32(body + 4, frac); put32(body + 8, rtpTs);
+        put32(body + 12, vPackets); put32(body + 16, vOctets);
+        sealAndSend(pkt, sizeof(pkt), 8, body, sizeof(body));
+    }
+
+    // RTCP PLI: ask whoever sends `media` for a keyframe.
+    void sendPli(uint32_t media) {
+        uint8_t pkt[48], body[4];
+        pkt[0] = 0x81; pkt[1] = 206; put16(pkt + 2, 2); put32(pkt + 4, ssrc);
+        put32(body, media);
+        if (sealAndSend(pkt, sizeof(pkt), 8, body, sizeof(body))) plisSent++;
+    }
+
+    // ---- video in -----------------------------------------------------------------
+
+    void onRtcp(const uint8_t* buf, size_t n) {
+        uint8_t plain[1500];
+        if (n < 8 + 4 + 16 || n - 8 - 4 > sizeof(plain)) return;
+        uint8_t nn[24] = {0};
+        memcpy(nn, buf + n - 4, 4);
+        size_t plen = 0;
+        if (!EVP_AEAD_CTX_open(&openCtx, plain, &plen, sizeof(plain), nn, nonceLen(),
+                               buf + 8, n - 4 - 8, buf, 8)) return;
+        // The first packet's header is clear (buf), its body and any compound packets follow in plain.
+        uint8_t first[8];
+        memcpy(first, buf, 8);
+        const uint8_t* hdr = first;
+        const uint8_t* body = plain;
+        size_t bodyLen = 4 * (size_t) get16(first + 2) + 4 - 8;
+        size_t at = 0;
+        while (true) {
+            if (bodyLen > plen - at) break;
+            int fmt = hdr[0] & 0x1F, pt = hdr[1];
+            uint32_t media = bodyLen >= 4 ? get32(body) : 0;
+            if (pt == 206 && fmt == 1 && media == vssrc && vssrc) { keyWanted = true; keyRequestsIn++; }
+            if (pt == 206 && fmt == 4 && bodyLen >= 8 && get32(body + 4) == vssrc && vssrc) { keyWanted = true; keyRequestsIn++; }
+            at += bodyLen;
+            if (plen - at < 8) break;
+            hdr = plain + at;
+            body = plain + at + 8;
+            bodyLen = 4 * (size_t) get16(hdr + 2) + 4 - 8;
+            at += 8;
+        }
+    }
+
+    VSource* vsource(uint32_t id) {
+        auto it = vsources.find(id);
+        if (it != vsources.end()) return it->second;
+        VSource* v = new VSource();
+        v->ssrc = id;
+        vsources[id] = v;
+        return v;
+    }
+
+    void requestKey(VSource* v, bool force) {
+        int64_t now = nowMs();
+        v->needKey = true;
+        if (!force && now - v->lastPli < 1000) return;
+        v->lastPli = now;
+        sendPli(v->ssrc);
+    }
+
+    // Called with mu held, after one more packet of this source landed in its ring.
+    void assemble(VSource* v) {
+        int64_t now = nowMs();
+        for (int guard = 0; guard < 64; guard++) {
+            if (!v->haveLast) {
+                // Nothing handed on yet (or we lost track): start at the earliest keyframe start.
+                bool found = false;
+                uint16_t best = 0;
+                for (auto& p : v->ring) {
+                    if (!p.full || !isSpsStart(p.data)) continue;
+                    if (!found || (int16_t) (p.seq - best) < 0) best = p.seq;
+                    found = true;
+                }
+                if (!found) { requestKey(v, false); return; }
+                v->haveLast = true;
+                v->lastSeq = (uint16_t) (best - 1);
+                v->needKey = true;
+            }
+            uint16_t s = (uint16_t) (v->lastSeq + 1);
+            VPkt& head = v->ring[s % VRING];
+            if (!head.full || head.seq != s) {
+                // A gap where the next frame should start. Wait a little for reordering, then
+                // resynchronise on the next keyframe (asking for one).
+                bool later = false;
+                for (auto& p : v->ring) if (p.full && (int16_t) (p.seq - s) > 0) { later = true; break; }
+                if (!later) { v->gapSince = 0; return; }
+                if (!v->gapSince) v->gapSince = now;
+                if (now - v->gapSince < 150) return;
+                v->gapSince = 0;
+                dropBefore(v, s, true);
+                continue;
+            }
+            // Walk the frame: same timestamp, contiguous, ending at a marker.
+            uint32_t fts = head.ts;
+            uint16_t e = s;
+            bool complete = false;
+            for (int k = 0; k < VRING / 2; k++) {
+                VPkt& p = v->ring[e % VRING];
+                if (!p.full || p.seq != e) break;
+                if (p.ts != fts) { complete = true; e--; break; }   // next frame began without a marker
+                if (p.marker) { complete = true; break; }
+                e++;
+            }
+            if (!complete) {
+                // Missing piece inside the frame; give it the same reordering grace.
+                bool later = false;
+                for (auto& p : v->ring) if (p.full && (int16_t) (p.seq - e) > 0) { later = true; break; }
+                if (!later) return;
+                if (!v->gapSince) v->gapSince = now;
+                if (now - v->gapSince < 150) return;
+                v->gapSince = 0;
+                dropBefore(v, (uint16_t) (e + 1), true);
+                continue;
+            }
+            v->gapSince = 0;
+            deliver(v, s, e);
+            v->lastSeq = e;
+        }
+    }
+
+    // Lost packets: forget everything before `upTo` and resynchronise on a keyframe.
+    void dropBefore(VSource* v, uint16_t upTo, bool lost) {
+        for (uint16_t q = (uint16_t) (v->lastSeq + 1); q != upTo; q++) {
+            VPkt& p = v->ring[q % VRING];
+            if (p.full && p.seq == q) { p.full = false; p.data.clear(); }
+        }
+        vFramesDropped++;
+        v->haveLast = false;
+        if (lost) requestKey(v, false);
+    }
+
+    void deliver(VSource* v, uint16_t a, uint16_t b) {
+        std::vector<uint8_t> out;
+        bool key = false, ok = true, inFu = false;
+        static const uint8_t SC[4] = {0, 0, 0, 1};
+        int cvo = -1;
+        for (uint16_t q = a;; q++) {
+            VPkt& p = v->ring[q % VRING];
+            const uint8_t* d = p.data.data();
+            size_t n = p.data.size();
+            if (p.cvo >= 0) cvo = p.cvo;
+            if (n >= 1) {
+                int t = d[0] & 0x1F;
+                if (t >= 1 && t <= 23) {
+                    out.insert(out.end(), SC, SC + 4);
+                    out.insert(out.end(), d, d + n);
+                    if (t == 5) key = true;
+                    inFu = false;
+                } else if (t == 24) {
+                    size_t off = 1;
+                    while (off + 2 <= n) {
+                        size_t sz = get16(d + off);
+                        off += 2;
+                        if (sz == 0 || off + sz > n) { ok = false; break; }
+                        out.insert(out.end(), SC, SC + 4);
+                        out.insert(out.end(), d + off, d + off + sz);
+                        if ((d[off] & 0x1F) == 5) key = true;
+                        off += sz;
+                    }
+                    inFu = false;
+                } else if (t == 28 && n >= 2) {
+                    uint8_t fu = d[1];
+                    if (fu & 0x80) {
+                        out.insert(out.end(), SC, SC + 4);
+                        out.push_back((uint8_t) ((d[0] & 0xE0) | (fu & 0x1F)));
+                        if ((fu & 0x1F) == 5) key = true;
+                        inFu = true;
+                    } else if (!inFu) {
+                        ok = false;
+                    }
+                    out.insert(out.end(), d + 2, d + n);
+                    if (fu & 0x40) inFu = false;
+                } else {
+                    ok = false;                                  // STAP-B, MTAP, FU-B: not used by WebRTC
+                }
+            }
+            p.full = false;
+            p.data.clear();
+            if (q == b) break;
+        }
+        uint32_t fts = v->ring[b % VRING].ts;
+        if (cvo >= 0) v->rotation = (cvo & 3) * 90;
+        if (!ok || out.empty()) { vFramesDropped++; requestKey(v, false); return; }
+        // DAVE: this user's decryptor (passthrough while the call isn't end-to-end encrypted).
+        auto u = users.find(v->ssrc);
+        std::vector<uint8_t> plainFrame;
+        if (u == users.end()) {
+            if (!passthrough) { vFramesDropped++; requestKey(v, false); return; }
+            plainFrame.swap(out);
+        } else {
+            DAVEDecryptorHandle dec = decryptorFor(u->second);
+            size_t cap = daveDecryptorGetMaxPlaintextByteSize(dec, DAVE_MEDIA_TYPE_VIDEO, out.size());
+            plainFrame.resize(cap);
+            size_t w = 0;
+            if (daveDecryptorDecrypt(dec, DAVE_MEDIA_TYPE_VIDEO, out.data(), out.size(), plainFrame.data(),
+                                     plainFrame.size(), &w) != DAVE_DECRYPTOR_RESULT_CODE_SUCCESS) {
+                daveFails++;
+                vFramesDropped++;
+                requestKey(v, false);
+                return;
+            }
+            plainFrame.resize(w);
+        }
+        if (v->needKey && !key) { vFramesDropped++; requestKey(v, false); return; }
+        if (key) v->needKey = false;
+        std::lock_guard<std::mutex> g(vqMu);
+        if (vq.size() >= VQUEUE_MAX) {
+            // The decoder fell behind: drop the backlog and restart this source from a keyframe.
+            for (auto it = vq.begin(); it != vq.end();) {
+                if (it->ssrc == v->ssrc) { it = vq.erase(it); vFramesDropped++; } else ++it;
+            }
+            if (!key) { requestKey(v, false); return; }
+        }
+        vq.push_back(VFrame{v->ssrc, fts, key, v->rotation, std::move(plainFrame)});
+        vFramesIn++;
+        vqCv.notify_one();
+    }
+
+    void onVideoPacket(const uint8_t* buf, size_t hdr, bool ext, const uint8_t* plain, size_t plen, size_t skip) {
+        uint16_t pseq = get16(buf + 2);
+        uint32_t pts = get32(buf + 4);
+        uint32_t pssrc = get32(buf + 8);
+        bool marker = buf[1] & 0x80;
+        int cvo = -1;
+        if (ext && skip && get16(buf + hdr - 4) == 0xBEDE) {         // one-byte extensions
+            for (size_t i = 0; i < skip;) {
+                uint8_t b = plain[i];
+                if (b == 0) { i++; continue; }
+                int id = b >> 4, len = (b & 0x0F) + 1;
+                if (id == 15) break;
+                if (id == EXT_CVO && i + 1 < skip) cvo = plain[i + 1];
+                i += 1 + len;
+            }
+        }
+        std::lock_guard<std::mutex> g(mu);
+        VSource* v = vsource(pssrc);
+        if (v->haveLast) {
+            int16_t d = (int16_t) (pseq - v->lastSeq);
+            if (d <= 0) return;                                      // late: that frame has gone
+            if (d > VRING / 2) dropBefore(v, pseq, true);            // far ahead: lost track
+        }
+        VPkt& p = v->ring[pseq % VRING];
+        p.full = true;
+        p.seq = pseq;
+        p.ts = pts;
+        p.marker = marker;
+        p.cvo = cvo;
+        p.at = nowMs();
+        p.data.assign(plain + skip, plain + plen);
+        assemble(v);
     }
 
     void receiveLoop() {
@@ -204,7 +632,9 @@ struct Engine {
                 continue;
             }
             if (n < 12 + 4 + 16 || (buf[0] >> 6) != 2) continue;
-            if ((buf[1] & 0x7F) != PT_OPUS) continue;            // RTCP and anything else
+            if (buf[1] >= 192 && buf[1] <= 223) { onRtcp(buf, (size_t) n); continue; }
+            int pt = buf[1] & 0x7F;
+            if (pt != PT_OPUS && pt != PT_H264) continue;             // RTX and anything else
             int cc = buf[0] & 0x0F;
             bool ext = buf[0] & 0x10;
             size_t hdr = 12 + 4 * cc + (ext ? 4 : 0);
@@ -219,6 +649,7 @@ struct Engine {
             size_t skip = 0;
             if (ext) skip = 4 * (size_t) get16(buf + hdr - 2);   // extension body is encrypted
             if (skip >= plen) continue;
+            if (pt == PT_H264) { onVideoPacket(buf, hdr, ext, plain, plen, skip); continue; }
             const uint8_t* opus = plain + skip;
             size_t olen = plen - skip;
 
@@ -448,6 +879,11 @@ JNI(void, mediaDestroy)(JNIEnv*, jclass, jlong m) {
     delete E(m);
 }
 
+// Wake anyone blocked in mediaVideoNext so their thread can finish before mediaDestroy.
+JNI(void, mediaVideoClose)(JNIEnv*, jclass, jlong m) {
+    E(m)->closeVideoQueue();
+}
+
 // IP discovery. Blocking (call off the main thread); returns "ip:port" or null.
 JNI(jstring, mediaConnect)(JNIEnv* env, jclass, jlong m, jstring ip, jint port, jint ssrc) {
     Engine* e = E(m);
@@ -557,6 +993,8 @@ JNI(void, mediaRemoveUser)(JNIEnv* env, jclass, jlong m, jstring user) {
         if (it->second == u) {
             auto s = e->sources.find(it->first);
             if (s != e->sources.end()) { delete s->second; e->sources.erase(s); }
+            auto v = e->vsources.find(it->first);
+            if (v != e->vsources.end()) { delete v->second; e->vsources.erase(v); }
             it = e->users.erase(it);
         } else {
             ++it;
@@ -610,4 +1048,83 @@ JNI(jintArray, mediaSpeaking)(JNIEnv* env, jclass, jlong m) {
     jintArray a = env->NewIntArray((jsize) v.size());
     if (!v.empty()) env->SetIntArrayRegion(a, 0, (jsize) v.size(), v.data());
     return a;
+}
+
+// ---------------------------------------------------------------- video
+
+// Our video stream (from Ready): ssrc for packets, and DAVE frames as H.264.
+JNI(void, mediaVideoSetup)(JNIEnv*, jclass, jlong m, jint vssrc) {
+    Engine* e = E(m);
+    std::lock_guard<std::mutex> g(e->sendMu);
+    e->vssrc = (uint32_t) vssrc;
+    if (vssrc) daveEncryptorAssignSsrcToCodec(e->encryptor, e->vssrc, DAVE_CODEC_H264);
+}
+
+// One encoded frame (Annex B, SPS/PPS in front of keyframes). rtpTs on the 90 kHz clock;
+// cvo = the video-orientation byte (rotation / 90 in the low two bits). Returns packets sent.
+JNI(jint, mediaVideoSend)(JNIEnv* env, jclass, jlong m, jbyteArray frame, jint len, jint rtpTs, jint cvo) {
+    Engine* e = E(m);
+    jbyte* p = env->GetByteArrayElements(frame, nullptr);
+    int r;
+    {
+        std::lock_guard<std::mutex> g(e->sendMu);
+        r = e->sendVideo((const uint8_t*) p, (size_t) len, (uint32_t) rtpTs, cvo);
+    }
+    env->ReleaseByteArrayElements(frame, p, JNI_ABORT);
+    return r;
+}
+
+// Someone asked (RTCP PLI/FIR) for a keyframe of our video since the last call.
+JNI(jboolean, mediaKeyframeWanted)(JNIEnv*, jclass, jlong m) {
+    return E(m)->keyWanted.exchange(false) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Our decoder needs a fresh keyframe from this sender (it just started, or it broke).
+JNI(void, mediaRequestKeyframe)(JNIEnv*, jclass, jlong m, jint ssrc) {
+    Engine* e = E(m);
+    std::lock_guard<std::mutex> g(e->mu);
+    e->requestKey(e->vsource((uint32_t) ssrc), true);
+}
+
+// Next assembled frame, or null after timeoutMs / once closed. Layout: ssrc u32, rtp ts u32,
+// flags u8 (1 = keyframe), rotation/90 u8, 2 spare bytes, then the Annex B frame.
+JNI(jbyteArray, mediaVideoNext)(JNIEnv* env, jclass, jlong m, jint timeoutMs) {
+    Engine* e = E(m);
+    VFrame f;
+    {
+        std::unique_lock<std::mutex> g(e->vqMu);
+        if (e->vq.empty() && !e->vqClosed)
+            e->vqCv.wait_for(g, std::chrono::milliseconds(timeoutMs));
+        if (e->vq.empty() || e->vqClosed) return nullptr;
+        f = std::move(e->vq.front());
+        e->vq.pop_front();
+    }
+    jbyteArray a = env->NewByteArray((jsize) (12 + f.data.size()));
+    if (!a) return nullptr;
+    uint8_t h[12] = {0};
+    put32(h, f.ssrc);
+    put32(h + 4, f.ts);
+    h[8] = f.key ? 1 : 0;
+    h[9] = (uint8_t) (f.rotation / 90);
+    env->SetByteArrayRegion(a, 0, 12, (const jbyte*) h);
+    if (!f.data.empty()) env->SetByteArrayRegion(a, 12, (jsize) f.data.size(), (const jbyte*) f.data.data());
+    return a;
+}
+
+// [frames in, frames dropped, PLIs sent, keyframe requests received, video packets sent]
+JNI(jintArray, mediaVideoStats)(JNIEnv* env, jclass, jlong m) {
+    Engine* e = E(m);
+    jint v[5] = {e->vFramesIn.load(), e->vFramesDropped.load(), e->plisSent.load(),
+                 e->keyRequestsIn.load(), e->vSent.load()};
+    jintArray a = env->NewIntArray(5);
+    env->SetIntArrayRegion(a, 0, 5, v);
+    return a;
+}
+
+// Stop tracking a video stream (its sender turned the camera off).
+JNI(void, mediaVideoForget)(JNIEnv*, jclass, jlong m, jint ssrc) {
+    Engine* e = E(m);
+    std::lock_guard<std::mutex> g(e->mu);
+    auto it = e->vsources.find((uint32_t) ssrc);
+    if (it != e->vsources.end()) { delete it->second; e->vsources.erase(it); }
 }

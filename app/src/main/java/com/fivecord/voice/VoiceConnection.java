@@ -41,17 +41,24 @@ public final class VoiceConnection {
         void onPeers(java.util.Set<String> userIds);
         /** The session is over. fatal: don't retry (kicked, call ended, out of retries). */
         void onClosed(boolean fatal, String reason);
+        /** A user's video (camera, or the screen on a stream connection): their ssrcs, empty = off. */
+        void onVideo(String userId, int[] ssrcs);
     }
 
-    /** Tests point this at a mock voice server ("ws://127.0.0.1:port"). */
+    /** RTP payload types we declare in Select Protocol (the server maps everyone's to these). */
+    public static final int PT_OPUS = 120, PT_H264 = 103, PT_RTX = 104;
+
+    /** Tests point this at a mock voice server ("ws://127.0.0.1:port", or "ws://" + the endpoint). */
     public static volatile String urlOverride;
 
     private final OkHttpClient client;
     private final Handler h;
     private final Listener listener;
     private final String endpoint, serverId, userId, sessionId, token;
-    private final long channelId;
+    private final long groupId;
     private final int micRate;
+    /** A Go Live viewer connection: receive only (no mic, no camera). */
+    private final boolean viewer;
 
     // voice-thread state
     private WebSocket ws;
@@ -68,16 +75,23 @@ public final class VoiceConnection {
     private boolean speaking;
     private volatile boolean announced;
     private final Map<Integer, String> ssrcUsers = new HashMap<>();
+    // video
+    private int videoSsrc, rtxSsrc;
+    private boolean videoOn;
+    private int videoW = 640, videoH = 480;
+    private volatile boolean videoReady;
+    private final Map<String, int[]> userVideo = new HashMap<>();
 
-    public VoiceConnection(Context ctx, String endpoint, String serverId, long channelId, String userId,
-                           String sessionId, String token, int micRate, Listener listener) {
+    public VoiceConnection(Context ctx, String endpoint, String serverId, long groupId, String userId,
+                           String sessionId, String token, int micRate, boolean viewer, Listener listener) {
         this.client = Http.client(ctx).newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(0, TimeUnit.MILLISECONDS)
                 .build();
         this.endpoint = endpoint;
         this.serverId = serverId;
-        this.channelId = channelId;
+        this.groupId = groupId;
+        this.viewer = viewer;
         this.userId = userId;
         this.sessionId = sessionId;
         this.token = token;
@@ -114,6 +128,39 @@ public final class VoiceConnection {
 
     public boolean isClosed() { return closed; }
 
+    /** Whether this session can carry our camera (the server gave us a video stream, codec H.264). */
+    public boolean videoReady() { return videoReady; }
+
+    /** Op 12 Video: announce (or clear) our camera stream. Packets may only flow after this. */
+    public void setVideo(final boolean on, final int width, final int height) {
+        h.post(new Runnable() { @Override public void run() {
+            videoOn = on && videoSsrc != 0;
+            videoW = width;
+            videoH = height;
+            sendVideoState();
+        }});
+    }
+
+    private void sendVideoState() {
+        if (media == 0 || ws == null) return;
+        try {
+            JSONObject d = new JSONObject();
+            d.put("audio_ssrc", ssrc & 0xFFFFFFFFL);
+            d.put("video_ssrc", videoOn ? videoSsrc & 0xFFFFFFFFL : 0);
+            d.put("rtx_ssrc", videoOn ? rtxSsrc & 0xFFFFFFFFL : 0);
+            JSONArray streams = new JSONArray();
+            if (videoOn) {
+                streams.put(new JSONObject().put("type", "video").put("rid", "100")
+                        .put("ssrc", videoSsrc & 0xFFFFFFFFL).put("rtx_ssrc", rtxSsrc & 0xFFFFFFFFL)
+                        .put("active", true).put("quality", 100)
+                        .put("max_bitrate", VideoSender.BITRATE).put("max_framerate", VideoSender.FPS)
+                        .put("max_resolution", new JSONObject().put("type", "fixed").put("width", videoW).put("height", videoH)));
+            }
+            d.put("streams", streams);
+            send(12, d);
+        } catch (Exception e) { Log.w(TAG, "video state", e); }
+    }
+
     /** True once a Speaking op has gone out; voice may only flow after that. */
     public boolean speakingAnnounced() { return announced; }
 
@@ -125,7 +172,8 @@ public final class VoiceConnection {
     private void open(final boolean resume) {
         if (closed) return;
         final int myGen = ++gen;
-        String base = urlOverride != null ? urlOverride : "wss://" + endpoint.replaceAll(":443$", "");
+        String o = urlOverride;
+        String base = o != null ? (o.endsWith("://") ? o + endpoint : o) : "wss://" + endpoint.replaceAll(":443$", "");
         Request req = new Request.Builder().url(base + "/?v=8").build();
         listener.onStatus(resume ? "Reconnecting…" : "Connecting…");
         ws = client.newWebSocket(req, new WebSocketListener() {
@@ -239,8 +287,15 @@ public final class VoiceConnection {
                 case 13: {
                     String uid = d.optString("user_id", null);
                     if (dave != null) dave.userLeft(uid);
-                    synchronized (this) { ssrcUsers.values().remove(uid); }
+                    synchronized (this) { while (ssrcUsers.values().remove(uid)) { /* every ssrc of theirs */ } }
+                    if (userVideo.remove(uid) != null) listener.onVideo(uid, new int[0]);
                     peers();
+                    break;
+                }
+                case 12: videoFrom(d); break;
+                case 14: {
+                    String vc = d.optString("video_codec", null);
+                    if (vc != null && !"H264".equalsIgnoreCase(vc)) videoReady = false;
                     break;
                 }
                 case 21: dave.onPrepareTransition(d.optInt("transition_id"), d.optInt("protocol_version")); secure(); break;
@@ -297,6 +352,10 @@ public final class VoiceConnection {
         } else {
             p.put("user_id", userId);
             p.put("max_dave_protocol_version", Dave.maxVersion());
+            p.put("video", true);
+            JSONArray st = new JSONArray();
+            if (!viewer) st.put(new JSONObject().put("type", "video").put("rid", "100").put("quality", 100));
+            p.put("streams", st);
             send(0, p);
         }
     }
@@ -314,10 +373,18 @@ public final class VoiceConnection {
         }
         if (mode == null) { shutdown(true, "No supported voice encryption"); return; }
         final String chosen = mode;
+        JSONArray streams = d.optJSONArray("streams");
+        for (int i = 0; streams != null && i < streams.length() && !viewer; i++) {
+            JSONObject so = streams.optJSONObject(i);
+            if (so == null || so.optLong("ssrc") == 0) continue;
+            videoSsrc = (int) so.optLong("ssrc");
+            rtxSsrc = so.has("rtx_ssrc") ? (int) so.optLong("rtx_ssrc") : videoSsrc + 1;
+            break;
+        }
         if (media == 0) {
             media = VoiceNative.mediaCreate(micRate);
             if (media == 0) { shutdown(true, "Couldn't start the voice engine"); return; }
-            dave = new Dave(media, userId, channelId, new Dave.Out() {
+            dave = new Dave(media, userId, groupId, new Dave.Out() {
                 @Override public void binary(int op, byte[] payload) { sendBinary(op, payload); }
                 @Override public void transitionReady(int tid) { jsonTid(23, tid); }
                 @Override public void invalidCommitWelcome(int tid) { jsonTid(31, tid); }
@@ -350,6 +417,14 @@ public final class VoiceConnection {
             JSONObject d = new JSONObject();
             d.put("protocol", "udp");
             d.put("data", data);
+            JSONArray codecs = new JSONArray();
+            codecs.put(new JSONObject().put("name", "opus").put("type", "audio").put("priority", 1000)
+                    .put("payload_type", PT_OPUS));
+            // H.264 only: the Galaxy S4 (and nearly every phone) decodes and encodes it in hardware.
+            codecs.put(new JSONObject().put("name", "H264").put("type", "video").put("priority", 1000)
+                    .put("payload_type", PT_H264).put("rtx_payload_type", PT_RTX)
+                    .put("encode", !viewer).put("decode", true));
+            d.put("codecs", codecs);
             send(1, d);
             listener.onStatus("Securing the call…");
         } catch (Exception e) {
@@ -369,6 +444,14 @@ public final class VoiceConnection {
         resumes = 0;
         dave.onSelectProtocolAck(d.optInt("dave_protocol_version", 0));
         secure();
+        String vc = d.optString("video_codec", "H264");
+        if (videoSsrc != 0 && "H264".equalsIgnoreCase(vc)) {
+            VoiceNative.mediaVideoSetup(media, videoSsrc);
+            videoReady = true;
+        }
+        // Op 12 has to go out before any video flows either way; then ask for everyone's video.
+        sendVideoState();
+        try { send(15, new JSONObject().put("any", 100)); } catch (Exception ignored) {}
         listener.onStatus(null);
         listener.onConnected(media, micRate);
     }
@@ -380,6 +463,35 @@ public final class VoiceConnection {
         synchronized (this) { ssrcUsers.put(s, uid); }
         VoiceNative.mediaSsrc(media, s, uid);
         if (dave != null && !dave.users().contains(uid)) { dave.userJoined(uid); peers(); }
+    }
+
+    /** Op 12 from the server: someone's camera (or the shared screen) started, changed or stopped. */
+    private void videoFrom(JSONObject d) {
+        String uid = d.optString("user_id", null);
+        if (uid == null || uid.equals(userId)) return;
+        java.util.LinkedHashSet<Integer> ids = new java.util.LinkedHashSet<>();
+        boolean anyActive = false;
+        JSONArray streams = d.optJSONArray("streams");
+        for (int i = 0; streams != null && i < streams.length(); i++) {
+            JSONObject so = streams.optJSONObject(i);
+            if (so == null || so.optLong("ssrc") == 0) continue;
+            if (so.optBoolean("active", true)) { anyActive = true; ids.add((int) so.optLong("ssrc")); }
+        }
+        int vs = (int) d.optLong("video_ssrc");
+        if (vs != 0 && (streams == null || streams.length() == 0 || anyActive)) ids.add(vs);
+        if (vs == 0 && !anyActive) ids.clear();
+        int[] arr = new int[ids.size()];
+        int k = 0;
+        for (int x : ids) {
+            arr[k++] = x;
+            synchronized (this) { ssrcUsers.put(x, uid); }
+            if (media != 0) VoiceNative.mediaSsrc(media, x, uid);
+        }
+        if (dave != null && !dave.users().contains(uid)) { dave.userJoined(uid); peers(); }
+        int[] old = userVideo.get(uid);
+        if (old != null && java.util.Arrays.equals(old, arr)) return;
+        if (arr.length == 0) userVideo.remove(uid); else userVideo.put(uid, arr);
+        listener.onVideo(uid, arr);
     }
 
     private void jsonTid(int op, int tid) {
