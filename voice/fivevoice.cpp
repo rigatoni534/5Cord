@@ -16,6 +16,7 @@
 // Nothing here talks to Discord on its own: packets go out only when Java
 // hands over a captured frame, so the send rate is the mic's 50 frames/s.
 
+#include "rnnoise.h"
 #include <jni.h>
 #include <android/log.h>
 
@@ -58,7 +59,7 @@ const uint8_t PT_H264 = 103;
 const uint8_t PT_RTX = 104;
 const size_t VIDEO_MAX_PAYLOAD = 1100;  // per RTP packet, so packets stay well under 1280 bytes
 const int VRING = 1024;                 // video packets kept per source while frames assemble
-const size_t VQUEUE_MAX = 12;           // assembled frames waiting for the Java decoder
+const size_t VQUEUE_MAX = 30;           // assembled frames waiting for the Java decoder (1 s at 30 fps)
 const int GAP_WAIT_MS = 300;            // how long a hole may wait for a retransmission (NACK/RTX)
 const int NACK_RETRY_MS = 90;           // ask again for a packet still missing after this long
 const int NACK_TRIES = 3;
@@ -226,6 +227,7 @@ struct Engine {
     bool vqClosed = false;
     std::atomic<int> vFramesIn{0}, vFramesDropped{0}, plisSent{0};
     std::atomic<int> vPacketsIn{0}, vDaveFails{0}, nacksSent{0}, rtxIn{0};
+    DenoiseState* denoiser = nullptr;      // RNNoise, mic thread only
     std::map<uint32_t, uint32_t> rtxOf;   // someone's RTX ssrc -> their video ssrc (under mu)
 
     ~Engine() {
@@ -235,6 +237,7 @@ struct Engine {
         if (fd >= 0) close(fd);
         if (aead) { EVP_AEAD_CTX_cleanup(&sealCtx); EVP_AEAD_CTX_cleanup(&openCtx); }
         if (enc) opus_encoder_destroy(enc);
+        if (denoiser) rnnoise_destroy(denoiser);
         if (encryptor) daveEncryptorDestroy(encryptor);
         for (auto& d : decryptors) daveDecryptorDestroy(d.second);
         for (auto& s : sources) delete s.second;
@@ -1119,6 +1122,35 @@ JNI(jint, mediaSend)(JNIEnv* env, jclass, jlong m, jshortArray pcm, jboolean tra
     }
     e->ts += FRAME;
     return sentNow;
+}
+
+// Noise suppression (RNNoise) on one 20 ms mic frame, in place. RNNoise works on 10 ms at 48 kHz;
+// a 16 kHz mic is stretched to 48 kHz and back. Returns the chance (0-100) that it's speech.
+JNI(jint, mediaDenoise)(JNIEnv* env, jclass, jlong m, jshortArray pcm, jint rate) {
+    Engine* e = E(m);
+    if (rate != 48000 && rate != 16000) return -1;
+    if (!e->denoiser) e->denoiser = rnnoise_create(nullptr);
+    if (!e->denoiser) return -1;
+    int n = rate / 50, up = 48000 / rate;
+    jshort* p = env->GetShortArrayElements(pcm, nullptr);
+    float buf[960], out[960];
+    for (int i = 0; i < 960; i++) {
+        if (up == 1) { buf[i] = p[i]; continue; }
+        int k = i / up;                           // linear interpolation between mic samples
+        float f = (float) (i % up) / up;
+        float a = p[k], b = k + 1 < n ? p[k + 1] : p[k];
+        buf[i] = a + (b - a) * f;
+    }
+    float vad = 0;
+    for (int h = 0; h < 2; h++) vad = std::max(vad, rnnoise_process_frame(e->denoiser, out + 480 * h, buf + 480 * h));
+    for (int i = 0; i < n; i++) {
+        float v = 0;
+        for (int j = 0; j < up; j++) v += out[i * up + j];
+        v /= up;
+        p[i] = (jshort) std::max(-32768.f, std::min(32767.f, v));
+    }
+    env->ReleaseShortArrayElements(pcm, p, 0);
+    return (jint) (vad * 100);
 }
 
 // The five 0xF8FFFE frames Discord asks for at the end of a burst.

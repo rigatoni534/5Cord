@@ -19,6 +19,7 @@ MLSPP_REV=1cc50a124a3bc4e143a787ec934280dc70c1034d
 LIBDAVE_REV=b5463c443df74db75a713c775b09a847621e6d62
 JSON_VER=3.11.3
 OPUS_VER=1.5.2
+RNNOISE_REV=6cbfd53eb348a8d394e0757b4025c6ded34eb2b6   # v0.1.1 (small built-in model)
 
 mkdir -p "$W/src" "$W/build"
 P=$W/prefix
@@ -31,6 +32,7 @@ fetch() {  # fetch <dir> <url> <rev>
 fetch boringssl https://boringssl.googlesource.com/boringssl $BORINGSSL_REV
 fetch mlspp https://github.com/cisco/mlspp.git $MLSPP_REV
 fetch libdave https://github.com/discord/libdave.git $LIBDAVE_REV
+fetch rnnoise https://github.com/xiph/rnnoise.git $RNNOISE_REV
 [ -f json.tar.xz ] || curl -sSLo json.tar.xz https://github.com/nlohmann/json/releases/download/v$JSON_VER/json.tar.xz
 [ -f opus-$OPUS_VER.tar.gz ] || curl -sSLO https://downloads.xiph.org/releases/opus/opus-$OPUS_VER.tar.gz
 sha256sum -c - <<SUMS
@@ -80,12 +82,22 @@ if [ ! -f "$P/lib/libopus.a" ]; then
   ninja -C "$W/build/opus" install
 fi
 
+# ---- RNNoise (noise suppression) ------------------------------------------------------
+CC=$TC/bin/armv7a-linux-androideabi$API-clang
+mkdir -p "$W/build/rnnoise"
+RNN_OBJS=()
+for f in denoise rnn rnn_data pitch kiss_fft celt_lpc; do
+  $CC -O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -mfpu=neon \
+    -I"$W/src/rnnoise/include" -c "$W/src/rnnoise/src/$f.c" -o "$W/build/rnnoise/$f.o"
+  RNN_OBJS+=("$W/build/rnnoise/$f.o")
+done
+
 # ---- libfivevoice.so -----------------------------------------------------------------
 CXX=$TC/bin/armv7a-linux-androideabi$API-clang++
 OUT=$W/build/libfivevoice.so
 $CXX -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -ffunction-sections -fdata-sections \
-  -I"$W/src/libdave/cpp/includes" -I"$P/include" -I"$P/include/opus" \
-  "$HERE/fivevoice.cpp" \
+  -I"$W/src/libdave/cpp/includes" -I"$P/include" -I"$P/include/opus" -I"$W/src/rnnoise/include" \
+  "$HERE/fivevoice.cpp" "${RNN_OBJS[@]}" \
   "$W/build/libdave/libdave.a" "$P/lib/libmlspp.a" "$P/lib/libhpke.a" "$P/lib/libtls_syntax.a" \
   "$P/lib/libbytes.a" "$P/lib/libopus.a" "$P/lib/libssl.a" "$P/lib/libcrypto.a" \
   -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--build-id=none \

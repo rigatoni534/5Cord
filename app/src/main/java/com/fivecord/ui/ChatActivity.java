@@ -2479,8 +2479,10 @@ public final class ChatActivity extends Activity {
             int d = (int) (12 * density);
             ld.setLayerInset(1, px - d, px - d, 0, 0);
         }
-        android.graphics.drawable.Drawable sized = new android.graphics.drawable.InsetDrawable(ld, 0) {
-            @Override public int getIntrinsicWidth() { return (int) (32 * density); }
+        // A little room between the picture and the name next to it.
+        final int gap = (int) (8 * density);
+        android.graphics.drawable.Drawable sized = new android.graphics.drawable.InsetDrawable(ld, 0, 0, gap, 0) {
+            @Override public int getIntrinsicWidth() { return (int) (32 * density) + gap; }
             @Override public int getIntrinsicHeight() { return (int) (32 * density); }
         };
         headerIcon = sized;

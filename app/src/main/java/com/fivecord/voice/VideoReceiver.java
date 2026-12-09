@@ -54,7 +54,17 @@ public final class VideoReceiver {
         /** Frames queued but not out yet, and when the last went in. */
         int inFlight;
         long lastIn;
+        /** Decoded pictures waiting for their moment: {output buffer index, show at (nanoTime)}. */
+        final java.util.ArrayDeque<long[]> held = new java.util.ArrayDeque<>();
+        /** show at = presentation time (µs) * 1000 + offset; 0 = not started. */
+        long offset;
+        boolean timed;
     }
+
+    // Playout: pictures are shown on the sender's clock plus a small delay, so a frame that came
+    // late (a lost packet being sent again) doesn't make the picture stop and then rush.
+    private static final long START_DELAY_NS = 40_000_000L, MAX_SLACK_NS = 1_500_000_000L;
+    private static final int MAX_HELD = 4;
 
     public VideoReceiver(long media, Listener listener) {
         this.media = media;
@@ -101,12 +111,16 @@ public final class VideoReceiver {
                         if (d != null && (d.surface != s || !ssrcUser.containsKey(d.ssrc))) release(u);
                     }
                 }
-                // While a decoder has pictures in flight, come back quickly to show them as they're done.
-                boolean busy = false;
+                // Wake up for the next picture that's due, or soon while frames are being decoded.
                 long nowNs = System.nanoTime();
-                for (Dec d : decoders.values()) if (d.inFlight > 0 && nowNs - d.lastIn < 500_000_000L) { busy = true; break; }
-                byte[] f = VoiceNative.mediaVideoNext(media, busy ? 5 : 50);
-                for (Map.Entry<String, Dec> e : decoders.entrySet().toArray(new Map.Entry[0])) drain(e.getKey(), e.getValue(), info);
+                long wait = 50;
+                for (Dec d : decoders.values()) {
+                    if (d.inFlight > 0 && nowNs - d.lastIn < 500_000_000L) wait = Math.min(wait, 5);
+                    long[] h = d.held.peekFirst();
+                    if (h != null) wait = Math.min(wait, Math.max(1, (h[1] - nowNs) / 1_000_000L));
+                }
+                byte[] f = VoiceNative.mediaVideoNext(media, (int) wait);
+                serviceAll(info);
                 if (f == null || f.length < 13) continue;
                 int ssrc = ((f[0] & 0xFF) << 24) | ((f[1] & 0xFF) << 16) | ((f[2] & 0xFF) << 8) | (f[3] & 0xFF);
                 long ts = ((f[4] & 0xFFL) << 24) | ((f[5] & 0xFFL) << 16) | ((f[6] & 0xFFL) << 8) | (f[7] & 0xFFL);
@@ -137,10 +151,18 @@ public final class VideoReceiver {
                 // smeared picture. Hold the last good picture until the next keyframe instead.
                 if (d.needKey && !key) { askKey(ssrc); continue; }
                 try {
-                    int idx = -1;
-                    long until = System.nanoTime() + 120_000_000L;
-                    while ((idx = d.codec.dequeueInputBuffer(5000)) < 0 && System.nanoTime() < until) drain(user, d, info);
-                    if (idx < 0) { d.needKey = true; askKey(ssrc); continue; }   // decoder far behind: skip to a keyframe
+                    // A busy decoder just needs a moment: keep showing what's done and wait for room,
+                    // rather than skipping (which would mean waiting for a keyframe).
+                    int idx;
+                    long until = System.nanoTime() + 1_000_000_000L;
+                    while ((idx = d.codec.dequeueInputBuffer(5000)) < 0 && System.nanoTime() < until) {
+                        if (!d.held.isEmpty()) show(user, d, d.held.pollFirst());   // free a buffer early
+                        drain(user, d, info);
+                        serviceAll(info);
+                        if (!decoders.containsKey(user)) break;
+                    }
+                    if (!decoders.containsKey(user)) continue;
+                    if (idx < 0) { d.needKey = true; askKey(ssrc); continue; }   // stuck: start over at a keyframe
                     if (key) d.needKey = false;
                     ByteBuffer in = d.codec.getInputBuffers()[idx];
                     in.clear();
@@ -164,6 +186,51 @@ public final class VideoReceiver {
         } finally {
             for (String u : decoders.keySet().toArray(new String[0])) release(u);
         }
+    }
+
+    /** Collect finished pictures from every decoder and show the ones whose time has come. */
+    private void serviceAll(MediaCodec.BufferInfo info) {
+        for (Map.Entry<String, Dec> e : decoders.entrySet().toArray(new Map.Entry[0])) {
+            Dec d = e.getValue();
+            drain(e.getKey(), d, info);
+            long now = System.nanoTime();
+            while (!d.held.isEmpty() && d.held.peekFirst()[1] <= now + 2_000_000L) show(e.getKey(), d, d.held.pollFirst());
+        }
+    }
+
+    /** A decoded picture: work out when to show it, and hold it until then. */
+    private void schedule(String user, Dec d, int idx, long ptsUs) {
+        long now = System.nanoTime();
+        if (d.surface == null) { show(user, d, new long[]{idx, now}); return; }    // tests: no screen
+        long at = ptsUs * 1000 + d.offset;
+        if (!d.timed || at - now > MAX_SLACK_NS || now - at > MAX_SLACK_NS) {
+            // First picture, or the sender's clock jumped: start the clock here.
+            d.timed = true;
+            d.offset = now + START_DELAY_NS - ptsUs * 1000;
+            at = now + START_DELAY_NS;
+        } else if (at < now) {
+            // Late (it waited for a lost packet): show it now, and give later ones more room
+            // (up to 100 ms more at a time, so one long stall doesn't leave the picture far behind).
+            d.offset += Math.min(now - at, 100_000_000L) + 5_000_000L;
+            at = now;
+        } else if (at - now > 150_000_000L) {
+            d.offset -= 2_000_000L;                 // well ahead: come back towards low delay
+        } else if (at - now > 60_000_000L) {
+            d.offset -= 500_000L;                   // calm network: creep back
+        }
+        d.held.addLast(new long[]{idx, at});
+        while (d.held.size() > MAX_HELD) show(user, d, d.held.pollFirst());
+    }
+
+    private void show(String user, Dec d, long[] h) {
+        try {
+            d.codec.releaseOutputBuffer((int) h[0], d.surface != null);
+        } catch (Exception e) {
+            Log.w(TAG, "render " + user, e);
+            return;
+        }
+        decoded.incrementAndGet();
+        if (!d.shown) { d.shown = true; listener.onFirstFrame(user); }
     }
 
     private void askKey(int ssrc) {
@@ -207,9 +274,11 @@ public final class VideoReceiver {
                 int idx = d.codec.dequeueOutputBuffer(info, 0);
                 if (idx >= 0) {
                     if (d.inFlight > 0) d.inFlight--;
-                    d.codec.releaseOutputBuffer(idx, d.surface != null);
-                    decoded.incrementAndGet();
-                    if (!d.shown) { d.shown = true; listener.onFirstFrame(user); }
+                    if (info.size == 0 && (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        d.codec.releaseOutputBuffer(idx, false);
+                        continue;
+                    }
+                    schedule(user, d, idx, info.presentationTimeUs);
                 } else if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat of = d.codec.getOutputFormat();
                     int w = of.getInteger(MediaFormat.KEY_WIDTH), h = of.getInteger(MediaFormat.KEY_HEIGHT);

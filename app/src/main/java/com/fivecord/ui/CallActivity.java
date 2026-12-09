@@ -187,6 +187,11 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         catch (Throwable ignored) {}
     }
 
+    /** setText relays the whole screen out even for the same text: skip that while video plays. */
+    static void setIfChanged(TextView t, CharSequence s) {
+        if (!android.text.TextUtils.equals(t.getText(), s)) t.setText(s);
+    }
+
     private TextView text(float sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
@@ -227,7 +232,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         if (calls.state() == Calls.State.INCOMING) {
             inStatus.setText(calls.statusLine());
         } else {
-            status.setText(statusText());
+            setIfChanged(status, statusText());
             Set<String> talking = calls.speaking();
             String me = myId();
             for (Map.Entry<String, Tile> e : tiles.entrySet()) {
@@ -521,7 +526,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         }
 
         void setNote(String s) {
-            note.setText(s);
+            setIfChanged(note, s);
             note.setVisibility(s == null ? GONE : VISIBLE);
         }
 

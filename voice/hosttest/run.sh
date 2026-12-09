@@ -22,11 +22,17 @@ fi
 [ -f $H/build/libdave/libdave.a ] || { cmake -S $S/libdave/cpp -B $H/build/libdave "${COMMON[@]}" "${SSL[@]}" -DMLSPP_DIR=$P/share/MLSPP -Dnlohmann_json_DIR=$P/share/cmake/nlohmann_json -DTESTING=OFF -DPERSISTENT_KEYS=OFF -DBUILD_SHARED_LIBS=OFF; ninja -C $H/build/libdave libdave; }
 [ -f $P/lib/libopus.a ] || { cmake -S $S/opus-1.5.2 -B $H/build/opus "${COMMON[@]}" -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_SHARED_LIBRARY=OFF; ninja -C $H/build/opus install; }
 
+mkdir -p $H/build/rnnoise
+RNN_OBJS=()
+for f in denoise rnn rnn_data pitch kiss_fft celt_lpc; do
+  gcc -O2 -fPIC -fvisibility=hidden -I"$S/rnnoise/include" -c "$S/rnnoise/src/$f.c" -o "$H/build/rnnoise/$f.o"
+  RNN_OBJS+=("$H/build/rnnoise/$f.o")
+done
 JH=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
 g++ -std=c++17 -O1 -g -fPIC -shared -fvisibility=hidden \
   -I"$HERE" -I"$JH/include" -I"$JH/include/linux" \
-  -I"$S/libdave/cpp/includes" -I"$S/libdave/cpp/src" -I"$S/libdave/cpp/test" -I"$P/include" -I"$P/include/mlspp" -I"$P/include/opus" -DMLS_CXX_NAMESPACE=mlspp \
-  "$REPO/voice/fivevoice.cpp" "$HERE/testserver.cpp" "$S/libdave/cpp/test/external_sender.cpp" \
+  -I"$S/libdave/cpp/includes" -I"$S/libdave/cpp/src" -I"$S/libdave/cpp/test" -I"$P/include" -I"$P/include/mlspp" -I"$P/include/opus" -I"$S/rnnoise/include" -DMLS_CXX_NAMESPACE=mlspp \
+  "$REPO/voice/fivevoice.cpp" "$HERE/testserver.cpp" "$S/libdave/cpp/test/external_sender.cpp" "${RNN_OBJS[@]}" \
   "$H/build/libdave/libdave.a" "$P/lib/libmlspp.a" "$P/lib/libhpke.a" "$P/lib/libtls_syntax.a" \
   "$P/lib/libbytes.a" "$P/lib/libopus.a" "$P/lib/libssl.a" "$P/lib/libcrypto.a" -lpthread \
   -o "$H/libfivevoice_host.so"
