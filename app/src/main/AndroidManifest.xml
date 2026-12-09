@@ -97,6 +97,8 @@
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" />
         <activity android:name=".ui.MentionsActivity" />
+        <activity android:name=".ui.MessageRequestsActivity" />
+        <activity android:name=".ui.SavedActivity" />
         <activity android:name=".ui.BookmarksActivity" />
         <activity android:name=".ui.MembersActivity" />
         <activity android:name=".ui.ThreadsActivity" />
@@ -156,5 +158,6 @@
             android:authorities="com.fivecord.camera"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <receiver android:name=".Reminders$Receiver" android:exported="false" />
     </application>
 </manifest>

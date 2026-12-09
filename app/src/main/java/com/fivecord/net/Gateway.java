@@ -618,6 +618,17 @@ public final class Gateway {
                 }});
                 break;
             }
+            case "SAVED_MESSAGE_CREATE": {
+                // a reminder set here or on another device: alarm on this phone too
+                final JSONObject sm = d;
+                main.post(new Runnable() { @Override public void run() { com.fivecord.Reminders.fromSaved(ctx, sm); } });
+                break;
+            }
+            case "SAVED_MESSAGE_DELETE": {
+                final String smid = d.optString("message_id");
+                main.post(new Runnable() { @Override public void run() { com.fivecord.Reminders.cancel(ctx, smid); } });
+                break;
+            }
             case "MESSAGE_ACK": {
                 final String cid = d.optString("channel_id");
                 final String mid = d.optString("message_id");
@@ -634,7 +645,9 @@ public final class Gateway {
                 final int kind = t.equals("MESSAGE_REACTION_ADD") ? Store.REACTION_ADD
                         : t.equals("MESSAGE_REACTION_REMOVE") ? Store.REACTION_REMOVE
                         : t.equals("MESSAGE_REACTION_REMOVE_ALL") ? Store.REACTION_REMOVE_ALL : Store.REACTION_REMOVE_EMOJI;
-                main.post(new Runnable() { @Override public void run() { store.reaction(cid, mid, e, uid, kind); } });
+                final boolean burst = d.optBoolean("burst", false) || d.optInt("type", 0) == 1;
+                final int[] colors = com.fivecord.model.Reaction.colors(d.optJSONArray("burst_colors"));
+                main.post(new Runnable() { @Override public void run() { store.reaction(cid, mid, e, uid, kind, burst, colors); } });
                 break;
             }
             case "GUILD_EMOJIS_UPDATE": {

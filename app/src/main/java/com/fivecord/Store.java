@@ -38,7 +38,7 @@ public final class Store {
         public void onMessageDelete(String channelId, String messageId) {}
         public void onMembersLoaded(String guildId) {}
         /** kind: REACTION_ADD / REMOVE / REMOVE_ALL / REMOVE_EMOJI. emoji null for REMOVE_ALL. */
-        public void onReaction(String channelId, String messageId, Emoji emoji, String userId, int kind) {}
+        public void onReaction(String channelId, String messageId, Emoji emoji, String userId, int kind, boolean burst, int[] burstColors) {}
         public void onEmojisChanged(String guildId) {}
         public void onMemberList(String guildId) {}
         public void onPresence(String userId) {}
@@ -452,7 +452,11 @@ public final class Store {
     }
 
     public void reaction(String cid, String mid, Emoji e, String userId, int kind) {
-        for (Listener l : listeners) l.onReaction(cid, mid, e, userId, kind);
+        reaction(cid, mid, e, userId, kind, false, null);
+    }
+
+    public void reaction(String cid, String mid, Emoji e, String userId, int kind, boolean burst, int[] colors) {
+        for (Listener l : listeners) l.onReaction(cid, mid, e, userId, kind, burst, colors);
     }
 
     /** Nitro (any tier) lifts the "only this server's static emoji" rule. */
@@ -711,6 +715,27 @@ public final class Store {
         }
         for (Listener l : listeners) l.onMessageCreate(m);
         if (c != null) for (Listener l : listeners) l.onUnreadChanged();
+    }
+
+    // ---- edit history (5Cord-only: Discord doesn't keep old versions) --------------------
+
+    private final java.util.LinkedHashMap<String, List<String[]>> edits = new java.util.LinkedHashMap<String, List<String[]>>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<String[]>> e) { return size() > 500; }
+    };
+
+    /** Remembers the text a message had before an edit. {@code when} is a label for that version, or null. */
+    public void recordEdit(String messageId, String before, String when) {
+        List<String[]> l = edits.get(messageId);
+        if (l == null) { l = new ArrayList<>(); edits.put(messageId, l); }
+        if (!l.isEmpty() && l.get(l.size() - 1)[0].equals(before)) return;
+        l.add(new String[] { before == null ? "" : before, when });
+        while (l.size() > 20) l.remove(0);
+    }
+
+    /** Earlier versions seen, oldest first: {text, label}. */
+    public List<String[]> editHistory(String messageId) {
+        List<String[]> l = edits.get(messageId);
+        return l == null ? new ArrayList<String[]>() : new ArrayList<>(l);
     }
 
     public void messageUpdate(Message m, boolean hasContent) {
@@ -1020,7 +1045,25 @@ public final class Store {
 
     public int privateUnreadCount() {
         int n = 0;
-        for (Channel c : privates) if (!c.muted && c.isUnread()) n += Math.max(1, c.mentionCount);
+        for (Channel c : privates) if (!c.muted && !c.isRequest() && c.isUnread()) n += Math.max(1, c.mentionCount);
         return n;
+    }
+
+    // ---- message requests ------------------------------------------------------------
+
+    /** Pending message requests ({@code spam} false) or the Spam folder ({@code spam} true), newest first. */
+    public List<Channel> messageRequests(boolean spam) {
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : privates) if (c.isRequest() && c.spam == spam) out.add(c);
+        return out;
+    }
+
+    /** After accepting: it becomes a normal DM. */
+    public void requestAccepted(String channelId) {
+        Channel c = channelMap.get(channelId);
+        if (c == null) return;
+        c.messageRequest = false;
+        c.spam = false;
+        for (Listener l : listeners) { l.onChannelsChanged(null); l.onUnreadChanged(); }
     }
 }

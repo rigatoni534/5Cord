@@ -125,7 +125,7 @@ public final class Message {
         JSONArray re = o.optJSONArray("reactions");
         if (re != null) for (int i = 0; i < re.length(); i++) {
             JSONObject r = re.optJSONObject(i);
-            if (r != null) m.reactions.add(Reaction.parse(r));
+            if (r != null) Reaction.parseInto(r, m.reactions);
         }
         m.pinned = o.optBoolean("pinned", false);
         JSONObject th = o.optJSONObject("thread");
@@ -147,8 +147,10 @@ public final class Message {
         return m;
     }
 
-    public Reaction reaction(Emoji e) {
-        for (Reaction r : reactions) if (r.emoji.sameAs(e)) return r;
+    public Reaction reaction(Emoji e) { return reaction(e, false); }
+
+    public Reaction reaction(Emoji e, boolean burst) {
+        for (Reaction r : reactions) if (r.burst == burst && r.emoji.sameAs(e)) return r;
         return null;
     }
 

@@ -58,6 +58,7 @@ public final class App extends Application {
         anim = new com.fivecord.util.anim.AnimLoader(this);
         notifier = new Notifier(this);
         offline = new OfflineCache(this);
+        Reminders.rescheduleAll(this);
         api.setToken(prefs.token());
         api.setUnauthorizedListener(new Api.UnauthorizedListener() {
             @Override public void onUnauthorized() {

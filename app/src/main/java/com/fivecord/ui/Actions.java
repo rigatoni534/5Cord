@@ -466,4 +466,35 @@ public final class Actions {
             }
         });
     }
+
+    /**
+     * Translate a message. With the Google Translate app installed, the text goes straight to it;
+     * otherwise 5Cord asks first, then opens Google Translate in the browser in your phone's language.
+     * Nothing is sent anywhere without that tap.
+     */
+    public static void translate(final Activity a, String content) {
+        final String text = com.fivecord.util.Markdown.plain(content).trim();
+        if (text.isEmpty()) { Toast.makeText(a, "Nothing to translate", Toast.LENGTH_SHORT).show(); return; }
+        Intent app = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                .setPackage("com.google.android.apps.translate");
+        if (!a.getPackageManager().queryIntentActivities(app, 0).isEmpty()) {
+            try { a.startActivity(app); return; } catch (Exception ignored) {}
+        }
+        final String lang = Locale.getDefault().getLanguage();
+        new AlertDialog.Builder(a)
+                .setTitle("Translate")
+                .setMessage("Open Google Translate in your browser? The message text is sent to Google to translate it.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        try {
+                            String url = "https://translate.google.com/?sl=auto&tl=" + lang + "&op=translate&text="
+                                    + java.net.URLEncoder.encode(text.length() > 4000 ? text.substring(0, 4000) : text, "UTF-8");
+                            a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                        } catch (Exception e) {
+                            Toast.makeText(a, "No browser to open it in", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }).show();
+    }
 }

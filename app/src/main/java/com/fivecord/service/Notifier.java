@@ -75,6 +75,7 @@ public final class Notifier {
         if ("dnd".equals(store.myStatus)) return; // Do Not Disturb: no pop-ups, as on Discord
         Channel c = store.channel(m.channelId);
         if (c != null && c.muted) return;
+        if (c != null && c.isRequest()) return; // message requests wait quietly, like on Discord
         boolean dm = c != null ? c.isPrivate() : m.guildId == null;
         Guild g = store.guild(m.guildId);
         String keyword = null;
@@ -122,6 +123,31 @@ public final class Notifier {
                 .setContentIntent(pi)
                 .build();
         nm.notify(m.channelId, 2, n);
+    }
+
+    /** A message reminder ("Remind me") is due. Opens the message when tapped. */
+    @SuppressWarnings("deprecation")
+    public void reminder(com.fivecord.Reminders.Item it) {
+        Intent open = ChatActivity.intent(ctx, it.channelId, it.guildId, it.title != null ? it.title : "Reminder");
+        open.putExtra(ChatActivity.EXTRA_JUMP, it.messageId);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(ctx, ("r" + it.messageId).hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT);
+        String title = "Reminder" + (it.title != null ? " \u00B7 " + it.title : "");
+        Notification n = builder(CH_MESSAGES)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(it.text)
+                .setStyle(new Notification.BigTextStyle().bigText(it.text))
+                .setAutoCancel(true)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS)
+                .setColor(com.fivecord.util.Palette.get().accent)
+                .setContentIntent(pi)
+                .build();
+        nm.notify("reminder_" + it.messageId, 3, n);
     }
 
     /** The first keyword (comma-separated list) found as a whole word in text, or null. */

@@ -88,6 +88,12 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.6** (the Messages section of the roadmap is complete)
+- Super reactions: glowing chips in Discord's colors; add, remove and see who.
+- Message requests and Spam: accept, ignore or ignore all; requests don't notify.
+- Remind me: saved on Discord, with a notification on time from the phone.
+- Edit history (tap "(edited)"), and Translate (Google Translate app or website).
+
 **New in 3.5**
 - Videos: picks a playable sound track, explains formats the phone can't show,
   "Video details"; video frames appear in screenshots.

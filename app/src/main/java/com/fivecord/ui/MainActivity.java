@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private static final Channel FRIENDS_ROW = new Channel();
     public static final String EXTRA_GUILD = "guild";
     static { FRIENDS_ROW.id = "friends"; FRIENDS_ROW.type = -1; FRIENDS_ROW.name = "Friends"; }
+    private static final Channel REQUESTS_ROW = new Channel();
+    static { REQUESTS_ROW.id = "requests"; REQUESTS_ROW.type = -1; REQUESTS_ROW.name = "Message requests"; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -100,7 +102,7 @@ public final class MainActivity extends Activity {
         channelList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
                 Channel c = channelAdapter.getItem(pos);
-                if (c == null || c == FRIENDS_ROW || c.type == Channel.GUILD_CATEGORY || c.type == VOICE_USER) return false;
+                if (c == null || c == FRIENDS_ROW || c == REQUESTS_ROW || c.type == Channel.GUILD_CATEGORY || c.type == VOICE_USER) return false;
                 channelMenu(c);
                 return true;
             }
@@ -111,6 +113,7 @@ public final class MainActivity extends Activity {
                 if (c != null && c.type == Channel.GUILD_CATEGORY) { toggleCategory(c); return; }
                 if (c == null) return;
                 if (c == FRIENDS_ROW) { startActivity(new Intent(MainActivity.this, FriendsActivity.class)); return; }
+                if (c == REQUESTS_ROW) { MessageRequestsActivity.open(MainActivity.this); return; }
                 if (c.type == VOICE_USER) {
                     User u = store.knownUser(c.id);
                     if (u != null) ProfileSheet.show(MainActivity.this, u, c.guildId);
@@ -290,7 +293,8 @@ public final class MainActivity extends Activity {
             sectionTitle.setText(R.string.direct_messages);
             rows = new ArrayList<>();
             if (store.ready) rows.add(FRIENDS_ROW);
-            rows.addAll(store.privates);
+            if (!store.messageRequests(false).isEmpty() || !store.messageRequests(true).isEmpty()) rows.add(REQUESTS_ROW);
+            for (Channel c : store.privates) if (!c.isRequest()) rows.add(c);
         } else {
             sectionTitle.setText(g.name);
             if (g.myRoles == null && store.me != null && !store.me.id.equals(g.ownerId)) {
@@ -313,7 +317,9 @@ public final class MainActivity extends Activity {
             rows = withVoiceUsers(g, rows);
         }
         channelAdapter.set(rows);
-        if (rows.size() > (g == null && store.ready ? 1 : 0)) empty.setVisibility(View.GONE);
+        int fixed = 0;
+        for (Channel c : rows) if (c == FRIENDS_ROW || c == REQUESTS_ROW) fixed++;
+        if (rows.size() > fixed) empty.setVisibility(View.GONE);
         else {
             empty.setVisibility(View.VISIBLE);
             if (!store.ready) empty.setText(app.isNetworkUp() ? "Connecting to Discord…" : "No network connection.\nWaiting for Wi-Fi or mobile data…");
@@ -390,6 +396,7 @@ public final class MainActivity extends Activity {
         if (item.getItemId() == R.id.action_mentions) { startActivity(new Intent(this, MentionsActivity.class)); return true; }
         if (item.getItemId() == R.id.action_new_group) { Actions.pickFriends(this, null); return true; }
         if (item.getItemId() == R.id.action_screenshot) { Screenshot.raw(this); return true; }
+        if (item.getItemId() == R.id.action_reminders) { startActivity(new Intent(this, SavedActivity.class)); return true; }
         if (item.getItemId() == R.id.action_bookmarks) { startActivity(new Intent(this, BookmarksActivity.class)); return true; }
         if (item.getItemId() == R.id.action_profile) {
             if (store.me != null) StatusSheet.show(this);
@@ -575,19 +582,22 @@ public final class MainActivity extends Activity {
             View dot = v.findViewById(R.id.status);
             dot.setVisibility(View.GONE);
             Icons.left(name, 0, 0, 0); // recycled rows: only guild channels carry an icon
-            if (c == FRIENDS_ROW) {
+            v.setTag(null);
+            if (c == FRIENDS_ROW || c == REQUESTS_ROW) {
+                boolean req = c == REQUESTS_ROW;
+                v.setTag(req ? "row_requests" : "row_friends");
                 v.setMinimumHeight((int) (52 * density));
                 v.setPadding((int) (12 * density), 0, (int) (12 * density), 0);
                 avatarFrame.setVisibility(View.GONE);
                 sub.setVisibility(View.GONE);
-                name.setText("Friends");
+                name.setText(c.name);
                 name.setTextSize(17);
                 name.setAlpha(1f);
                 name.setTypeface(null, Typeface.BOLD);
                 name.setTextColor(com.fivecord.util.Palette.c(R.color.text_bright));
-                Icons.left(name, R.drawable.mi_people, com.fivecord.util.Palette.c(R.color.text_bright), 22);
+                Icons.left(name, req ? R.drawable.mi_mail : R.drawable.mi_people, com.fivecord.util.Palette.c(R.color.text_bright), 22);
                 name.setCompoundDrawablePadding((int) (14 * density));
-                int n = store.incomingRequests();
+                int n = req ? store.messageRequests(false).size() : store.incomingRequests();
                 badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
                 badge.setText(String.valueOf(n));
                 return v;

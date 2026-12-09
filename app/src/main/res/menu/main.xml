@@ -10,6 +10,8 @@
         android:showAsAction="always" android:title="@string/settings" />
     <item android:id="@+id/action_new_group" android:icon="@drawable/mi_group_add"
         android:showAsAction="never" android:title="New group DM" />
+    <item android:id="@+id/action_reminders" android:icon="@drawable/mi_schedule"
+        android:showAsAction="never" android:title="Reminders" />
     <item android:id="@+id/action_bookmarks" android:icon="@drawable/mi_bookmark"
         android:showAsAction="never" android:title="Bookmarks" />
     <item android:id="@+id/action_screenshot" android:icon="@drawable/mi_crop_free"

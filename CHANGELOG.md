@@ -3,6 +3,14 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.6.0
+*December 9, 2026*
+- **Super reactions:** they show as their own glowing chips with a sparkle, in the colors Discord picks. Tap one to add or remove yours, long-press to see who sent them, or long-press a message → **Add super reaction**.
+- **Message requests:** DMs from people you aren't friends with wait under **Message requests** at the top of your DMs, with a **Spam** tab for likely spam. Accept or ignore each one (or all at once), and open one to read it first. Requests don't notify you or count as unread.
+- **Remind me:** long-press a message → **Remind me** → in 30 minutes, 1 hour, 3 hours, tomorrow or next week. It's saved on Discord, and the phone notifies you on time even when 5Cord is closed. **Reminders** in the ⋮ menu lists them; long-press one to mark it done or change the time.
+- **Edit history:** tap **(edited)** on a message, or long-press → **Edit history**, to see when it was edited. Discord doesn't keep old versions, so 5Cord remembers the earlier text of edits it sees while the chat is open.
+- **Translate:** long-press a message → **Translate**. It goes to the Google Translate app if you have it; otherwise 5Cord asks before opening Google Translate in the browser.
+
 ## 3.5.0
 *December 9, 2026*
 - **Videos:** the player now checks what's inside a video before playing. If a video has several sound tracks (like some iPhone MOVs), it picks one this phone can play. If the picture uses a format the phone can't decode (for example HEVC), it says so instead of showing black, and the sound still plays. The new **Video details** button lists the codecs.

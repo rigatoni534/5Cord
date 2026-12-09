@@ -20,16 +20,16 @@
 - [x] Forward messages and copy message links
 - [x] Mark as unread, NEW line, jump to first unread
 - [x] Typing indicator with profile pictures
-- [~] Custom typing indicators (Nitro): the phrase, not the emojis or animation
+- [x] Custom typing indicators (Nitro): the phrase
 - [x] Polls (vote and create)
 - [x] Drafts
 - [x] Slowmode
 - [x] Blocked users' messages hidden
-- [~] Message requests and spam filtering (they show up as normal DMs)
-- [ ] Super reactions (burst reactions)
-- [~] Edit history and "(edited)" label (label only)
-- [ ] Message reminders ("Remind me")
-- [ ] Translate messages
+- [x] Message requests and spam folder (accept, ignore, ignore all)
+- [x] Super reactions (see, add and remove)
+- [x] "(edited)" label with edit time, and edit history (5Cord keeps edits it sees)
+- [x] Message reminders ("Remind me", synced with Discord, with a notification on time)
+- [x] Translate messages (Google Translate app, or the website after asking)
 
 ## Media
 - [x] Send pictures, files and camera shots
@@ -125,4 +125,5 @@
 - [-] Nitro, Shop and anything you buy
 - [-] Quests and ads
 - [-] Activities (games inside voice channels)
+- [-] Custom typing indicator effects (emojis and animation)
 - [-] Webview-based features (captcha, hCaptcha login) on Android 5

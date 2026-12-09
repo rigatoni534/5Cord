@@ -80,7 +80,7 @@ public final class ChatActivity extends Activity {
 
     private static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_TITLE = "title";
     /** Open the chat scrolled to this message id instead of the newest ones. */
-    static final String EXTRA_JUMP = "jump_to";
+    public static final String EXTRA_JUMP = "jump_to";
     /** From the share sheet: text for the message box and files to attach (nothing is sent automatically). */
     static final String EXTRA_SHARE_TEXT = "share_text", EXTRA_SHARE_FILES = "share_files";
     private static final int PAGE = 50;
@@ -802,6 +802,10 @@ public final class ChatActivity extends Activity {
             if (hasContent || m.components != null) { old.components = m.components; old.flags = m.flags; }
             List<Attachment> merged = new ArrayList<>();
             if (hasContent) {
+                if (old.content != null && m.content != null && !old.content.equals(m.content)) {
+                    long t = old.editedTimestamp != null ? TimeFmt.parseIso(old.editedTimestamp) : Snowflake.time(old.id);
+                    store.recordEdit(old.id, old.content, TimeFmt.message(ChatActivity.this, t));
+                }
                 old.content = m.content;
                 old.editedTimestamp = m.editedTimestamp;
                 old.mentionIds.clear(); old.mentionIds.addAll(m.mentionIds);
@@ -824,19 +828,22 @@ public final class ChatActivity extends Activity {
             old.rendered = null;
             adapter.notifyDataSetChanged();
         }
-        @Override public void onReaction(String cid, String mid, Emoji e, String userId, int kind) {
+        @Override public void onReaction(String cid, String mid, Emoji e, String userId, int kind, boolean burst, int[] colors) {
             if (!channelId.equals(cid)) return;
             int i = indexOf(mid);
             if (i < 0) return;
             Message m = messages.get(i);
             boolean mine = store.me != null && store.me.id.equals(userId);
             if (kind == Store.REACTION_REMOVE_ALL) m.reactions.clear();
-            else if (kind == Store.REACTION_REMOVE_EMOJI) m.reactions.remove(m.reaction(e));
-            else {
-                Reaction r = m.reaction(e);
+            else if (kind == Store.REACTION_REMOVE_EMOJI) {
+                m.reactions.remove(m.reaction(e, false));
+                m.reactions.remove(m.reaction(e, true));
+            } else {
+                Reaction r = m.reaction(e, burst);
                 if (kind == Store.REACTION_ADD) {
                     if (mine && r != null && r.me) return; // our own optimistic update already counted it
-                    if (r == null) { r = new Reaction(); r.emoji = e; m.reactions.add(r); }
+                    if (r == null) { r = new Reaction(); r.emoji = e; r.burst = burst; m.reactions.add(r); }
+                    if (burst && colors != null && colors.length > 0) r.colors = colors;
                     r.count++;
                     if (mine) r.me = true;
                 } else {
@@ -864,7 +871,7 @@ public final class ChatActivity extends Activity {
             }
         }
         @Override public void onChannelsChanged(String gid) {
-            if (gid != null && gid.equals(guildId)) updatePermissions();
+            if (gid != null ? gid.equals(guildId) : guildId == null) updatePermissions();
         }
     };
 
@@ -875,8 +882,69 @@ public final class ChatActivity extends Activity {
         if (s != null) wasDisconnected = true;
     }
 
+    private LinearLayout requestBar;
+    private int dp(float v) { return (int) (v * density); }
+
+    /** Message requests: show who wants to talk with Accept / Ignore instead of the message box. */
+    private void updateRequestBar(final Channel c) {
+        View inputBar = (View) input.getParent();
+        boolean req = c != null && c.isRequest();
+        inputBar.setVisibility(req ? View.GONE : View.VISIBLE);
+        if (!req) { if (requestBar != null) requestBar.setVisibility(View.GONE); return; }
+        if (requestBar == null) {
+            requestBar = new LinearLayout(this);
+            requestBar.setOrientation(LinearLayout.VERTICAL);
+            requestBar.setTag("request_bar");
+            int p = dp(12);
+            requestBar.setPadding(p, p, p, p);
+            requestBar.setBackgroundColor(com.fivecord.util.Palette.get().bgDark);
+            TextView t = new TextView(this);
+            t.setTextColor(com.fivecord.util.Palette.get().text);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            requestBar.addView(t);
+            LinearLayout buttons = new LinearLayout(this);
+            buttons.setPadding(0, dp(10), 0, 0);
+            buttons.addView(requestButton("Ignore", false, c), new LinearLayout.LayoutParams(0, dp(44), 1));
+            View gap = new View(this);
+            buttons.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
+            buttons.addView(requestButton("Accept", true, c), new LinearLayout.LayoutParams(0, dp(44), 1));
+            requestBar.addView(buttons);
+            ViewGroup root = (ViewGroup) inputBar.getParent();
+            root.addView(requestBar, root.indexOfChild(inputBar));
+        }
+        requestBar.setVisibility(View.VISIBLE);
+        ((TextView) requestBar.getChildAt(0)).setText(c.spam
+                ? c.title() + "'s message was flagged as likely spam. Accept it only if you know them. Accepting lets you reply."
+                : c.title() + " wants to message you. Accept to reply, or ignore it. They aren't told if you ignore it.");
+    }
+
+    private TextView requestButton(String label, final boolean accept, final Channel c) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTag(accept ? "request_accept" : "request_ignore");
+        b.setGravity(Gravity.CENTER);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(dp(6));
+        g.setColor(accept ? com.fivecord.util.Palette.get().success : com.fivecord.util.Palette.get().bgDarker);
+        b.setBackground(g);
+        b.setTextColor(accept ? 0xFFFFFFFF : com.fivecord.util.Palette.get().textBright);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (accept) MessageRequestsActivity.accept(ChatActivity.this, c, new MessageRequestsActivity.Done() {
+                    @Override public void done(boolean ok) { if (ok) updatePermissions(); }
+                });
+                else MessageRequestsActivity.ignore(ChatActivity.this, c, new MessageRequestsActivity.Done() {
+                    @Override public void done(boolean ok) { if (ok) finish(); }
+                });
+            }
+        });
+        return b;
+    }
+
     private void updatePermissions() {
         Channel c = store.channel(channelId);
+        updateRequestBar(c);
         boolean canSend = c == null || c.isPrivate() || c.myPerms == -1 || Perms.has(c.myPerms, Perms.SEND_MESSAGES);
         boolean lockedThread = c != null && c.isThread() && c.locked && !(c.myPerms == -1 || Perms.has(c.myPerms, Perms.MANAGE_THREADS));
         if (lockedThread) canSend = false;
@@ -1180,22 +1248,39 @@ public final class ChatActivity extends Activity {
             final boolean adding = !r.me;
             if (adding && !canReact()) { Toast.makeText(ChatActivity.this, "You can't add reactions here", Toast.LENGTH_SHORT).show(); return; }
             applyMine(m, r, adding);
-            String path = "/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey() + "/@me";
+            String base = "/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey();
             Api.Callback cb = new Api.Callback() {
                 @Override public void onResult(String body) {}
                 @Override public void onError(ApiException e) {
                     applyMine(m, r, !adding);
-                    Toast.makeText(ChatActivity.this, "Reaction failed: " + e.userMessage(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(ChatActivity.this, (r.burst ? "Super reaction failed: " : "Reaction failed: ") + e.userMessage(), Toast.LENGTH_SHORT).show();
                 }
             };
-            if (adding) app.api.put(path, null, cb); else app.api.delete(path, cb);
+            // super reactions: type=1 to add, and the type goes in the path to remove
+            if (adding) app.api.put(base + "/@me" + (r.burst ? "?type=1" : ""), null, cb);
+            else app.api.delete(base + (r.burst ? "/1/@me" : "/@me"), cb);
+        }
+
+        @Override public void addSuperReaction(final Message m) {
+            if (!canReact()) { Toast.makeText(ChatActivity.this, "You can't add reactions here", Toast.LENGTH_SHORT).show(); return; }
+            EmojiPicker p = new EmojiPicker(ChatActivity.this, guildId, false, new EmojiPicker.Listener() {
+                @Override public void onEmoji(Emoji e) {
+                    Reaction r = m.reaction(e, true);
+                    if (r != null && r.me) return;
+                    if (r == null) { r = new Reaction(); r.emoji = e; r.burst = true; }
+                    toggle(m, r);
+                }
+                @Override public void onSticker(Sticker s) {}
+            });
+            p.show();
+            Toast.makeText(ChatActivity.this, "Pick an emoji for your super reaction", Toast.LENGTH_SHORT).show();
         }
 
         @Override public void addReaction(final Message m) {
             if (!canReact()) { Toast.makeText(ChatActivity.this, "You can't add reactions here", Toast.LENGTH_SHORT).show(); return; }
             new EmojiPicker(ChatActivity.this, guildId, false, new EmojiPicker.Listener() {
                 @Override public void onEmoji(Emoji e) {
-                    Reaction r = m.reaction(e);
+                    Reaction r = m.reaction(e, false);
                     if (r != null && r.me) return;
                     if (r == null) { r = new Reaction(); r.emoji = e; }
                     toggle(m, r);
@@ -1205,7 +1290,7 @@ public final class ChatActivity extends Activity {
         }
 
         @Override public void showWho(Message m, final Reaction r) {
-            app.api.get("/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey() + "?limit=50", new Api.Callback() {
+            app.api.get("/channels/" + channelId + "/messages/" + m.id + "/reactions/" + r.emoji.reactionKey() + "?limit=50" + (r.burst ? "&type=1" : ""), new Api.Callback() {
                 @Override public void onResult(String body) {
                     StringBuilder sb = new StringBuilder();
                     try {
@@ -1219,7 +1304,7 @@ public final class ChatActivity extends Activity {
                     if (r.count > 50) sb.append("\n…and ").append(r.count - 50).append(" more");
                     if (isFinishing()) return;
                     new AlertDialog.Builder(ChatActivity.this)
-                            .setTitle((r.emoji.isCustom() ? ":" + r.emoji.name + ":" : r.emoji.name) + "  " + r.count)
+                            .setTitle((r.burst ? "Super reactions  " : "") + (r.emoji.isCustom() ? ":" + r.emoji.name + ":" : r.emoji.name) + "  " + r.count)
                             .setMessage(sb.length() > 0 ? sb.toString() : "Nobody")
                             .setPositiveButton("OK", null).show();
                 }
@@ -1756,7 +1841,10 @@ public final class ChatActivity extends Activity {
         String preview = Markdown.plain(m.content);
         if (m.author != null) sheet.title(store.displayName(guildId, m.author, m.nick) + (preview.length() > 0 ? ": " + preview : ""));
         if (canSend && !m.isSystem()) sheet.add(R.drawable.mi_reply, "Reply");
-        if (!m.isSystem() && canReact()) sheet.add(R.drawable.mi_add_reaction, "Add reaction");
+        if (!m.isSystem() && canReact()) {
+            sheet.add(R.drawable.mi_add_reaction, "Add reaction");
+            sheet.add(R.drawable.mi_auto_awesome, "Add super reaction");
+        }
         sheet.add(R.drawable.mi_content_copy, "Copy text");
         boolean moderate = c != null && !c.isPrivate() && (c.myPerms == -1 || Perms.has(c.myPerms, Perms.MANAGE_MESSAGES));
         boolean canPin = c == null || c.isPrivate() || moderate || Perms.has(c.myPerms, Perms.PIN_MESSAGES);
@@ -1769,6 +1857,10 @@ public final class ChatActivity extends Activity {
         sheet.add(R.drawable.mi_link, "Copy message link");
         final boolean saved = new com.fivecord.Bookmarks(this).has(m.id);
         sheet.add(saved ? R.drawable.mi_bookmark : R.drawable.mi_bookmark_border, saved ? "Remove bookmark" : "Bookmark");
+        final com.fivecord.Reminders.Item reminder = com.fivecord.Reminders.get(this, m.id);
+        sheet.add(R.drawable.mi_schedule, reminder != null ? "Reminder: " + TimeFmt.reminder(reminder.due) : "Remind me");
+        sheet.add(R.drawable.mi_translate, "Translate");
+        if (m.editedTimestamp != null) sheet.add(R.drawable.mi_history, "Edit history");
         sheet.add(R.drawable.mi_screenshot, "Screenshot");
         if (app.prefs.copyIds()) sheet.add(R.drawable.mi_content_copy, "Copy message ID");
         if (mine && !m.isSystem()) sheet.add(R.drawable.mi_edit, "Edit");
@@ -1777,6 +1869,7 @@ public final class ChatActivity extends Activity {
             @Override public void onPick(String a) {
                 if (a.equals("Reply")) { setMode(m, null); input.requestFocus(); }
                 else if (a.equals("Add reaction")) reactionHandler.addReaction(m);
+                else if (a.equals("Add super reaction")) reactionHandler.addSuperReaction(m);
                 else if (a.equals("Copy text")) {
                     ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     cm.setPrimaryClip(ClipData.newPlainText("message", m.content));
@@ -1805,8 +1898,58 @@ public final class ChatActivity extends Activity {
                     boolean on = new com.fivecord.Bookmarks(ChatActivity.this).toggle(m);
                     Toast.makeText(ChatActivity.this, on ? "Bookmarked (find it under Bookmarks on the main screen)" : "Bookmark removed", Toast.LENGTH_SHORT).show();
                 } else if (a.equals("Screenshot")) Screenshot.start(ChatActivity.this, m);
+                else if (a.equals("Remind me") || a.startsWith("Reminder: ")) remindMenu(m, reminder != null);
+                else if (a.equals("Translate")) Actions.translate(ChatActivity.this, m.content);
+                else if (a.equals("Edit history")) showEditHistory(m);
             }
         });
+    }
+
+    /** "Remind me": Discord's reminder times, saved on Discord with an alarm on this phone. */
+    private void remindMenu(final Message m, boolean has) {
+        BottomSheet s = new BottomSheet(this).title(has ? "Change reminder" : "Remind me about this message");
+        long now = System.currentTimeMillis();
+        for (String c : com.fivecord.Reminders.CHOICES) s.add(R.drawable.mi_schedule, c + "  \u00B7  " + TimeFmt.reminder(com.fivecord.Reminders.dueFor(c, now)));
+        if (has) s.add(R.drawable.mi_check, "Mark done");
+        s.show(new BottomSheet.OnPick() {
+            @Override public void onPick(String a) {
+                if (a.equals("Mark done")) {
+                    com.fivecord.Reminders.remove(ChatActivity.this, m.channelId, m.id, new Api.Callback() {
+                        @Override public void onResult(String r) { Toast.makeText(ChatActivity.this, "Reminder done", Toast.LENGTH_SHORT).show(); }
+                        @Override public void onError(ApiException e) { Toast.makeText(ChatActivity.this, e.userMessage(), Toast.LENGTH_SHORT).show(); }
+                    });
+                    return;
+                }
+                String choice = a.contains("  \u00B7  ") ? a.substring(0, a.indexOf("  \u00B7  ")) : a;
+                final long due = com.fivecord.Reminders.dueFor(choice, System.currentTimeMillis());
+                if (m.channelId == null) m.channelId = channelId;
+                com.fivecord.Reminders.set(ChatActivity.this, m, guildId, placeTitle(), due, new Api.Callback() {
+                    @Override public void onResult(String r) {
+                        Toast.makeText(ChatActivity.this, "I'll remind you " + TimeFmt.reminder(due), Toast.LENGTH_SHORT).show();
+                    }
+                    @Override public void onError(ApiException e) {
+                        Toast.makeText(ChatActivity.this, "Couldn't set the reminder: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    /** Edits 5Cord saw while it was open (Discord doesn't keep old versions), and when it was last edited. */
+    private void showEditHistory(Message m) {
+        List<String[]> h = store.editHistory(m.id);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Last edited ").append(TimeFmt.full(this, TimeFmt.parseIso(m.editedTimestamp))).append("\n\n");
+        if (h.isEmpty()) sb.append("5Cord didn't see the earlier versions. Discord doesn't keep them, so 5Cord remembers edits made while the chat is open.");
+        else {
+            for (int i = 0; i < h.size(); i++) {
+                String[] v = h.get(i);
+                sb.append(i == 0 ? "Original" : "Edit " + i).append(v[1] != null ? " \u00B7 " + v[1] : "").append("\n");
+                sb.append(v[0].isEmpty() ? "(empty)" : v[0]).append("\n\n");
+            }
+            sb.append("Now\n").append(m.content);
+        }
+        new AlertDialog.Builder(this).setTitle("Edit history").setMessage(sb.toString().trim()).setPositiveButton("OK", null).show();
     }
 
     private void setPinned(final Message m, final boolean pin) {
@@ -2000,6 +2143,11 @@ public final class ChatActivity extends Activity {
                 SpannableStringBuilder sb = new SpannableStringBuilder(r);
                 int st = sb.length();
                 sb.append(" (edited)");
+                final Message em = m;
+                sb.setSpan(new android.text.style.ClickableSpan() {
+                    @Override public void onClick(View w) { showEditHistory(em); }
+                    @Override public void updateDrawState(android.text.TextPaint tp) { tp.setUnderlineText(false); }
+                }, st + 1, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 sb.setSpan(new ForegroundColorSpan(com.fivecord.util.Palette.get().textMuted), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 sb.setSpan(new RelativeSizeSpan(0.75f), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 r = sb;

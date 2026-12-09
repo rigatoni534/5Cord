@@ -39,6 +39,7 @@ final class MessageExtras {
         void toggle(Message m, Reaction r);
         void showWho(Message m, Reaction r);
         void addReaction(Message m);
+        void addSuperReaction(Message m);
     }
 
     private final Activity act;
@@ -512,7 +513,8 @@ final class MessageExtras {
         for (final Reaction r : m.reactions) {
             LinearLayout chip = new LinearLayout(act);
             chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setBackground(com.fivecord.util.Palette.drawable(r.me ? R.drawable.react_bg_me : R.drawable.react_bg));
+            if (r.burst) chip.setBackground(burstBackground(r));
+            else chip.setBackground(com.fivecord.util.Palette.drawable(r.me ? R.drawable.react_bg_me : R.drawable.react_bg));
             chip.setPadding(dp(8), 0, dp(8), 0);
             chip.setMinimumHeight(dp(34));
             if (r.emoji.isCustom()) {
@@ -526,14 +528,24 @@ final class MessageExtras {
                 e.setTextColor(com.fivecord.util.Palette.get().textBright);
                 chip.addView(e);
             }
+            if (r.burst) {
+                ImageView spark = new ImageView(act);
+                spark.setImageResource(R.drawable.mi_auto_awesome);
+                spark.setColorFilter(burstColor(r));
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(12), dp(12));
+                sp.gravity = Gravity.TOP;
+                sp.topMargin = dp(5);
+                chip.addView(spark, sp);
+            }
             TextView c = new TextView(act);
             c.setText(String.valueOf(r.count));
             c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             c.setTypeface(Typeface.DEFAULT_BOLD);
-            c.setTextColor(r.me ? com.fivecord.util.Palette.get().reactMeText : com.fivecord.util.Palette.get().reactText);
+            c.setTextColor(r.burst ? burstColor(r) : r.me ? com.fivecord.util.Palette.get().reactMeText : com.fivecord.util.Palette.get().reactText);
             c.setPadding(dp(6), 0, 0, 0);
             chip.addView(c);
-            chip.setContentDescription((r.emoji.isCustom() ? r.emoji.name : r.emoji.name) + ", " + r.count + (r.me ? ", you reacted" : ""));
+            chip.setTag(r.burst ? "reaction_burst" : "reaction");
+            chip.setContentDescription((r.burst ? "Super reaction " : "") + r.emoji.name + ", " + r.count + (r.me ? ", you reacted" : ""));
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reactions.toggle(m, r); } });
             chip.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { reactions.showWho(m, r); return true; } });
             row.addView(chip, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
@@ -547,5 +559,34 @@ final class MessageExtras {
         add.setContentDescription("Add reaction");
         add.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reactions.addReaction(m); } });
         row.addView(add, new ViewGroup.LayoutParams(dp(44), dp(34)));
+    }
+
+    /** The super reaction's main color: Discord's first burst color, or the accent. */
+    static int burstColor(Reaction r) {
+        int c = r.colors.length > 0 ? r.colors[0] : com.fivecord.util.Palette.get().accent;
+        // keep it readable on dark and light backgrounds
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        if (hsv[2] < 0.55f) { hsv[2] = 0.75f; c = android.graphics.Color.HSVToColor(hsv); }
+        return c | 0xFF000000;
+    }
+
+    /** A glowing chip: a gradient of the burst colors, stronger when it's yours. */
+    private android.graphics.drawable.Drawable burstBackground(Reaction r) {
+        int a = burstColor(r);
+        int b = r.colors.length > 1 ? (r.colors[1] | 0xFF000000) : a;
+        int alpha = r.me ? 0x66 : 0x2E;
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[] { (a & 0xFFFFFF) | (alpha << 24), (b & 0xFFFFFF) | (alpha << 24) });
+        g.setCornerRadius(dp(8));
+        g.setStroke(dp(1), r.me ? a : (a & 0xFFFFFF) | 0x99000000);
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setCornerRadius(dp(8));
+        pressed.setColor((a & 0xFFFFFF) | 0x99000000);
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[] { android.R.attr.state_pressed }, pressed);
+        s.addState(new int[0], g);
+        return s;
     }
 }

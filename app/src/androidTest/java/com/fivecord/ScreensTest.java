@@ -844,6 +844,174 @@ public class ScreensTest extends InstrumentationTestCase {
         server.page34 = false;
     }
 
+    /** 3.6: the rest of the Messages roadmap — super reactions, message requests, reminders, edit history. */
+    public void testV36() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setFloatShot(false);
+        app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
+        final Store.ReadyData r = ready();
+        final Channel req = ch("300000000000000061", Channel.DM, null, 0, null);
+        req.guildId = null; req.messageRequest = true; req.lastMessageId = "400000000000000900";
+        User zed = new User(); zed.id = "100000000000000061"; zed.username = "zed"; zed.globalName = "Zed";
+        req.recipients.add(zed);
+        r.privates.add(req);
+        r.readStates.put(req.id, new String[]{"400000000000000100", "1"});
+        final Channel spam = ch("300000000000000062", Channel.DM, null, 0, null);
+        spam.guildId = null; spam.spam = true; spam.lastMessageId = "400000000000000901";
+        User sp = new User(); sp.id = "100000000000000062"; sp.username = "free.nitro"; sp.globalName = "FREE NITRO";
+        spam.recipients.add(sp);
+        r.privates.add(spam);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(r);
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // parsing: request flags and super reaction counts
+        assertTrue(Channel.parse(new JSONObject("{\"id\":\"1\",\"type\":1,\"is_message_request\":true,\"is_message_request_timestamp\":\"2026-12-09T10:00:00+00:00\"}"), null).isRequest());
+        assertTrue(Channel.parse(new JSONObject("{\"id\":\"2\",\"type\":1,\"flags\":32}"), null).spam);
+        assertFalse(Channel.parse(new JSONObject("{\"id\":\"3\",\"type\":1}"), null).isRequest());
+        List<com.fivecord.model.Reaction> rl = new ArrayList<>();
+        com.fivecord.model.Reaction.parseInto(new JSONObject("{\"emoji\":{\"name\":\"🔥\"},\"count\":5,\"count_details\":{\"normal\":3,\"burst\":2},"
+                + "\"me\":false,\"me_burst\":true,\"burst_colors\":[\"#FF7A00\",\"#FFD000\"]}"), rl);
+        assertEquals(2, rl.size());
+        assertEquals(3, rl.get(0).count);
+        assertFalse(rl.get(0).burst);
+        assertTrue(rl.get(1).burst && rl.get(1).me && rl.get(1).count == 2 && rl.get(1).colors.length == 2);
+        // a request isn't counted as unread
+        int unread = app.store.privateUnreadCount();
+        req.mentionCount = 5;
+        assertEquals(unread, app.store.privateUnreadCount());
+
+        // DM list: one "Message requests" row instead of the request DMs
+        app.prefs.setLastGuild(null);
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2000);
+        final View reqRow = main.getWindow().getDecorView().findViewWithTag("row_requests");
+        assertNotNull("requests row", reqRow);
+        assertNull("request DMs stay out of the list", findText(main.getWindow().getDecorView(), "Zed"));
+        shot(main, "116_dm_list_requests");
+        com.fivecord.ui.MessageRequestsActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            android.widget.ListView lv = (android.widget.ListView) reqRow.getParent();
+            lv.performItemClick(reqRow, lv.getPositionForView(reqRow), 0);
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.MessageRequestsActivity.lastShown != null && server.previewHits.get() > 0; } }, 15000);
+        settle(1500);
+        final com.fivecord.ui.MessageRequestsActivity mr = com.fivecord.ui.MessageRequestsActivity.lastShown;
+        assertEquals(1, mr.count());
+        assertNotNull(findTextContaining(mr.getWindow().getDecorView(), "still selling"));
+        shot(mr, "117_message_requests");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { mr.setSpamTabForTests(true); } });
+        settle(800);
+        assertEquals(1, mr.count());
+        shot(mr, "118_message_requests_spam");
+        // ignore the spam one: confirm → DELETE → gone
+        inst.runOnMainSync(new Runnable() { @Override public void run() { mr.getWindow().getDecorView().findViewWithTag("request_ignore").performClick(); } });
+        settle(800);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            com.fivecord.ui.MessageRequestsActivity.lastConfirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return app.store.channel(spam.id) == null; } }, 15000);
+        assertTrue(v3Call("DELETE", "/channels/" + spam.id + "/recipients/@me"));
+        settle(600);
+        assertEquals(0, mr.count());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { mr.setSpamTabForTests(false); } });
+        settle(500);
+
+        // open the request: Accept / Ignore instead of the message box; Accept → a normal DM
+        final ChatActivity rc = (ChatActivity) inst.startActivitySync(ChatActivity.intent(app, req.id, null, req.title()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2500);
+        final View bar = rc.getWindow().getDecorView().findViewWithTag("request_bar");
+        assertNotNull(bar);
+        assertEquals(View.VISIBLE, bar.getVisibility());
+        final View inputBar = (View) rc.findViewById(R.id.input).getParent();
+        assertEquals(View.GONE, inputBar.getVisibility());
+        shot(rc, "119_request_chat");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { bar.findViewWithTag("request_accept").performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return !req.isRequest(); } }, 15000);
+        assertTrue(v3Call("PUT", "/channels/" + req.id + "/recipients/@me", "\"consent_status\":2"));
+        settle(600);
+        assertEquals(View.VISIBLE, inputBar.getVisibility());
+        assertEquals(View.GONE, bar.getVisibility());
+        inst.runOnMainSync(new Runnable() { @Override public void run() { rc.finish(); mr.finish(); } });
+        settle(1000);
+        assertNull("no requests left → no row", main.getWindow().getDecorView().findViewWithTag("row_requests"));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
+        settle(800);
+
+        // super reaction: its own chip; tap adds yours (type=1), tap again removes it (/1/@me)
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return chat.loadedMessages().size() > 5; } }, 60000);
+        settle(2000);
+        final com.fivecord.model.Message last = chat.loadedMessages().get(chat.loadedMessages().size() - 1);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.reaction(GENERAL, last.id, com.fivecord.model.Emoji.unicode("🔥"), BOB, Store.REACTION_ADD, true, new int[]{0xFFFF7A00, 0xFFFFD000});
+            app.store.reaction(GENERAL, last.id, com.fivecord.model.Emoji.unicode("🔥"), ALICE, Store.REACTION_ADD, false, null);
+        }});
+        settle(1200);
+        final View burst = chat.getWindow().getDecorView().findViewWithTag("reaction_burst");
+        assertNotNull("super reaction chip", burst);
+        assertNotNull("normal chip next to it", chat.getWindow().getDecorView().findViewWithTag("reaction"));
+        shot(chat, "120_super_reaction");
+        int before = server.reactionCalls.size();
+        inst.runOnMainSync(new Runnable() { @Override public void run() { burst.performClick(); } });
+        settle(1500);
+        String add = server.reactionCalls.get(before);
+        assertTrue(add, add.startsWith("PUT ") && add.endsWith("/@me?type=1"));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.getWindow().getDecorView().findViewWithTag("reaction_burst").performClick(); } });
+        settle(1500);
+        String del = server.reactionCalls.get(before + 1);
+        assertTrue(del, del.startsWith("DELETE ") && del.endsWith("/1/@me"));
+
+        // edit history: the earlier text is kept when an edit arrives
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            try {
+                com.fivecord.model.Message ed = com.fivecord.model.Message.parse(new JSONObject().put("id", last.id).put("channel_id", GENERAL)
+                        .put("content", "edited text").put("edited_timestamp", "2026-12-09T12:00:00+00:00")
+                        .put("author", user(last.author.id, last.author.username, null)));
+                app.store.messageUpdate(ed, true);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }});
+        settle(800);
+        assertEquals(1, app.store.editHistory(last.id).size());
+        assertNotNull(findTextContaining(chat.getWindow().getDecorView(), "(edited)"));
+
+        // Remind me: saved on Discord with due_at, an alarm here, listed under Reminders
+        final long due = com.fivecord.Reminders.dueFor("In 1 hour", System.currentTimeMillis());
+        com.fivecord.Reminders.set(app, last, GUILD, "#general", due, null);
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.Reminders.get(app, last.id) != null; } }, 15000);
+        String put = server.savedCalls.get(server.savedCalls.size() - 1);
+        assertTrue(put, put.startsWith("PUT ") && put.contains("/saved-messages/" + GENERAL + "/" + last.id) && put.contains("due_at"));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        com.fivecord.ui.SavedActivity.lastShown = null;
+        final Activity saved = inst.startActivitySync(new Intent(app, com.fivecord.ui.SavedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { com.fivecord.ui.SavedActivity s = com.fivecord.ui.SavedActivity.lastShown; return s != null && s.count() == 1; } }, 15000);
+        settle(1500);
+        assertNotNull(findTextContaining(saved.getWindow().getDecorView(), "Due "));
+        shot(saved, "121_reminders");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { saved.finish(); } });
+        // the alarm going off: a notification, then the phone forgets it
+        new com.fivecord.Reminders.Receiver().onReceive(app, new Intent("com.fivecord.REMIND").putExtra("m", last.id));
+        assertNull(com.fivecord.Reminders.get(app, last.id));
+        com.fivecord.Reminders.remove(app, GENERAL, last.id, null);
+        waitFor(new Check() { @Override public boolean ok() { return server.savedCalls.get(server.savedCalls.size() - 1).startsWith("DELETE "); } }, 15000);
+        settle(800);
+    }
+
+    private boolean v3Call(String method, String path, String... body) {
+        for (String c : server.v3Calls) {
+            if (!c.startsWith(method + " ") || !c.contains(path)) continue;
+            boolean ok = true;
+            for (String b : body) if (!c.contains(b)) ok = false;
+            if (ok) return true;
+        }
+        return false;
+    }
+
     private Bitmap captureWindows(final Activity a) throws Exception {
         final Bitmap[] out = new Bitmap[1];
         inst.runOnMainSync(new Runnable() { @Override public void run() { out[0] = com.fivecord.ui.Screenshot.captureForTests(a); } });
@@ -2205,6 +2373,10 @@ public class ScreensTest extends InstrumentationTestCase {
         final List<String> threadMembership = java.util.Collections.synchronizedList(new ArrayList<String>());
         final AtomicInteger avatarHits = new AtomicInteger(), emojiHits = new AtomicInteger(), profileHits = new AtomicInteger();
         final List<String> reactionCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 3.6: saved messages (reminders) and message request previews. */
+        final List<String> savedCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        volatile String savedId;
+        final AtomicInteger previewHits = new AtomicInteger();
         volatile boolean customAvatar;
         /** v3: the channel page ends with a poll, an invite link and a spoiler picture. */
         volatile boolean v3Page;
@@ -2396,6 +2568,27 @@ public class ScreensTest extends InstrumentationTestCase {
                 data = png; type = "image/png";
             }
             else if (path.startsWith("/badge-icons/")) { data = png; type = "image/png"; }
+            else if (path.contains("/message-requests/supplemental-data")) {
+                previewHits.incrementAndGet();
+                data = new JSONArray().put(new JSONObject().put("channel_id", "300000000000000061")
+                        .put("message_preview", msg("400000000000000900", "100000000000000061", "hey, I found your S4 listing. still selling?", null).put("channel_id", "300000000000000061")))
+                        .toString().getBytes("UTF-8");
+            }
+            else if (path.contains("/users/@me/saved-messages")) {
+                savedCalls.add(method + " " + path + " " + body);
+                if (method.equals("GET")) {
+                    JSONArray res = new JSONArray();
+                    if (savedId != null) res.put(new JSONObject()
+                            .put("message", msg(savedId, BOB, "remember to charge the S4", null).put("channel_id", GENERAL).put("guild_id", GUILD))
+                            .put("save_data", new JSONObject().put("channel_id", GENERAL).put("message_id", savedId).put("guild_id", GUILD)
+                                    .put("saved_at", "2026-12-09T10:00:00+00:00").put("due_at", com.fivecord.Reminders.iso(System.currentTimeMillis() + 3600000))));
+                    data = new JSONObject().put("results", res).toString().getBytes("UTF-8");
+                } else if (method.equals("PUT")) {
+                    String[] seg = path.split("\\?")[0].split("/");
+                    savedId = seg[seg.length - 1];
+                    data = "{}".getBytes("UTF-8");
+                } else { savedId = null; code = 204; data = new byte[0]; }
+            }
             else if (path.startsWith("/emojis/") || path.startsWith("/stickers/")) { emojiHits.incrementAndGet(); data = png; type = "image/png"; }
             else if (path.contains("/reactions/")) {
                 reactionCalls.add(method + " " + path);

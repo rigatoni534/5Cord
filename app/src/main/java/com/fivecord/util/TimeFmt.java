@@ -20,6 +20,21 @@ public final class TimeFmt {
         return DateFormat.getDateFormat(ctx).format(new Date(ms)) + " " + time;
     }
 
+    /** Long date and time, e.g. for "Last edited". */
+    public static String full(Context ctx, long ms) { return stamp(ctx, ms, 'F'); }
+
+    /** For reminders: "today at 5:30 PM", "tomorrow at 9:00 AM", "Mon, Dec 14 at 9:00 AM". */
+    public static String reminder(long ms) {
+        Calendar now = Calendar.getInstance();
+        Calendar t = Calendar.getInstance();
+        t.setTimeInMillis(ms);
+        String time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date(ms));
+        if (sameDay(now, t)) return "today at " + time;
+        now.add(Calendar.DAY_OF_YEAR, 1);
+        if (sameDay(now, t)) return "tomorrow at " + time;
+        return new java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.getDefault()).format(new Date(ms)) + " at " + time;
+    }
+
     /** Discord <t:unix:style> timestamps. */
     public static String stamp(Context ctx, long ms, char style) {
         Date d = new Date(ms);

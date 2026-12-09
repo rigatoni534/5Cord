@@ -60,6 +60,10 @@ public final class Channel {
     public boolean isVoice() { return type == GUILD_VOICE || type == GUILD_STAGE; }
     /** Slowmode in seconds (0 = off). */
     public int slowmode;
+    /** DMs from people you don't share a friendship with wait in Message requests (or Spam). */
+    public boolean messageRequest, spam;
+    public long requestedAt;
+    public boolean isRequest() { return isPrivate() && (messageRequest || spam); }
 
     public static Channel parse(JSONObject o, String guildId) {
         Channel c = new Channel();
@@ -74,6 +78,9 @@ public final class Channel {
         c.icon = User.str(o, "icon");
         c.ownerId = User.str(o, "owner_id");
         c.slowmode = o.optInt("rate_limit_per_user", 0);
+        c.messageRequest = o.optBoolean("is_message_request", false);
+        c.spam = o.optBoolean("is_spam", false) || (o.optInt("flags", 0) & (1 << 5)) != 0;
+        c.requestedAt = com.fivecord.util.TimeFmt.parseIso(o.optString("is_message_request_timestamp", null));
         JSONObject meta = o.optJSONObject("thread_metadata");
         if (meta != null) {
             c.archived = meta.optBoolean("archived", false);
