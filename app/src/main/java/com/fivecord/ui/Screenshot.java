@@ -70,18 +70,32 @@ public final class Screenshot {
     }
 
     /** Capture the whole window as it is. */
-    public static void raw(Activity act) {
-        View root = act.getWindow().getDecorView();
-        if (root.getWidth() == 0) return;
-        Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
-        // leave the floating screenshot button out of the picture
-        View fab = root.findViewWithTag(FloatingShot.TAG);
-        int was = fab != null ? fab.getVisibility() : View.GONE;
-        if (fab != null) fab.setVisibility(View.INVISIBLE);
-        root.draw(new Canvas(b));
-        if (fab != null) fab.setVisibility(was);
-        preview(act, b);
+    public static void raw(final Activity act) {
+        if (act.getWindow().getDecorView().getWidth() == 0) return;
+        if (Windows.showsSensitive(act)) {
+            // passwords, your token, login email or a 2FA code are on screen: ask first
+            lastConfirm = new AlertDialog.Builder(act).setTitle("Sensitive information on screen")
+                    .setMessage("This screen shows private details (like a password, your token, your email or a login code). "
+                            + "Anyone you share the screenshot with could see them. Take it anyway?")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("Take screenshot", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface di, int w) {
+                            // let this question disappear before capturing
+                            new Handler().postDelayed(new Runnable() { @Override public void run() {
+                                preview(act, Windows.capture(act));
+                            }}, 350);
+                        }
+                    }).show();
+            return;
+        }
+        preview(act, Windows.capture(act));
     }
+
+    /** Tests: every window on screen as one picture. */
+    public static Bitmap captureForTests(Activity act) { return Windows.capture(act); }
+
+    /** Test hook: the "sensitive information" question, if one was asked. */
+    public static volatile AlertDialog lastConfirm;
 
     // ---- clean messages ---------------------------------------------------------------
 
@@ -235,7 +249,7 @@ public final class Screenshot {
         lastPreview = bld.show();
     }
 
-    private static void save(Activity act, Bitmap b) {
+    static void save(Activity act, Bitmap b) {
         if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT <= 28
                 && act.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             act.requestPermissions(new String[]{ Manifest.permission.WRITE_EXTERNAL_STORAGE }, 77);

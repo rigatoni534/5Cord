@@ -1,0 +1,123 @@
+# 5Cord roadmap
+
+<!-- The app reads this file (Settings → About → Roadmap) and works out the percentages itself.
+     Marks: [x] done · [~] partly done (counts half) · [ ] planned · [-] not planned (left out of the %).
+     The goal: everything Discord does, minus what's marked "not planned". -->
+
+**Goal:** feature-complete with Discord, except the things marked *not planned*.
+
+## Messages
+- [x] Read, send, reply, edit and delete
+- [x] Markdown (bold, italics, code, quotes, headers, lists, subtext, spoilers, timestamps)
+- [x] Mentions, channel links and autocomplete
+- [x] Reactions (add, remove, see who reacted)
+- [x] Custom and animated emoji, emoji picker with recents
+- [x] Stickers (including animated)
+- [x] Embeds and link previews
+- [x] Pins
+- [x] Search (channel and server)
+- [x] Forward messages and copy message links
+- [x] Mark as unread, NEW line, jump to first unread
+- [x] Typing indicator
+- [x] Polls (vote and create)
+- [x] Drafts
+- [x] Slowmode
+- [x] Blocked users' messages hidden
+- [~] Message requests and spam filtering (they show up as normal DMs)
+- [ ] Super reactions (burst reactions)
+- [~] Edit history and "(edited)" label (label only)
+- [ ] Message reminders ("Remind me")
+- [ ] Translate messages
+
+## Media
+- [x] Send pictures, files and camera shots
+- [x] Picture viewer with zoom, save and share
+- [x] GIFs play and loop, GIF picker (KLIPY)
+- [x] Videos play with sound and controls
+- [x] Voice messages: play
+- [x] Voice messages: record and send
+- [x] Audio files play
+- [~] Spoiler attachments (pictures only)
+- [ ] Alt text on pictures
+- [ ] Send files as spoilers
+- [ ] Clips
+
+## Servers and channels
+- [x] Server list, folders, unread and mention badges
+- [x] Categories (collapse), text, announcement and voice channels
+- [x] Threads and forums (browse, create, join, leave)
+- [x] Create and join servers, invites, leave
+- [x] Nicknames
+- [x] Mute servers and channels, mark as read
+- [x] Member list with roles and online status
+- [~] Notification settings per server/channel (mute only)
+- [ ] Server boosts and boost perks shown
+- [ ] Server events (view and RSVP)
+- [ ] Onboarding and channel browser
+- [ ] Server discovery
+- [ ] Server settings for admins (roles, channels, bans)
+- [ ] Moderation: timeout, kick, ban from a profile
+- [ ] Audit log
+- [ ] AutoMod notices
+
+## DMs and friends
+- [x] DMs and group DMs
+- [x] Create group DMs, add or remove people, rename, leave
+- [x] Friends: add, accept, ignore, remove, block
+- [x] Notes on users
+- [x] Profile picture and status in the DM top bar
+- [ ] Friend nicknames
+- [~] Mutual servers and friends on profiles
+
+## Profiles and status
+- [x] Profiles (bio, roles, banner color)
+- [x] Edit your profile
+- [x] Online / Idle / Do Not Disturb / Invisible and custom status
+- [x] What people are playing or listening to
+- [~] Server profiles (nickname and avatar shown, not editable)
+- [ ] Profile effects and avatar decorations
+- [ ] Badges
+
+## Bots and apps
+- [x] Buttons, select menus, forms (modals)
+- [x] Components V2 layouts
+- [x] Slash commands
+- [x] "Only you can see this" messages
+- [ ] Slash command option autocomplete from the bot
+- [ ] Context-menu commands (Apps → on a message or user)
+- [ ] Sending files with slash commands
+
+## Voice and video
+- [x] See who's in voice channels
+- [x] Text chat in voice channels
+- [ ] Join voice channels (listen and talk)
+- [ ] DM voice calls
+- [ ] Video calls
+- [ ] Go Live / screen share (watch)
+- [ ] Stage channels
+- [ ] Soundboard
+
+## Notifications
+- [x] DM and mention notifications (background connection)
+- [x] Keyword alerts and quiet hours (5Cord extras)
+- [x] Do Not Disturb silences notifications
+- [ ] Reply from the notification
+- [ ] Per-server notification levels (all / mentions / nothing)
+
+## Account and settings
+- [x] Email and password login with 2FA, or token
+- [x] Several accounts
+- [x] Privacy & Safety basics (who can DM you or send requests)
+- [x] Themes, custom colors, app icon styles, text size, compact mode
+- [x] Developer mode (copy IDs)
+- [ ] QR code login
+- [ ] Change email, password or 2FA settings
+- [ ] Connections (linked accounts)
+- [ ] Authorized apps and devices
+- [ ] Data and privacy requests
+
+## Not planned
+- [-] Nitro, Shop and anything you buy
+- [-] Quests and ads
+- [-] Activities (games inside voice channels)
+- [-] Webview-based features (captcha, hCaptcha login) on Android 5

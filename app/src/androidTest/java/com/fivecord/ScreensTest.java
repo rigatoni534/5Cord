@@ -31,6 +31,7 @@ import com.fivecord.net.Http;
 import com.fivecord.ui.ChatActivity;
 import com.fivecord.ui.ImageActivity;
 import com.fivecord.ui.MainActivity;
+import com.fivecord.ui.MediaActivity;
 import com.fivecord.ui.SettingsActivity;
 import com.fivecord.util.Markdown;
 import com.fivecord.util.Perms;
@@ -85,6 +86,7 @@ public class ScreensTest extends InstrumentationTestCase {
         for (int n; (n = og.read(obuf)) > 0; ) ob.write(obuf, 0, n);
         og.close();
         server.ogg = ob.toByteArray();
+        server.mp4 = asset("video.mp4");
         server.start();
         Api.testBaseUrl = "http://127.0.0.1:" + server.port + "/api/v9";
         User.cdn = "http://127.0.0.1:" + server.port;
@@ -649,6 +651,219 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(1500);
     }
 
+    private byte[] asset(String name) throws Exception {
+        InputStream in = inst.getContext().getAssets().open(name);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) bo.write(buf, 0, n);
+        in.close();
+        return bo.toByteArray();
+    }
+
+    /** Send a tap (down + up) to a view, like a finger: for views that use touch listeners. */
+    private void tap(final View v) {
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            long t = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, v.getWidth() / 2f, v.getHeight() / 2f, 0);
+            android.view.MotionEvent up = android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, v.getWidth() / 2f, v.getHeight() / 2f, 0);
+            down.setLocation(v.getWidth() / 2f, v.getHeight() / 2f);
+            v.dispatchTouchEvent(down);
+            v.dispatchTouchEvent(up);
+            down.recycle();
+            up.recycle();
+        }});
+    }
+
+    /** 3.4: voice messages out, videos, picture popup, DM top bar, typing bar, overlay screenshots, docs. */
+    public void testV34() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setDraft(GENERAL, null);
+        app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
+        server.page34 = true;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // DM: profile picture + status dot in the top bar
+        final ChatActivity dm = (ChatActivity) inst.startActivitySync(ChatActivity.intent(app, DM, null, "@Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return dm.headerIcon != null && server.avatarHits.get() > 0; } }, 30000);
+        settle(2500);
+        shot(dm, "92_dm_header");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { dm.finish(); } });
+        settle(800);
+
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        final View root = chat.getWindow().getDecorView();
+        waitFor(new Check() { @Override public boolean ok() {
+            for (Message m : chat.loadedMessages()) if ("400000000000000059".equals(m.id)) return true;
+            return false;
+        }}, 60000);
+        settle(1500);
+        final ListView list = (ListView) chat.findViewById(R.id.messages);
+
+        // typing indicator sits under the list instead of covering the newest message
+        inst.runOnMainSync(new Runnable() { @Override public void run() { app.store.typingStart(GENERAL, BOB, "bob"); } });
+        settle(1200);
+        final View typing = chat.findViewById(R.id.typing);
+        assertEquals(View.VISIBLE, typing.getVisibility());
+        int[] tl = new int[2], ll = new int[2];
+        typing.getLocationOnScreen(tl);
+        list.getLocationOnScreen(ll);
+        assertTrue("typing bar below the list", tl[1] >= ll[1] + list.getHeight() - 1);
+        shot(chat, "93_typing_bar");
+
+        // video: inline first frame + play button, opens a player with controls
+        scrollTo(chat, list, "400000000000000059");
+        final View thumb = findByDesc(root, "Play video clip.mp4");
+        assertNotNull("video thumbnail", thumb);
+        shot(chat, "94_video_thumb");
+        MediaActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { thumb.performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { MediaActivity m = MediaActivity.lastShown; return m != null && m.prepared; } }, 60000);
+        settle(1500);
+        shot(MediaActivity.lastShown, "95_video_player");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { MediaActivity.lastShown.finish(); } });
+        settle(1200);
+
+        // picture: popup viewer with a bar (close / save / share / open)
+        scrollTo(chat, list, "400000000000000058");
+        final View pic = findByDesc(root, "photo.png");
+        assertNotNull("picture", pic);
+        com.fivecord.ui.ImageActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { pic.performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { com.fivecord.ui.ImageActivity a = com.fivecord.ui.ImageActivity.lastShown; return a != null && a.loaded(); } }, 30000);
+        settle(1500);
+        final com.fivecord.ui.ImageActivity viewer = com.fivecord.ui.ImageActivity.lastShown;
+        assertNotNull(viewer.getWindow().getDecorView().findViewWithTag("viewer_bar"));
+        assertNotNull(viewer.getWindow().getDecorView().findViewWithTag("viewer_Save to gallery"));
+        shot(viewer, "96_image_popup");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { viewer.finish(); } });
+        settle(1200);
+
+        // voice message: + menu → Voice message → record → send (attachments slot, PUT, message flag 8192)
+        short[] pcm = new short[16000 * 2];
+        for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (9000 * Math.sin(2 * Math.PI * 220 * i / 16000.0) * (0.3 + 0.7 * Math.abs(Math.sin(i / 3000.0))));
+        com.fivecord.ui.VoiceRecorder.testInput = pcm;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.findViewById(R.id.attach).performClick(); } });
+        settle(1200);
+        final View sheetRoot = com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView();
+        final View voiceItem = findText(sheetRoot, "Voice message");
+        assertNotNull("voice message in the + menu", voiceItem);
+        shotView(sheetRoot, "97a_plus_menu");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ((View) voiceItem.getParent()).performClick(); } });
+        settle(2500);
+        assertNotNull("recording bar", root.findViewWithTag("voice_bar"));
+        shot(chat, "97_recording");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { root.findViewWithTag("voice_send").performClick(); } });
+        waitFor(new Check() { @Override public boolean ok() { return server.voicePost != null; } }, 30000);
+        com.fivecord.ui.VoiceRecorder.testInput = null;
+        assertTrue(server.voiceSlot, server.voiceSlot.contains("voice-message.ogg"));
+        assertNotNull("uploaded", server.voiceFile);
+        assertEquals("OggS", new String(server.voiceFile, 0, 4, "US-ASCII"));
+        JSONObject vp = new JSONObject(server.voicePost);
+        assertEquals(1 << 13, vp.getInt("flags"));
+        JSONObject att = vp.getJSONArray("attachments").getJSONObject(0);
+        assertTrue(att.toString(), att.getDouble("duration_secs") > 1.5 && att.getString("waveform").length() > 8);
+        assertEquals("uploads/voice-message.ogg", att.getString("uploaded_filename"));
+        settle(2000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { list.setSelection(list.getCount() - 1); } });
+        settle(1500);
+        shot(chat, "98_voice_sent");
+
+        // floating button above popups: open the message menu, tap the button → the sheet is in the picture
+        app.prefs.setFloatShot(true);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.FloatingShot.update(chat); } });
+        settle(800);
+        final View fab = com.fivecord.ui.FloatingShot.overlayView();
+        assertNotNull("overlay button", fab);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            com.fivecord.ui.BottomSheet sh = new com.fivecord.ui.BottomSheet(chat).title("Message");
+            sh.add(R.drawable.mi_reply, "Reply");
+            sh.add(R.drawable.mi_content_copy, "Copy text");
+            sh.add(R.drawable.mi_push_pin, "Pin message");
+            sh.show(new com.fivecord.ui.BottomSheet.OnPick() { @Override public void onPick(String a) {} });
+        }});
+        settle(1500);
+        com.fivecord.ui.Screenshot.lastPreview = null;
+        tap(fab);
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 15000);
+        saveBitmap(com.fivecord.ui.Screenshot.lastBitmap, "99_shot_with_sheet");
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            com.fivecord.ui.Screenshot.lastPreview.dismiss();
+            com.fivecord.ui.BottomSheet.lastShown.dismiss();
+        }});
+        settle(800);
+
+        // sensitive: a password on screen → asks first
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            EditText pw = new EditText(chat);
+            pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            pw.setText("hunter2");
+            new android.app.AlertDialog.Builder(chat).setTitle("Confirm your password").setView(pw).setPositiveButton("OK", null).show();
+        }});
+        settle(1200);
+        com.fivecord.ui.Screenshot.lastConfirm = null;
+        tap(fab);
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastConfirm != null; } }, 15000);
+        settle(800);
+        shotView(com.fivecord.ui.Screenshot.lastConfirm.getWindow().getDecorView(), "100_sensitive_confirm");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastConfirm.dismiss(); } });
+        app.prefs.setFloatShot(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.FloatingShot.update(chat); chat.finish(); } });
+        settle(1000);
+
+        // roadmap + changelog + "what's new" once after an update
+        final Activity road = inst.startActivitySync(new Intent(app, com.fivecord.ui.DocsActivity.class)
+                .putExtra(com.fivecord.ui.DocsActivity.EXTRA_WHICH, com.fivecord.ui.DocsActivity.ROADMAP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        TextView pct = (TextView) road.getWindow().getDecorView().findViewWithTag("roadmap_percent");
+        assertTrue(pct.getText().toString(), pct.getText().toString().matches("\\d+%"));
+        shot(road, "101_roadmap");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { road.finish(); } });
+        final Activity log = inst.startActivitySync(new Intent(app, com.fivecord.ui.DocsActivity.class)
+                .putExtra(com.fivecord.ui.DocsActivity.EXTRA_WHICH, com.fivecord.ui.DocsActivity.CHANGELOG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        assertNotNull(log.getWindow().getDecorView().findViewWithTag("changelog_" + com.fivecord.BuildConfig.VERSION_NAME));
+        shot(log, "102_changelog");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { log.finish(); } });
+        app.prefs.setLastSeenVersion("3.3.0");
+        com.fivecord.ui.DocsActivity.lastWhatsNew = null;
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.DocsActivity.lastWhatsNew != null; } }, 15000);
+        settle(1200);
+        shotView(com.fivecord.ui.DocsActivity.lastWhatsNew.getWindow().getDecorView(), "103_whats_new");
+        saveBitmap(captureWindows(main), "104_whats_new_popup");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.DocsActivity.lastWhatsNew.dismiss(); main.finish(); } });
+        settle(800);
+        server.page34 = false;
+    }
+
+    private Bitmap captureWindows(final Activity a) throws Exception {
+        final Bitmap[] out = new Bitmap[1];
+        inst.runOnMainSync(new Runnable() { @Override public void run() { out[0] = com.fivecord.ui.Screenshot.captureForTests(a); } });
+        return out[0];
+    }
+
+    private void saveBitmap(Bitmap b, String name) throws Exception {
+        FileOutputStream fo = new FileOutputStream(new File(shots, name + ".png"));
+        b.compress(Bitmap.CompressFormat.PNG, 100, fo);
+        fo.close();
+    }
+
+    private static View findByDesc(View v, String desc) {
+        if (desc.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View f = findByDesc(g.getChildAt(i), desc); if (f != null) return f; }
+        }
+        return null;
+    }
+
     public void testV3Features() throws Exception {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");
@@ -842,20 +1057,20 @@ public class ScreensTest extends InstrumentationTestCase {
         }});
         final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         settle(1500);
-        final View root = main.getWindow().getDecorView();
-        final View fab = root.findViewWithTag(com.fivecord.ui.FloatingShot.TAG);
+        // Android 5: the button is its own window above everything (menus and popups too)
+        final View fab = com.fivecord.ui.FloatingShot.overlayView();
         assertNotNull("floating button", fab);
-        final View parent = (View) fab.getParent();
-        float m = 10 * app.getResources().getDisplayMetrics().density;
-        assertEquals(parent.getWidth() - fab.getWidth() - m, fab.getTranslationX(), 2f); // right edge
-        shot(main, "52_floating_button");
+        assertNull("not inside the screen as well", main.getWindow().getDecorView().findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
+        float m = 10 * dm.density;
+        int[] at = new int[2];
+        fab.getLocationOnScreen(at);
+        assertEquals(dm.widthPixels - fab.getWidth() - m, at[0], 2f); // right edge
+        saveBitmap(screen(), "52_floating_button");
 
         // drag it toward the bottom-left: it snaps into the corner and remembers it
-        int[] at = new int[2], pa = new int[2];
-        fab.getLocationOnScreen(at);
-        parent.getLocationOnScreen(pa);
         float sx = at[0] + fab.getWidth() / 2f, sy = at[1] + fab.getHeight() / 2f;
-        float ex = pa[0] + 60, ey = pa[1] + parent.getHeight() - 70;
+        float ex = 60, ey = dm.heightPixels - 70;
         long t0 = android.os.SystemClock.uptimeMillis();
         inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, sx, sy, 0));
         for (int k = 1; k <= 10; k++) {
@@ -863,15 +1078,15 @@ public class ScreensTest extends InstrumentationTestCase {
                     sx + (ex - sx) * k / 10f, sy + (ey - sy) * k / 10f, 0));
         }
         inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 220, android.view.MotionEvent.ACTION_UP, ex, ey, 0));
-        settle(800);
+        settle(1000);
         assertEquals(0f, app.prefs.floatX());
         assertEquals(1f, app.prefs.floatY());
-        assertEquals(m, fab.getTranslationX(), 2f);
-        assertEquals(parent.getHeight() - fab.getHeight() - m, fab.getTranslationY(), 2f);
-        shot(main, "53_floating_button_corner");
+        fab.getLocationOnScreen(at);
+        assertEquals(m, at[0], 2f);
+        assertEquals(dm.heightPixels - fab.getHeight() - m, at[1], 2f);
+        saveBitmap(screen(), "53_floating_button_corner");
 
         // tap → raw screenshot, without the button in it
-        fab.getLocationOnScreen(at);
         final float cx = at[0] + fab.getWidth() / 2f, cy = at[1] + fab.getHeight() / 2f;
         com.fivecord.ui.Screenshot.lastPreview = null;
         t0 = android.os.SystemClock.uptimeMillis();
@@ -879,14 +1094,10 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
         waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 10000);
         Bitmap raw = com.fivecord.ui.Screenshot.lastBitmap;
-        int[] rl = new int[2];
-        root.getLocationOnScreen(rl);
-        int px = raw.getPixel((int) cx - rl[0], (int) cy - rl[1]);
+        int px = raw.getPixel((int) cx, (int) cy);
         assertTrue("button left out: " + Integer.toHexString(px), Color.blue(px) < 150);
         assertEquals(View.VISIBLE, fab.getVisibility());
-        FileOutputStream fo = new FileOutputStream(new File(shots, "54_floating_raw.png"));
-        raw.compress(Bitmap.CompressFormat.PNG, 100, fo);
-        fo.close();
+        saveBitmap(raw, "54_floating_raw");
         inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
         settle(500);
 
@@ -897,27 +1108,32 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 1000, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
         settle(500);
         assertFalse(app.prefs.floatShot());
-        assertNull(root.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        assertNull(com.fivecord.ui.FloatingShot.overlayView());
         inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
 
         // Settings → Appearance brings it back
         final Activity look = inst.startActivitySync(SettingsActivity.page(app, "appearance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         settle(1500);
         final View lr = look.getWindow().getDecorView();
-        assertNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        assertNull(com.fivecord.ui.FloatingShot.overlayView());
         final android.widget.Switch sw = (android.widget.Switch) lr.findViewWithTag("switch:Floating screenshot button");
         assertNotNull(sw);
         assertFalse(sw.isChecked());
         inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
         settle(800);
         assertTrue(app.prefs.floatShot());
-        assertNotNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        assertNotNull(com.fivecord.ui.FloatingShot.overlayView());
         shot(look, "55_floating_setting");
         inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
         settle(500);
         assertFalse(app.prefs.floatShot());
-        assertNull(lr.findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
+        assertNull(com.fivecord.ui.FloatingShot.overlayView());
         inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
+    }
+
+    /** The real screen, overlay windows included (shell screencap through UiAutomation). */
+    private Bitmap screen() throws Exception {
+        return inst.getUiAutomation().takeScreenshot();
     }
 
     // ---- themes -------------------------------------------------------------------------
@@ -1785,9 +2001,14 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean parityPage;
         final List<String> interactions = new java.util.concurrent.CopyOnWriteArrayList<>();
         String interaction(String needle) { for (String x : interactions) if (x.contains(needle)) return x; return null; }
-        byte[] ogg;
+        byte[] ogg, mp4;
+        /** 3.4: a video and a picture at the end of the page; voice message upload steps. */
+        volatile boolean page34;
+        volatile String voiceSlot, voicePost;
+        volatile byte[] voiceFile;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
         final ThreadLocal<String> curAuth = new ThreadLocal<>();
+        final ThreadLocal<byte[]> rawBody = new ThreadLocal<>();
         final ThreadLocal<Socket> curSock = new ThreadLocal<>();
         /** Simulate no connection for message history (socket closed without an answer). */
         volatile boolean dropMessages;
@@ -1844,6 +2065,7 @@ public class ScreensTest extends InstrumentationTestCase {
                     int got = 0;
                     while (got < len) { int n = in.read(body, got, len - got); if (n < 0) break; got += n; }
                     if (ctype.startsWith("multipart/form-data")) multipart(ctype, body);
+                    rawBody.set(body);
                     respond(out, req[0], req[1], new String(body, "UTF-8"));
                 }
                 s.close();
@@ -1904,6 +2126,14 @@ public class ScreensTest extends InstrumentationTestCase {
             if (dropMessages && method.equals("GET") && path.contains("/messages")) { curSock.get().close(); return; }
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
             else if (path.startsWith("/voice.ogg")) { data = ogg; type = "audio/ogg"; }
+            else if (path.startsWith("/video.mp4")) {
+                if (path.contains("format=jpeg")) { data = png; type = "image/png"; } else { data = mp4; type = "video/mp4"; }
+            }
+            else if (method.equals("POST") && path.endsWith("/attachments") && path.contains("/channels/")) {
+                voiceSlot = body;
+                data = ("{\"attachments\":[{\"id\":0,\"upload_url\":\"http://127.0.0.1:" + port + "/upload/voice?sig=x\",\"upload_filename\":\"uploads/voice-message.ogg\"}]}").getBytes("UTF-8");
+            }
+            else if (method.equals("PUT") && path.startsWith("/upload/")) { voiceFile = rawBody.get(); data = new byte[0]; }
             else if (path.endsWith("/interactions")) { interactions.add(uploadPayload); code = 204; data = new byte[0]; }
             else if (path.contains("/application-command-index")) {
                 if (path.contains("/guilds/")) {
@@ -2081,6 +2311,17 @@ public class ScreensTest extends InstrumentationTestCase {
                                 .put("duration_secs", 3.0).put("waveform", "AAgQGCAoMDg/R09XX2dvd3+Hj5efp6+3v8fP19/n7/f/9+/n39fPx7+3r6efl4+Hf3dvZ19XT0c/ODAoIBgQCAA=");
                         l.add(msg("400000000000000060", ALICE, "", new JSONObject().put("flags", 1 << 13).put("attachments", new JSONArray().put(vm))));
                     }
+                    if (page34) {
+                        for (int k = 0; k < 3; k++) l.remove(l.size() - 1);
+                        JSONObject pic = new JSONObject().put("id", "500000000000000091").put("filename", "photo.png")
+                                .put("url", "http://127.0.0.1:PORT/img.png").put("proxy_url", "http://127.0.0.1:PORT/img.png")
+                                .put("content_type", "image/png").put("width", 600).put("height", 400).put("size", 20480);
+                        l.add(msg("400000000000000058", ALICE, "look", new JSONObject().put("attachments", new JSONArray().put(pic))));
+                        JSONObject vid = new JSONObject().put("id", "500000000000000092").put("filename", "clip.mp4")
+                                .put("url", "http://127.0.0.1:PORT/video.mp4").put("proxy_url", "http://127.0.0.1:PORT/video.mp4")
+                                .put("content_type", "video/mp4").put("width", 320).put("height", 240).put("size", 24122);
+                        l.add(msg("400000000000000059", BOB, "", new JSONObject().put("attachments", new JSONArray().put(vid))));
+                    }
                     if (v3Page) {
                         for (int k = 0; k < 3; k++) l.remove(l.size() - 1);
                         long exp = System.currentTimeMillis() + 20 * 3600000L;
@@ -2118,7 +2359,15 @@ public class ScreensTest extends InstrumentationTestCase {
                 } else {
                     posted = body;
                     b = new JSONObject(body);
+                    if ((b.optInt("flags") & 8192) != 0) voicePost = body;
                     m = msg("400000000000009000", ME, b.getString("content"), null);
+                    if ((b.optInt("flags") & 8192) != 0) {
+                        JSONObject a0 = b.getJSONArray("attachments").getJSONObject(0);
+                        m.put("flags", 8192).put("attachments", new JSONArray().put(new JSONObject().put("id", "500000000000000093")
+                                .put("filename", "voice-message.ogg").put("url", "http://127.0.0.1:" + port + "/voice.ogg")
+                                .put("content_type", "audio/ogg").put("size", 9000).put("duration_secs", a0.getDouble("duration_secs"))
+                                .put("waveform", a0.getString("waveform"))));
+                    }
                 }
                 m.put("nonce", b.optString("nonce"));
                 data = m.toString().getBytes("UTF-8");

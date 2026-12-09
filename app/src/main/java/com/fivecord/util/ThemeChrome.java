@@ -68,10 +68,16 @@ public final class ThemeChrome {
     }
 
     /** Action icons, the overflow ⋮ and the up arrow follow the app bar's text color. */
+    /** Pictures in the app bar that keep their own colors (a DM's profile picture). */
+    public static final java.util.Map<Drawable, Boolean> keepColors = new java.util.WeakHashMap<>();
+
     static void tint(View v, int color) {
         if (v instanceof ImageView) {
             Drawable d = ((ImageView) v).getDrawable();
-            if (d != null && !Integer.valueOf(color).equals(v.getTag(R.id.tag_theme_bar))) {
+            if (d != null && keepColors.containsKey(d)) {
+                ((ImageView) v).clearColorFilter();
+                v.setTag(R.id.tag_theme_bar, null);
+            } else if (d != null && !Integer.valueOf(color).equals(v.getTag(R.id.tag_theme_bar))) {
                 ((ImageView) v).setColorFilter(color, PorterDuff.Mode.SRC_IN);
                 v.setTag(R.id.tag_theme_bar, color);
             }

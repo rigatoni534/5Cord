@@ -123,6 +123,7 @@ public final class MainActivity extends Activity {
         });
         app.connectIfLoggedIn();
         if (b == null) Updater.autoCheck(this);
+        if (b == null) DocsActivity.showWhatsNewOnce(this);
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -360,10 +361,9 @@ public final class MainActivity extends Activity {
             // "● Idle · custom status" under the app name; tap the profile icon to change it
             String custom = Store.customStatusText(store.myCustomText, store.myCustomEmoji);
             String st = StatusSheet.label(store.myStatus);
-            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("● ");
-            sb.setSpan(new android.text.style.ForegroundColorSpan("invisible".equals(store.myStatus)
-                    ? MembersActivity.statusColor("offline") : MembersActivity.statusColor(store.myStatus)), 0, 1, 0);
-            sb.append(custom != null ? custom : store.me.username + " · " + st);
+            CharSequence sb = com.fivecord.util.Dot.prefix(this, "invisible".equals(store.myStatus)
+                    ? MembersActivity.statusColor("offline") : MembersActivity.statusColor(store.myStatus), 8,
+                    custom != null ? custom : store.me.username + " · " + st);
             getActionBar().setSubtitle(sb);
         }
     }

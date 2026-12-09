@@ -65,11 +65,31 @@ public final class ThemeInflater implements LayoutInflater.Factory2 {
             lv.setDividerHeight(h);
         }
         if (dialogPart) {
-            if (id == ctxId(ctx, "parentPanel")) v.setBackgroundColor(p.light ? 0xFFFFFFFF : p.bgDark);
+            if (id == ctxId(ctx, "parentPanel")) roundPanel(v, p.light ? 0xFFFFFFFF : p.bgDark);
             else if (v instanceof Button) ((Button) v).setTextColor(p.accentLight);
             else if (v instanceof TextView) ((TextView) v).setTextColor(id == android.R.id.message ? p.text : p.textBright);
         }
         return v;
+    }
+
+    /**
+     * Dialogs get rounded corners (12dp) and a soft shadow: the panel draws the card and the
+     * window's own square background is swapped for a see-through one with the same margins.
+     */
+    public static void roundPanel(final View panel, int color) {
+        final float d = panel.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable card = new android.graphics.drawable.GradientDrawable();
+        card.setColor(color);
+        card.setCornerRadius(12 * d);
+        panel.setBackground(card);
+        panel.setElevation(12 * d);
+        panel.setClipToOutline(true);
+        panel.post(new Runnable() { @Override public void run() {
+            View root = panel.getRootView();
+            if (root == null || root == panel) return;
+            int in = (int) (16 * d);
+            root.setBackground(new android.graphics.drawable.InsetDrawable(new ColorDrawable(0), in, in, in, in));
+        }});
     }
 
     private static int ctxId(Context ctx, String name) {

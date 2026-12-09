@@ -54,6 +54,12 @@ public final class LoginActivity extends Activity {
         if (App.get(this).loggedIn() && !addMode) { openMain(); return; }
         lastCreated = this;
         setContentView(R.layout.activity_login);
+        for (int id : new int[]{R.id.email, R.id.password, R.id.mfa_code, R.id.token}) Windows.markSensitive(findViewById(id));
+        TextView warn = (TextView) getWindow().getDecorView().findViewWithTag("warning_icon");
+        if (warn != null) {
+            com.fivecord.util.Icons.left(warn, R.drawable.mi_warning, com.fivecord.util.Palette.get().textBright, 22);
+            warn.setCompoundDrawablePadding((int) (10 * getResources().getDisplayMetrics().density));
+        }
         if (addMode && getActionBar() != null) {
             getActionBar().setDisplayHomeAsUpEnabled(true);
             getActionBar().setTitle("Add an account");

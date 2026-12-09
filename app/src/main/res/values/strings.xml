@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">5Cord</string>
-    <string name="token_warning">⚠ Your token is the key to your whole Discord account. Anyone who has it can read your messages, send messages as you and change your account. Never share it, never paste it into websites, and only use it on a phone you control.\n\nUsing third-party clients is against Discord\'s Terms of Service and could get your account suspended. You accepted that risk.</string>
+    <string name="token_warning">Your token is the key to your whole Discord account. Anyone who has it can read your messages, send messages as you and change your account. Never share it, never paste it into websites, and only use it on a phone you control.\n\nUsing third-party clients is against Discord\'s Terms of Service and could get your account suspended. You accepted that risk.</string>
     <string name="token_help">How to get it: log in to discord.com in a desktop browser, open Developer Tools → Network, click any request to discord.com/api and copy the value of the \"Authorization\" request header.</string>
-    <string name="login_warning">⚠ Third-party clients are against Discord\'s Terms of Service and could get your account suspended. You accepted that risk.\n\nYour password goes only to Discord (over HTTPS) and is never saved. 5Cord keeps the session token Discord returns, privately on this phone: anyone who has it can use your account, so only log in on a phone you control.</string>
+    <string name="login_warning">Third-party clients are against Discord\'s Terms of Service and could get your account suspended. You accepted that risk.\n\nYour password goes only to Discord (over HTTPS) and is never saved. 5Cord keeps the session token Discord returns, privately on this phone: anyone who has it can use your account, so only log in on a phone you control.</string>
     <string name="password_note">Accounts with a security key only can\'t log in here; use the Token tab instead. If Discord asks for a captcha, log in with a token.</string>
     <string name="token_hint">Paste your token here</string>
     <string name="login">Log in</string>

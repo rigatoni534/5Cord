@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- voice messages -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- the floating screenshot button stays above menus and popups (granted at install on Android 5) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- file:// picks from older file managers on Android 5 (granted at install there) -->
@@ -129,6 +133,7 @@
         <activity
             android:name=".ui.ImageActivity"
             android:theme="@style/AppTheme.Image" />
+        <activity android:name=".ui.DocsActivity" />
         <activity
             android:name=".ui.MediaActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

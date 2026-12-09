@@ -210,12 +210,26 @@ public final class SettingsActivity extends Activity {
             @Override public void set(boolean on) { prefs.setDmAvatars(on); }
         });
         header("SCREENSHOTS");
-        toggle("Floating screenshot button", "A round button on top of every screen. Drag it to any edge or corner; tap it to take a screenshot. Long-press it to hide it.", prefs.floatShot(), new Toggle() {
+        toggle("Floating screenshot button", "A round button above everything, menus and popups included. Drag it to any edge or corner; tap it to take a screenshot (5Cord asks first if a password, token or login code is showing). Long-press it to hide it.", prefs.floatShot(), new Toggle() {
             @Override public void set(boolean on) {
                 prefs.setFloatShot(on);
                 FloatingShot.update(SettingsActivity.this);
             }
         });
+        if (!FloatingShot.overlayAllowed(this)) {
+            // Android 6+: floating above menus needs "Display over other apps"
+            button(R.drawable.mi_open_in_new, "Show it above menus and popups", "Allow \"Display over other apps\" for 5Cord. Without it the button stays inside each screen.",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            try {
+                                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:" + getPackageName())));
+                            } catch (Exception e) {
+                                Toast.makeText(SettingsActivity.this, "Open Android Settings → Apps → 5Cord to allow it", Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    });
+        }
         header("TEXT");
         final int[] sizes = { 85, 100, 115, 130 };
         final String[] names = { "Small", "Normal", "Large", "Huge" };
@@ -532,9 +546,16 @@ public final class SettingsActivity extends Activity {
         toggle("Check for updates on start", null, prefs.autoUpdateCheck(), new Toggle() {
             @Override public void set(boolean on) { prefs.setAutoUpdateCheck(on); }
         });
-        button(R.drawable.mi_refresh, "Check for updates now", "github.com/" + BuildConfig.UPDATE_REPO + "/releases", new View.OnClickListener() {
+        button(R.drawable.mi_refresh, "Check for updates now", "From the 5Cord download page", new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         });
+        button(R.drawable.mi_new_releases, "What's new", "Everything that changed, version by version", new View.OnClickListener() {
+            @Override public void onClick(View v) { DocsActivity.open(SettingsActivity.this, DocsActivity.CHANGELOG); }
+        }).setTag("about_changelog");
+        com.fivecord.util.Docs.Roadmap rm = com.fivecord.util.Docs.roadmap(com.fivecord.util.Docs.read(this, "ROADMAP.md"));
+        button(R.drawable.mi_map, "Roadmap", rm.percent() + "% of Discord done · what's next", new View.OnClickListener() {
+            @Override public void onClick(View v) { DocsActivity.open(SettingsActivity.this, DocsActivity.ROADMAP); }
+        }).setTag("about_roadmap");
     }
 
     // =========================================================================================

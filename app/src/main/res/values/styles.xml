@@ -38,11 +38,25 @@
         <item name="android:textColorPrimary">@color/text_bright</item>
         <item name="android:textColorSecondary">@color/text_muted</item>
         <item name="android:colorControlHighlight">@color/ripple</item>
+        <item name="android:windowAnimationStyle">@style/PopupAnim</item>
     </style>
+    <style name="PopupAnim">
+        <item name="android:windowEnterAnimation">@anim/popup_enter</item>
+        <item name="android:windowExitAnimation">@anim/popup_exit</item>
+    </style>
+    <!-- Picture and video viewer: a see-through popup over the chat, not a separate black screen. -->
     <style name="AppTheme.Image" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
         <item name="android:colorAccent">@color/accent</item>
-        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:statusBarColor">#E6000000</item>
+        <item name="android:windowAnimationStyle">@style/ViewerAnim</item>
+    </style>
+    <style name="ViewerAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/viewer_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/none</item>
+        <item name="android:activityCloseEnterAnimation">@anim/none</item>
+        <item name="android:activityCloseExitAnimation">@anim/viewer_exit</item>
     </style>
     <style name="AppTheme.NoBar" parent="AppTheme">
         <item name="android:windowActionBar">false</item>
@@ -65,6 +79,7 @@
     </style>
     <style name="AppThemeLight.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowAnimationStyle">@style/PopupAnim</item>
     </style>
     <style name="AppThemeLight.NoBar" parent="AppThemeLight">
         <item name="android:windowActionBar">false</item>

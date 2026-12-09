@@ -123,6 +123,30 @@ public final class Api {
         upload(path, payload, java.util.Collections.singletonList(new Part(fileName, mime, data, null)), cb);
     }
 
+    /**
+     * PUT a file to an upload URL Discord handed out (cloud storage, not Discord's API: no token,
+     * no rate-limit buckets). Used for voice messages, which go through POST /attachments first.
+     */
+    public void putFile(final String url, final java.io.File file, final String mime, final Callback cb) {
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    OkHttpClient client = Http.client(ctx).newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build();
+                    MediaType mt = MediaType.parse(mime);
+                    okhttp3.Response r = client.newCall(new Request.Builder().url(url).put(RequestBody.create(mt, file)).build()).execute();
+                    final int code = r.code();
+                    r.close();
+                    if (code / 100 != 2) throw new ApiException(code, 0, "Upload failed (HTTP " + code + ")");
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(""); } });
+                } catch (final ApiException e) {
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
+                } catch (final Exception e) {
+                    if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(new ApiException(0, 0, "Upload failed: " + e.getMessage())); } });
+                }
+            }
+        });
+    }
+
     /** POSTs payload_json plus files[0..n] as multipart/form-data. */
     public void upload(final String path, final JSONObject payload, final java.util.List<Part> parts, final Callback cb) {
         pool.execute(new Runnable() {

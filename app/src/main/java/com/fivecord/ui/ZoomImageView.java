@@ -16,6 +16,18 @@ public final class ZoomImageView extends ImageView {
     private final GestureDetector gestures;
     private float minScale = 1f;
 
+    /** Swipe a picture that isn't zoomed up or down to close it; tap to show or hide the bars. */
+    public interface Host {
+        void onTap();
+        void onDrag(float dy);
+        void onDragEnd(float dy, boolean fling);
+    }
+    public Host host;
+    private boolean dragging;
+    private float dragY;
+
+    public boolean isZoomed() { return scale() > minScale * 1.05f; }
+
     public ZoomImageView(Context c) {
         super(c);
         setScaleType(ScaleType.MATRIX);
@@ -31,7 +43,27 @@ public final class ZoomImageView extends ImageView {
             }
         });
         gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (host != null) host.onTap();
+                return true;
+            }
+            @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (dragging && host != null && Math.abs(vy) > 1500) {
+                    dragging = false;
+                    host.onDragEnd(dragY, true);
+                    dragY = 0;
+                    return true;
+                }
+                return false;
+            }
             @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                if (host != null && !isZoomed() && !scaler.isInProgress() && b.getPointerCount() == 1
+                        && (dragging || Math.abs(b.getY() - a.getY()) > Math.abs(b.getX() - a.getX()) * 1.5f)) {
+                    dragging = true;
+                    dragY = b.getY() - a.getY();
+                    host.onDrag(dragY);
+                    return true;
+                }
                 m.postTranslate(-dx, -dy);
                 clamp();
                 return true;
@@ -90,6 +122,11 @@ public final class ZoomImageView extends ImageView {
     @Override public boolean onTouchEvent(MotionEvent e) {
         scaler.onTouchEvent(e);
         if (!scaler.isInProgress()) gestures.onTouchEvent(e);
+        if ((e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) && dragging) {
+            dragging = false;
+            if (host != null) host.onDragEnd(dragY, false);
+            dragY = 0;
+        }
         return true;
     }
 }

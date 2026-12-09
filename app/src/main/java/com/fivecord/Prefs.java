@@ -88,6 +88,10 @@ public final class Prefs {
     public java.util.Set<String> openFolders() { return new java.util.HashSet<>(sp.getStringSet("open_folders", new java.util.HashSet<String>())); }
     public void setOpenFolders(java.util.Set<String> s) { sp.edit().putStringSet("open_folders", new java.util.HashSet<>(s)).apply(); }
 
+    /** The version whose "What's new" was last shown (null = fresh install). */
+    public String lastSeenVersion() { return sp.getString("last_seen_version", null); }
+    public void setLastSeenVersion(String v) { sp.edit().putString("last_seen_version", v).apply(); }
+
     /** Unsent text per channel, kept like Discord's drafts. */
     public String draft(String channelId) { return sp.getString("draft_" + channelId, null); }
     public void setDraft(String channelId, String text) {

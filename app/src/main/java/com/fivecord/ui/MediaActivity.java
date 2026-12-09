@@ -17,6 +17,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.VideoView;
 
+import com.fivecord.R;
 import com.fivecord.net.Http;
 import com.fivecord.util.LinkTouch;
 
@@ -39,9 +40,15 @@ public final class MediaActivity extends Activity {
         super.attachBaseContext(com.fivecord.util.Look.wrap(base));
     }
 
-    private static final String EXTRA_URL = "url", EXTRA_PAGE = "page", EXTRA_GIF = "gif";
-    private static final long MAX = 25L * 1024 * 1024;
+    private static final String EXTRA_URL = "url", EXTRA_PAGE = "page", EXTRA_GIF = "gif", EXTRA_PLAY = "play", EXTRA_NAME = "name";
+    private static final long MAX = 25L * 1024 * 1024, MAX_VIDEO = 100L * 1024 * 1024;
     private FrameLayout root;
+    private ViewerChrome chrome;
+    private TextView percent;
+    /** Test hooks. */
+    public static volatile MediaActivity lastShown;
+    public volatile VideoView video;
+    public volatile boolean prepared;
     private ProgressBar progress;
     private volatile boolean destroyed;
     private File file;
@@ -50,45 +57,59 @@ public final class MediaActivity extends Activity {
         ctx.startActivity(new Intent(ctx, MediaActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_PAGE, page));
     }
 
+    /** A real video (attachment or link): with sound and play/pause/seek controls. */
+    public static void playVideo(Context ctx, String url, String name) {
+        ctx.startActivity(new Intent(ctx, MediaActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_PAGE, url)
+                .putExtra(EXTRA_PLAY, true).putExtra(EXTRA_NAME, name));
+    }
+
     public static void openGif(Context ctx, String url, String page) {
         ctx.startActivity(new Intent(ctx, MediaActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_PAGE, page).putExtra(EXTRA_GIF, true));
     }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        lastShown = this;
+        final boolean play = getIntent().getBooleanExtra(EXTRA_PLAY, false);
+        final boolean gif = getIntent().getBooleanExtra(EXTRA_GIF, false);
+        String name = getIntent().getStringExtra(EXTRA_NAME);
+        chrome = new ViewerChrome(this, name != null ? name : gif ? "GIF" : play ? "Video" : "GIF");
+        root = chrome.content;
         progress = new ProgressBar(this);
         root.addView(progress, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        percent = new TextView(this);
+        percent.setTextColor(Color.WHITE);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        plp.topMargin = (int) (56 * getResources().getDisplayMetrics().density);
+        root.addView(percent, plp);
         final String page = getIntent().getStringExtra(EXTRA_PAGE);
-        if (page != null) {
-            Button open = new Button(this);
-            open.setText("Open link");
-            open.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LinkTouch.open(MediaActivity.this, page); } });
-            root.addView(open, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.RIGHT));
-        }
-        setContentView(root);
+        if (page != null) chrome.action(R.drawable.mi_open_in_new, play ? "Open in browser" : "Open link", new View.OnClickListener() {
+            @Override public void onClick(View v) { LinkTouch.open(MediaActivity.this, page); }
+        });
+        root.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chrome.toggleBar(); } });
+        setContentView(chrome.root);
         final String url = getIntent().getStringExtra(EXTRA_URL);
-        final boolean gif = getIntent().getBooleanExtra(EXTRA_GIF, false);
         file = new File(getCacheDir(), gif ? "view.gif" : "view.mp4");
         new Thread(new Runnable() { @Override public void run() {
-            String err = download(url, file);
+            String err = download(url, file, play ? MAX_VIDEO : MAX);
             final String ferr = err;
             runOnUiThread(new Runnable() { @Override public void run() {
                 if (destroyed) return;
                 progress.setVisibility(View.GONE);
+                percent.setVisibility(View.GONE);
                 if (ferr != null) { fail(ferr); return; }
-                if (gif) showGif(); else showVideo();
+                if (gif) showGif(); else showVideo(play);
             }});
         }}, "media-dl").start();
     }
 
-    private String download(String url, File dst) {
+    private String download(String url, File dst, long max) {
         try {
             Response r = Http.client(this).newCall(new Request.Builder().url(url).build()).execute();
             try {
                 if (!r.isSuccessful() || r.body() == null) return "Couldn't load (" + r.code() + ")";
-                if (r.body().contentLength() > MAX) return "Too large to play here";
+                final long len = r.body().contentLength();
+                if (len > max) return "Too large to play here";
                 InputStream in = r.body().byteStream();
                 OutputStream out = new FileOutputStream(dst);
                 byte[] buf = new byte[32 * 1024];
@@ -96,8 +117,12 @@ public final class MediaActivity extends Activity {
                 int n;
                 while ((n = in.read(buf)) > 0 && !destroyed) {
                     total += n;
-                    if (total > MAX) { out.close(); return "Too large to play here"; }
+                    if (total > max) { out.close(); return "Too large to play here"; }
                     out.write(buf, 0, n);
+                    if (len > 0) {
+                        final int pc = (int) (total * 100 / len);
+                        runOnUiThread(new Runnable() { @Override public void run() { percent.setText(pc + "%"); } });
+                    }
                 }
                 out.close();
             } finally {
@@ -109,11 +134,22 @@ public final class MediaActivity extends Activity {
         }
     }
 
-    private void showVideo() {
-        VideoView v = new VideoView(this);
+    private void showVideo(final boolean withSound) {
+        final VideoView v = new VideoView(this);
+        video = v;
+        v.setTag("viewer_video");
         root.addView(v, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        if (withSound) {
+            // play / pause / seek bar, shown on tap like the system player
+            final android.widget.MediaController mc = new android.widget.MediaController(this);
+            mc.setAnchorView(v);
+            v.setMediaController(mc);
+        }
         v.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-            @Override public void onPrepared(MediaPlayer mp) { mp.setLooping(true); mp.setVolume(0, 0); }
+            @Override public void onPrepared(MediaPlayer mp) {
+                prepared = true;
+                if (!withSound) { mp.setLooping(true); mp.setVolume(0, 0); }
+            }
         });
         v.setOnErrorListener(new MediaPlayer.OnErrorListener() {
             @Override public boolean onError(MediaPlayer mp, int what, int extra) { fail("This phone can't play this video."); return true; }

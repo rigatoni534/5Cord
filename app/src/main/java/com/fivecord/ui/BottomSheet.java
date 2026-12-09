@@ -40,13 +40,32 @@ public final class BottomSheet {
 
     public int size() { return items.size(); }
 
+    /** Bottom sheets: the theme's dark surface with rounded top corners. */
+    public static android.graphics.drawable.GradientDrawable sheetBackground(Activity act) {
+        float d = act.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(com.fivecord.util.Palette.c(R.color.bg_dark));
+        float r = 16 * d;
+        g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        return g;
+    }
+
     public Dialog show(final OnPick pick) {
         float d = act.getResources().getDisplayMetrics().density;
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Material_Dialog_NoActionBar);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
-        col.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
+        col.setPadding(0, (int) (6 * d), 0, (int) (8 * d));
+        // drag handle at the top, like Discord's sheets
+        View handle = new View(act);
+        android.graphics.drawable.GradientDrawable hd = new android.graphics.drawable.GradientDrawable();
+        hd.setColor(com.fivecord.util.Palette.alpha(com.fivecord.util.Palette.get().textMuted, 0x80));
+        hd.setCornerRadius(2 * d);
+        handle.setBackground(hd);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams((int) (36 * d), (int) (4 * d));
+        hl.gravity = Gravity.CENTER_HORIZONTAL;
+        hl.bottomMargin = (int) (6 * d);
+        col.addView(handle, hl);
         if (title != null) {
             TextView t = new TextView(act);
             t.setText(title);
@@ -91,11 +110,13 @@ public final class BottomSheet {
         }
         ScrollView sv = new ScrollView(act);
         sv.addView(col);
+        sv.setBackground(sheetBackground(act));
+        sv.setClipToOutline(true);
         dlg.setContentView(sv);
         dlg.setCanceledOnTouchOutside(true);
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(0));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             w.setWindowAnimations(android.R.style.Animation_InputMethod); // slide up from the bottom

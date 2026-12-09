@@ -169,6 +169,7 @@ final class MessageExtras {
             return out;
         }
         if (a.url != null && AudioPlayer.isAudio(a)) return AudioPlayer.view(act, a, maxW);
+        if (a.url != null && isVideo(a) && loadImages) return videoThumb(a, maxW, maxH);
         TextView tv = new TextView(act);
         boolean video = a.contentType != null && a.contentType.startsWith("video/");
         int icon = a.isGifv() ? R.drawable.mi_gif : a.isImage() ? R.drawable.mi_photo : video ? R.drawable.mi_movie : R.drawable.mi_insert_drive_file;
@@ -249,14 +250,60 @@ final class MessageExtras {
             } else if (a.isImage() && (a.width > 0 || "image/embed".equals(a.contentType))) {
                 int maxDim = Math.max(act.getResources().getDisplayMetrics().widthPixels, act.getResources().getDisplayMetrics().heightPixels);
                 ImageActivity.open(act, a.sized(maxDim, maxDim), a.url, a.filename);
-            } else if (a.url != null && a.contentType != null && a.contentType.startsWith("video/")
-                    && (a.contentType.contains("mp4") || a.contentType.contains("webm") || a.contentType.contains("3gpp"))) {
-                MediaActivity.openVideo(act, a.url, a.url);
+            } else if (a.url != null && isVideo(a)) {
+                MediaActivity.playVideo(act, a.url, a.filename);
             } else if (a.url != null) {
                 LinkTouch.open(act, a.url);
             }
         }
     };
+
+    static boolean isVideo(Attachment a) {
+        if (a.contentType != null) return a.contentType.startsWith("video/");
+        String f = a.filename == null ? "" : a.filename.toLowerCase(java.util.Locale.ROOT);
+        return f.endsWith(".mp4") || f.endsWith(".webm") || f.endsWith(".mov") || f.endsWith(".3gp");
+    }
+
+    /** A video: its first frame (Discord's media proxy makes one) with a play button and the length. */
+    private View videoThumb(Attachment a, int maxW, int maxH) {
+        int w = a.width > 0 ? a.width : 16, h = a.height > 0 ? a.height : 9;
+        float s = Math.min(maxW / (float) w, maxH / (float) h);
+        int dw = Math.max(dp(120), (int) (w * s)), dh = Math.max(dp(80), (int) (h * s));
+        FrameLayout f = new FrameLayout(act);
+        ImageView iv = new ImageView(act);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackgroundColor(0xFF000000);
+        f.addView(iv, new FrameLayout.LayoutParams(dw, dh));
+        String base = a.proxyUrl != null ? a.proxyUrl : a.url;
+        if (base.contains("discordapp")) {
+            String still = base + (base.contains("?") ? "&" : "?") + "format=jpeg&width=" + dw + "&height=" + dh;
+            app.images.load(iv, still, dw, dh, false);
+        }
+        ImageView play = new ImageView(act);
+        play.setScaleType(ImageView.ScaleType.CENTER);
+        play.setImageDrawable(Icons.get(act, R.drawable.mi_play_arrow, Color.WHITE, 34));
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(0xB3000000);
+        play.setBackground(circle);
+        f.addView(play, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
+        TextView info = new TextView(act);
+        info.setText(a.size > 0 ? size(a.size) : "Video");
+        info.setTextColor(Color.WHITE);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        info.setBackgroundResource(R.drawable.badge_dark);
+        info.setPadding(dp(6), dp(2), dp(6), dp(2));
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT);
+        ilp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        f.addView(info, ilp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dw, dh);
+        lp.topMargin = dp(4);
+        f.setLayoutParams(lp);
+        f.setTag(a);
+        f.setContentDescription("Play video " + a.filename);
+        f.setOnClickListener(attachmentClick);
+        return f;
+    }
 
     static String size(long b) {
         if (b < 1024) return b + " B";

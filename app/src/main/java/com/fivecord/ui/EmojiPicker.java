@@ -71,11 +71,11 @@ public final class EmojiPicker {
     private boolean stickerTab, gifTab;
     private String category = "recent";
     private android.view.View catsScroll;
-    /** Set to get a GIFs tab (Tenor, through Discord like the official app); gets the GIF's link. */
+    /** Set to get a GIFs tab (KLIPY, through Discord like the official app); gets the GIF's link. */
     public GifListener onGif;
     public interface GifListener { void onGif(String url); }
 
-    /** A Tenor result: the link to send and a small still to show. */
+    /** A GIF search result: the link to send and a small still to show. */
     static final class Gif { String url, preview; int w, h; }
 
     public EmojiPicker(Activity act, String guildId, boolean withStickers, Listener l) {
@@ -94,7 +94,8 @@ public final class EmojiPicker {
         dialog = new Dialog(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(com.fivecord.util.Palette.c(R.color.bg_dark));
+        root.setBackground(BottomSheet.sheetBackground(act));
+        root.setClipToOutline(true);
 
         if (stickers) {
             LinearLayout tabs = new LinearLayout(act);
@@ -156,7 +157,7 @@ public final class EmojiPicker {
         dialog.setContentView(root);
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(0));
             int h = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.6f);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, h);
             w.setGravity(Gravity.BOTTOM);
@@ -193,7 +194,7 @@ public final class EmojiPicker {
             grid.setColumnWidth(isGif ? dp(140) : isSticker ? dp(88) : dp(48));
             catsScroll.setVisibility(isGif ? View.GONE : View.VISIBLE);
             search.setText("");
-            search.setHint(isGif ? "Search Tenor" : isSticker ? "Search stickers" : "Search emoji");
+            search.setHint(isGif ? "Search KLIPY" : isSticker ? "Search stickers" : "Search emoji");
             category = isSticker ? (guildId != null ? "g" + guildId : "builtin") : "recent";
             buildCategories();
             refill();
@@ -215,9 +216,15 @@ public final class EmojiPicker {
         gifHandler.postDelayed(new Runnable() { @Override public void run() { loadGifs(q); } }, q.isEmpty() ? 0 : 600);
     }
 
-    private void loadGifs(final String q) {
-        String path = q.isEmpty() ? "/gifs/trending-gifs?provider=tenor&locale=en-US&media_format=mp4"
-                : "/gifs/search?provider=tenor&locale=en-US&media_format=mp4&q=" + android.net.Uri.encode(q);
+    /** Discord moved GIF search from Tenor (shut down June 2026) to KLIPY. */
+    static final String GIF_PROVIDER = "klipy";
+
+    private void loadGifs(final String q) { loadGifs(q, true); }
+
+    private void loadGifs(final String q, final boolean withProvider) {
+        String prov = withProvider ? "provider=" + GIF_PROVIDER + "&" : "";
+        String path = q.isEmpty() ? "/gifs/trending-gifs?" + prov + "locale=en-US&media_format=mp4"
+                : "/gifs/search?" + prov + "locale=en-US&media_format=mp4&q=" + android.net.Uri.encode(q);
         app.api.get(path, new Api.Callback() {
             @Override public void onResult(String body) {
                 List<Gif> l = new ArrayList<>();
@@ -235,6 +242,7 @@ public final class EmojiPicker {
                         if (g.url != null && g.preview != null) l.add(g);
                     }
                 } catch (Exception ignored) {}
+                if (l.isEmpty() && withProvider) { loadGifs(q, false); return; } // let Discord pick its default provider
                 if (q.isEmpty()) trending = l;
                 if (dialog == null || !dialog.isShowing() || !gifTab || !q.equals(gifQuery)) return;
                 items.clear();
@@ -244,6 +252,7 @@ public final class EmojiPicker {
                 emptyText.setText("No GIFs found.");
             }
             @Override public void onError(ApiException e) {
+                if (withProvider && e.status == 400) { loadGifs(q, false); return; }
                 if (dialog != null && dialog.isShowing() && gifTab) {
                     emptyText.setVisibility(View.VISIBLE);
                     emptyText.setText("Couldn't load GIFs: " + e.userMessage());
@@ -260,10 +269,10 @@ public final class EmojiPicker {
         if (gifTab) return;
         if (stickerTab) {
             for (Guild g : orderedGuilds()) if (!g.stickers.isEmpty()) addCat("g" + g.id, g.initials(), g.iconUrl(64));
-            addCat("builtin", "★", null);
+            addCat("builtin", "", null, R.drawable.mi_star);
             return;
         }
-        addCat("recent", "🕘", null);
+        addCat("recent", "", null, R.drawable.mi_history);
         for (Guild g : orderedGuilds()) if (!g.emojis.isEmpty()) addCat("g" + g.id, g.initials(), g.iconUrl(64));
         for (int i = 0; i < EmojiData.CATEGORIES.length; i++) addCat("c" + i, EmojiData.CATEGORY_ICONS[i], null);
     }
@@ -276,9 +285,17 @@ public final class EmojiPicker {
         return l;
     }
 
-    private void addCat(final String key, String label, String iconUrl) {
+    private void addCat(final String key, String label, String iconUrl) { addCat(key, label, iconUrl, 0); }
+
+    private void addCat(final String key, String label, String iconUrl, int iconRes) {
         View v;
-        if (iconUrl != null) {
+        if (iconRes != 0) {
+            ImageView iv = new ImageView(act);
+            iv.setScaleType(ImageView.ScaleType.CENTER);
+            iv.setImageDrawable(com.fivecord.util.Icons.get(act, iconRes, com.fivecord.util.Palette.get().textMuted, 24));
+            iv.setContentDescription(key.equals("recent") ? "Recently used" : "Discord stickers");
+            v = iv;
+        } else if (iconUrl != null) {
             ImageView iv = new ImageView(act);
             iv.setPadding(dp(8), dp(8), dp(8), dp(8));
             app.images.load(iv, iconUrl, dp(32), dp(32), true);

@@ -92,7 +92,7 @@ public final class App extends Application {
                 com.fivecord.util.ThemeChrome.onResumed(a);
                 com.fivecord.ui.FloatingShot.update(a);
             }
-            @Override public void onActivityPaused(Activity a) {}
+            @Override public void onActivityPaused(Activity a) { com.fivecord.ui.FloatingShot.paused(a); }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
             @Override public void onActivityDestroyed(Activity a) {}
         });

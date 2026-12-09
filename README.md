@@ -88,6 +88,25 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.4**
+- Send voice messages from the + menu (**Voice message**). 5Cord encodes Discord's Ogg Opus format itself (Concentus, a
+  pure-Java Opus encoder), since Android 5 has no Opus encoder.
+- Videos play in the chat (first frame, then a player with sound and controls).
+- Pictures and videos open as a popup over the chat: pinch to zoom, swipe to
+  close, save, share, open the original. Menus and dialogs are rounded and
+  animated.
+- DMs show the person's picture and status in the top bar; group DMs show the
+  group picture.
+- The floating screenshot button stays above menus and popups and captures
+  them too. 5Cord asks first when a password, token, login email or 2FA code
+  is on screen. (Android 6+ needs "Display over other apps" for this.)
+- GIF search uses KLIPY, like Discord since Tenor shut down.
+- Real icons instead of symbols for replies, commands, warnings and dots.
+- The typing indicator pushes messages up instead of covering them.
+- **What's new** and **Roadmap** in *Settings → About* (from
+  [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md), bundled at
+  build time). The roadmap works out how much of Discord 5Cord covers.
+
 **Only in 5Cord**
 - Screenshots: pick messages and get a clean picture of just those (with an
   option to hide names and profile pictures), or capture the raw screen. Save
@@ -170,8 +189,9 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
   keystore into GitHub Actions secrets.
 - Only `armeabi-v7a` native code is included (the S4 is 32-bit ARM, and it also
   runs on arm64 phones). Add ABIs with `-Pabis=armeabi-v7a,x86`.
-- Dependencies: OkHttp 3.12.13 (the last line that supports API 21) and
-  conscrypt-android. No AndroidX, no Kotlin.
+- Dependencies: OkHttp 3.12.13 (the last line that supports API 21),
+  conscrypt-android and Concentus (pure-Java Opus encoder, BSD). No AndroidX,
+  no Kotlin.
 
 On-device UI test (emulator or phone on adb): `./gradlew connectedDebugAndroidTest`.
 `ScreensTest` fills the store with fake data, serves mock REST responses
@@ -183,6 +203,17 @@ Install: enable *Settings → Security → Unknown sources*, then open the APK, 
 `adb install -r app-release.apk`.
 
 ## Releasing an update
+
+The in-app updater reads `update.json` on the download page (Pages branch),
+so publishing there is enough; no GitHub release is needed:
+
+1. Bump `version.properties` and add a `## <version>` section at the top of
+   `CHANGELOG.md` (the app shows it as "What's new"). Tick off `ROADMAP.md`.
+2. `./gradlew assembleRelease`, then on the `Pages` branch replace
+   `5Cord.apk`, its `.sha256`, and write
+   `python3 tools/make_update_json.py <apk> > update.json`.
+
+GitHub Releases still work as a fallback:
 
 1. Bump `VERSION_CODE` and `VERSION_NAME` in `version.properties`, then
    commit and push to `main`.
@@ -209,12 +240,15 @@ app/src/main/java/com/fivecord/
         Friends, StatusSheet, ProfileSheet, EmojiPicker, BottomSheet, Settings,
         Actions (server/channel/DM actions), Switcher, Mentions, Bookmarks,
         Polls, InviteCard, Screenshot, SwipeListView, Components (bot buttons, menus,
-        modals, V2 layouts), SlashCommands, AudioPlayer (voice messages, Ogg Opus)
+        modals, V2 layouts), SlashCommands, AudioPlayer (voice messages, Ogg Opus),
+        VoiceRecorder (mic → Opus → Ogg), ImageActivity/MediaActivity + ViewerChrome
+        (popup viewers), Windows (every window on screen, for screenshots), DocsActivity
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
-  util/ Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net,
+  util/ Docs (changelog/roadmap), Dot, Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net,
         Palette (themes), ThemeInflater (recolors layouts), ThemeChrome (bars, window)
   util/anim/ Lottie, APNG and GIF players (one shared render thread), VideoLoop (GIF links)
 tools/make_icons.py   fetches Google Material Icons into res/drawable/mi_*.xml
+tools/make_update_json.py  writes the download page's update.json (read by the in-app updater)
 tools/make_launcher_icons.py  renders the alternate app icons into res/mipmap-*/
 ```

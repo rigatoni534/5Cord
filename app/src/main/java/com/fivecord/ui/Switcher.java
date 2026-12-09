@@ -137,11 +137,16 @@ public final class Switcher {
             }
         });
         fill.run();
+        android.graphics.drawable.GradientDrawable bg = BottomSheet.sheetBackground(act);
+        float r = 16 * act.getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r}); // drops down from the top: round the bottom
+        col.setBackground(bg);
+        col.setClipToOutline(true);
         dlg.setContentView(col);
         dlg.setCanceledOnTouchOutside(true);
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(0));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.TOP);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

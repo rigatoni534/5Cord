@@ -196,10 +196,12 @@ public final class ProfileSheet {
         }
         if (extra.getChildCount() > 0) body.addView(extra);
 
+        sv.setBackground(BottomSheet.sheetBackground(act));
+        sv.setClipToOutline(true);
         dialog.setContentView(sv);
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(com.fivecord.util.Palette.c(R.color.bg_dark)));
+            w.setBackgroundDrawable(new ColorDrawable(0));
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
         }
@@ -282,8 +284,8 @@ public final class ProfileSheet {
         rolesBox.addView(section("Roles"));
         FlowLayout flow = new FlowLayout(act);
         for (Role r : roles) {
-            TextView t = text("● " + r.name, 13, com.fivecord.util.Palette.get().text, false);
-            SpannableDot.color(t, r.color != 0 ? 0xFF000000 | r.color : com.fivecord.util.Palette.get().textMuted);
+            TextView t = text(com.fivecord.util.Dot.prefix(act, r.color != 0 ? 0xFF000000 | r.color : com.fivecord.util.Palette.get().textMuted, 9, r.name),
+                    13, com.fivecord.util.Palette.get().text, false);
             t.setBackground(com.fivecord.util.Palette.drawable(R.drawable.react_bg));
             t.setPadding(dp(8), dp(4), dp(8), dp(4));
             flow.addView(t);
@@ -347,12 +349,4 @@ public final class ProfileSheet {
         return b;
     }
 
-    /** Colours the leading "●" of a role chip with the role colour. */
-    private static final class SpannableDot {
-        static void color(TextView t, int c) {
-            android.text.SpannableString s = new android.text.SpannableString(t.getText());
-            s.setSpan(new android.text.style.ForegroundColorSpan(c), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            t.setText(s);
-        }
-    }
 }

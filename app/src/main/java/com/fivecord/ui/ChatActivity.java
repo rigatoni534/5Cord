@@ -212,6 +212,7 @@ public final class ChatActivity extends Activity {
         getActionBar().setDisplayHomeAsUpEnabled(true);
         getActionBar().setTitle(getIntent().getStringExtra(EXTRA_TITLE));
         updateSubtitle();
+        setupHeaderIcon();
 
         list = (ListView) findViewById(R.id.messages);
         status = (TextView) findViewById(R.id.status);
@@ -364,6 +365,10 @@ public final class ChatActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         if (editing == null && input != null) app.prefs.setDraft(channelId, input.getText().toString());
+        if (recorder != null) { // never send something by accident: leaving the chat throws the recording away
+            cancelVoice();
+            Toast.makeText(this, "Voice message discarded", Toast.LENGTH_SHORT).show();
+        }
         handler.removeCallbacks(slowTick);
         resumed = false;
         store.removeListener(listener);
@@ -401,7 +406,14 @@ public final class ChatActivity extends Activity {
         int bold = names.size() <= 3 ? text.lastIndexOf(names.size() == 1 ? " is typing" : " are typing") : 0;
         if (bold > 0) sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, bold, 0);
         typingBar.setText(sp);
-        typingBar.setVisibility(View.VISIBLE);
+        if (typingBar.getVisibility() != View.VISIBLE) {
+            final boolean bottom = atBottom();
+            typingBar.setVisibility(View.VISIBLE);
+            // the list just got shorter: keep the newest message in view
+            if (bottom) list.post(new Runnable() { @Override public void run() {
+                list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+            }});
+        }
         handler.postDelayed(typingTick, 1000); // drop names whose 10 s ran out
     }
 
@@ -705,6 +717,9 @@ public final class ChatActivity extends Activity {
 
     private final Store.Listener listener = new Store.Listener() {
         @Override public void onChannelCounts(String cid) { if (channelId.equals(cid)) updateSubtitle(); }
+        @Override public void onPresence(String userId) {
+            if (headerUser != null && (userId == null || userId.equals(headerUser))) updateHeaderIcon();
+        }
         @Override public void onPollVote(String cid, String mid, int answerId, String userId, boolean add) {
             if (!channelId.equals(cid)) return;
             int i = indexOf(mid);
@@ -1212,20 +1227,245 @@ public final class ChatActivity extends Activity {
         attach.setAlpha(on ? 1f : 0.35f);
     }
 
+    // ---- voice messages ------------------------------------------------------------------
+
+    /** Voice messages start from the + menu. */
+    private VoiceRecorder recorder;
+    private View voiceBar;
+    private TextView voiceTime;
+    private View voiceLevel;
+    private static final int REQ_MIC = 77;
+
+    private void startVoice() {
+        if (recorder != null) return;
+        if (slowmode() > 0 && slowLeft() > 0) {
+            Toast.makeText(this, "Slowmode is on. Wait " + ((slowLeft() + 999) / 1000) + " s", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        java.io.File dir = new java.io.File(getCacheDir(), "voice");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        recorder = new VoiceRecorder(new java.io.File(dir, "voice-message-" + System.currentTimeMillis() + ".ogg"), new VoiceRecorder.Listener() {
+            @Override public void onLevel(long ms, float level) {
+                if (voiceTime == null) return;
+                voiceTime.setText(AudioPlayer.fmt(ms));
+                ViewGroup.LayoutParams lp = voiceLevel.getLayoutParams();
+                lp.width = (int) (density * (4 + 60 * level));
+                voiceLevel.setLayoutParams(lp);
+            }
+            @Override public void onStopped(String error) {
+                if (error != null) {
+                    Toast.makeText(ChatActivity.this, "Recording failed: " + error, Toast.LENGTH_LONG).show();
+                    cancelVoice();
+                } else finishVoice(); // 10-minute limit reached
+            }
+        });
+        showVoiceBar(true);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        recorder.start();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_MIC && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoice();
+        else if (code == REQ_MIC) Toast.makeText(this, "5Cord needs the microphone to record voice messages", Toast.LENGTH_LONG).show();
+    }
+
+    private void showVoiceBar(boolean on) {
+        View inputRow = (View) input.getParent();
+        if (on && voiceBar == null) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setTag("voice_bar");
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setBackgroundColor(com.fivecord.util.Palette.get().bg);
+            int p = (int) (8 * density);
+            bar.setPadding(p * 2, p, p, p);
+            ImageView dot = new ImageView(this);
+            dot.setImageDrawable(com.fivecord.util.Icons.get(this, R.drawable.mi_fiber_manual_record, com.fivecord.util.Palette.get().danger, 18));
+            bar.addView(dot);
+            voiceTime = new TextView(this);
+            voiceTime.setText("0:00");
+            voiceTime.setTextColor(com.fivecord.util.Palette.get().textBright);
+            voiceTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            voiceTime.setPadding(p, 0, p, 0);
+            bar.addView(voiceTime);
+            voiceLevel = new View(this);
+            android.graphics.drawable.GradientDrawable lv = new android.graphics.drawable.GradientDrawable();
+            lv.setColor(com.fivecord.util.Palette.get().accent);
+            lv.setCornerRadius(3 * density);
+            voiceLevel.setBackground(lv);
+            bar.addView(voiceLevel, new LinearLayout.LayoutParams((int) (4 * density), (int) (6 * density)));
+            View spring = new View(this);
+            bar.addView(spring, new LinearLayout.LayoutParams(0, 1, 1));
+            ImageButton trash = new ImageButton(this);
+            trash.setTag("voice_cancel");
+            trash.setContentDescription("Delete recording");
+            trash.setBackground(null);
+            trash.setImageDrawable(com.fivecord.util.Icons.get(this, R.drawable.mi_delete, com.fivecord.util.Palette.get().textMuted, 26));
+            trash.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { cancelVoice(); } });
+            bar.addView(trash, new LinearLayout.LayoutParams((int) (52 * density), (int) (48 * density)));
+            ImageButton go = new ImageButton(this);
+            go.setTag("voice_send");
+            go.setContentDescription("Send voice message");
+            go.setBackground(null);
+            go.setImageDrawable(com.fivecord.util.Icons.get(this, R.drawable.mi_send, com.fivecord.util.Palette.get().accentLight, 26));
+            go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finishVoice(); } });
+            bar.addView(go, new LinearLayout.LayoutParams((int) (52 * density), (int) (48 * density)));
+            ViewGroup root = (ViewGroup) inputRow.getParent();
+            root.addView(bar, root.indexOfChild(inputRow), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, inputRow.getHeight() > 0 ? inputRow.getHeight() : ViewGroup.LayoutParams.WRAP_CONTENT));
+            voiceBar = bar;
+        }
+        if (voiceBar != null) voiceBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        inputRow.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
+    private void cancelVoice() {
+        VoiceRecorder r = recorder;
+        recorder = null;
+        if (r != null) r.cancel();
+        showVoiceBar(false);
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void finishVoice() {
+        final VoiceRecorder r = recorder;
+        recorder = null;
+        showVoiceBar(false);
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (r == null) return;
+        r.finish(new VoiceRecorder.Done() {
+            @Override public void done(VoiceRecorder.Result res) {
+                if (res == null) {
+                    Toast.makeText(ChatActivity.this, "Recording failed: " + r.error(), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (res.seconds < 0.5f) {
+                    //noinspection ResultOfMethodCallIgnored
+                    res.file.delete();
+                    Toast.makeText(ChatActivity.this, "Too short. Talk a little longer, then tap send.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (!isFinishing()) sendVoice(res);
+            }
+        });
+    }
+
+    /**
+     * Discord's voice message flow: ask for an upload slot (POST /attachments), PUT the Ogg file
+     * there, then post a message flagged IS_VOICE_MESSAGE with its length and waveform.
+     */
+    private void sendVoice(final VoiceRecorder.Result res) {
+        if (store.me == null) { Toast.makeText(this, "Still connecting, try again in a moment", Toast.LENGTH_SHORT).show(); return; }
+        if (!atLatest) loadInitial();
+        final Message local = new Message();
+        local.id = local.nonce = Snowflake.now();
+        local.channelId = channelId;
+        local.guildId = guildId;
+        local.author = store.me;
+        local.content = "";
+        local.pending = true;
+        local.referenced = replyTo;
+        local.flags = 1 << 13;
+        Attachment ph = new Attachment();
+        ph.filename = "Sending voice message…";
+        ph.contentType = "application/x-5cord-uploading";
+        ph.size = res.file.length();
+        local.attachments.add(ph);
+        messages.add(local);
+        adapter.notifyDataSetChanged();
+        list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+        empty.setVisibility(View.GONE);
+        final Message replyFor = replyTo;
+        setMode(null, null);
+        if (slowmode() > 0) { slowUntil.put(channelId, SystemClock.elapsedRealtime() + slowmode() * 1000L); updateSlowmode(); }
+        final Runnable failed = new Runnable() { @Override public void run() {
+            messages.remove(local);
+            adapter.notifyDataSetChanged();
+            slowUntil.remove(channelId);
+            updateSlowmode();
+            if (replyFor != null && replyTo == null) setMode(replyFor, null);
+        }};
+        try {
+            JSONObject req = new JSONObject().put("files", new JSONArray().put(new JSONObject()
+                    .put("filename", "voice-message.ogg").put("file_size", res.file.length()).put("id", "0").put("is_clip", false)));
+            app.api.post("/channels/" + channelId + "/attachments", req, new Api.Callback() {
+                @Override public void onResult(String body) {
+                    try {
+                        JSONObject slot = new JSONObject(body).getJSONArray("attachments").getJSONObject(0);
+                        final String uploaded = slot.getString("upload_filename");
+                        app.api.putFile(slot.getString("upload_url"), res.file, "audio/ogg", new Api.Callback() {
+                            @Override public void onResult(String b) { postVoice(local, res, uploaded, replyFor, failed); }
+                            @Override public void onError(ApiException e) {
+                                failed.run();
+                                Toast.makeText(ChatActivity.this, "Voice message not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    } catch (Exception e) {
+                        failed.run();
+                        Toast.makeText(ChatActivity.this, "Voice message not sent", Toast.LENGTH_LONG).show();
+                    }
+                }
+                @Override public void onError(ApiException e) {
+                    failed.run();
+                    Toast.makeText(ChatActivity.this, "Voice message not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception e) { failed.run(); }
+    }
+
+    private void postVoice(final Message local, final VoiceRecorder.Result res, String uploaded, Message replyFor, final Runnable failed) {
+        try {
+            JSONObject att = new JSONObject().put("id", "0").put("channel_id", channelId).put("filename", "voice-message.ogg")
+                    .put("uploaded_filename", uploaded).put("duration_secs", Math.round(res.seconds * 100) / 100.0)
+                    .put("waveform", res.waveform);
+            JSONObject body = new JSONObject().put("flags", 1 << 13).put("channel_id", channelId).put("content", "")
+                    .put("nonce", local.nonce).put("type", 0).put("sticker_ids", new JSONArray())
+                    .put("attachments", new JSONArray().put(att));
+            Message keep = replyTo;
+            replyTo = replyFor;
+            putReply(body);
+            replyTo = keep;
+            app.api.post("/channels/" + channelId + "/messages", body, new Api.Callback() {
+                @Override public void onResult(String r) {
+                    //noinspection ResultOfMethodCallIgnored
+                    res.file.delete();
+                    try {
+                        Message m = Message.parse(new JSONObject(r));
+                        int i = messages.indexOf(local);
+                        if (i >= 0) { if (indexOf(m.id) >= 0) messages.remove(i); else messages.set(i, m); }
+                        adapter.notifyDataSetChanged();
+                    } catch (Exception ignored) {}
+                }
+                @Override public void onError(ApiException e) {
+                    failed.run();
+                    Toast.makeText(ChatActivity.this, "Voice message not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception e) { failed.run(); }
+    }
+
     private long uploadLimit() { return store.hasNitro() ? 50L * 1024 * 1024 : ImagePrep.MAX_UPLOAD; }
 
     private void chooseAttachment() {
-        if (pending.size() + preparingCount >= MAX_FILES) {
-            Toast.makeText(this, "You can attach up to " + MAX_FILES + " files", Toast.LENGTH_SHORT).show();
-            return;
-        }
         final boolean hasCamera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager()) != null;
         BottomSheet sheet = new BottomSheet(this).title("Attach");
         sheet.add(R.drawable.mi_photo_library, "Photos & videos");
         if (hasCamera) sheet.add(R.drawable.mi_photo_camera, "Take photo");
         sheet.add(R.drawable.mi_insert_drive_file, "File");
+        // voice messages go out on their own, so only when nothing else is waiting to be sent
+        if (pending.isEmpty() && preparingCount == 0) sheet.add(R.drawable.mi_mic, "Voice message");
         sheet.show(new BottomSheet.OnPick() {
             @Override public void onPick(String it) {
+                if ("Voice message".equals(it)) { startVoice(); return; }
+                if (pending.size() + preparingCount >= MAX_FILES) {
+                    Toast.makeText(ChatActivity.this, "You can attach up to " + MAX_FILES + " files", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 if ("Take photo".equals(it)) takePhoto();
                 else pick("File".equals(it));
             }
@@ -1798,20 +2038,23 @@ public final class ChatActivity extends Activity {
                     String rn = store.displayName(guildId, m.referenced.author, m.referenced.nick);
                     String rc = Markdown.plain(m.referenced.content);
                     if (rc.length() == 0 && !m.referenced.attachments.isEmpty()) rc = "[attachment]";
-                    reply.setText("↪ @" + rn + ": " + rc);
+                    reply.setText("@" + rn + ": " + rc);
+                    replyIcon(reply, R.drawable.mi_reply);
                     final String refId = m.referenced.id;
                     reply.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View x) { if (refId != null) jumpTo(refId); }
                     });
                 } else {
-                    reply.setText("↪ Original message was deleted");
+                    reply.setText("Original message was deleted");
+                    replyIcon(reply, R.drawable.mi_reply);
                     reply.setOnClickListener(null);
                     reply.setClickable(false);
                 }
             } else if (m.interactionName != null && m.interactionUser != null) {
                 // a bot's answer to a slash command: "↪ Name used /command"
                 reply.setVisibility(View.VISIBLE);
-                reply.setText("↪ " + m.interactionUser + " used /" + m.interactionName);
+                reply.setText(m.interactionUser + " used /" + m.interactionName);
+                replyIcon(reply, R.drawable.mi_terminal);
                 reply.setOnClickListener(null);
                 reply.setClickable(false);
             } else reply.setVisibility(View.GONE);
@@ -1881,7 +2124,7 @@ public final class ChatActivity extends Activity {
                 for (int j = pos; j < messages.size() && hiddenBlocked(messages.get(j)); j++) run.add(messages.get(j).id);
                 reply.setVisibility(View.VISIBLE);
                 reply.setText(run.size() + (run.size() == 1 ? " blocked message" : " blocked messages") + " · Show");
-                com.fivecord.util.Icons.left(reply, R.drawable.mi_block, com.fivecord.util.Palette.get().textMuted, 14);
+                replyIcon(reply, R.drawable.mi_block);
                 reply.setTag("blocked_" + m.id);
                 reply.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View x) { shownBlocked.addAll(run); adapter.notifyDataSetChanged(); }
@@ -1889,11 +2132,92 @@ public final class ChatActivity extends Activity {
                 return v;
             }
             reply.setTag(null);
-            reply.setCompoundDrawables(null, null, null, null);
             if (showAvatars && avatar.getVisibility() == View.GONE) avatar.setVisibility(View.INVISIBLE);
             extras.bind(m, atts, (FlowLayout) v.findViewById(R.id.reactions));
             return v;
         }
+    }
+
+    /** The small icon in front of a reply / command / blocked line (a picture, not a text arrow). */
+    private void replyIcon(TextView t, int res) {
+        com.fivecord.util.Icons.left(t, res, com.fivecord.util.Palette.get().textMuted, 15);
+        t.setCompoundDrawablePadding((int) (5 * density));
+    }
+
+    // ---- top bar picture (DMs and group DMs) ----------------------------------------------
+
+    /** The DM's other person (for the status dot), or null. */
+    private String headerUser;
+    private android.graphics.drawable.Drawable headerPic;
+
+    /** Receives the loaded (round) picture and puts it in the top bar. */
+    private final class HeaderSink extends ImageView {
+        HeaderSink() { super(ChatActivity.this); }
+        @Override public void setImageDrawable(android.graphics.drawable.Drawable d) {
+            super.setImageDrawable(d);
+            if (d != null) { headerPic = d; updateHeaderIcon(); }
+        }
+    }
+
+    private HeaderSink headerSink;
+
+    /** DMs show the person's picture with their status dot; group DMs show the group picture, like Discord. */
+    private void setupHeaderIcon() {
+        Channel c = store.channel(channelId);
+        if (c == null || !c.isPrivate()) return;
+        int px = (int) (32 * density);
+        headerSink = new HeaderSink();
+        headerSink.setTag("header_pic");
+        if (c.type == Channel.DM && !c.recipients.isEmpty()) {
+            User u = c.recipients.get(0);
+            headerUser = u.id;
+            app.images.load(headerSink, u.avatarOrDefault(64), px, px, true);
+        } else if (c.icon != null) {
+            app.images.load(headerSink, User.cdn + "/channel-icons/" + c.id + "/" + c.icon + ".png?size=64", px, px, true);
+        } else if (!c.recipients.isEmpty()) {
+            List<String> urls = new ArrayList<>();
+            for (User u : c.recipients) urls.add(u.avatarOrDefault(64));
+            app.images.loadCollage(headerSink, urls, px);
+        } else return;
+        if (headerPic == null) {
+            headerPic = com.fivecord.util.Dot.drawable(this, com.fivecord.util.Palette.get().bgDarker, 32);
+            updateHeaderIcon();
+        }
+    }
+
+    /** Test hook: what's shown as the top bar picture. */
+    public android.graphics.drawable.Drawable headerIcon;
+
+    private void updateHeaderIcon() {
+        if (headerPic == null || getActionBar() == null) return;
+        int px = (int) (32 * density);
+        android.graphics.drawable.Drawable pic = headerPic.mutate();
+        java.util.List<android.graphics.drawable.Drawable> layers = new ArrayList<>();
+        layers.add(pic);
+        if (headerUser != null) {
+            String st = store.presence(headerUser);
+            if (st != null && !"offline".equals(st) && !"invisible".equals(st)) {
+                int ring = com.fivecord.util.Palette.get().appBar;
+                android.graphics.drawable.GradientDrawable dot = com.fivecord.util.Dot.drawable(this, MembersActivity.statusColor(st), 12);
+                dot.setStroke((int) (2 * density), ring);
+                layers.add(dot);
+            }
+        }
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(layers.toArray(new android.graphics.drawable.Drawable[0]));
+        ld.setLayerInset(0, 0, 0, 0, 0);
+        if (layers.size() > 1) {
+            int d = (int) (12 * density);
+            ld.setLayerInset(1, px - d, px - d, 0, 0);
+        }
+        android.graphics.drawable.Drawable sized = new android.graphics.drawable.InsetDrawable(ld, 0) {
+            @Override public int getIntrinsicWidth() { return (int) (32 * density); }
+            @Override public int getIntrinsicHeight() { return (int) (32 * density); }
+        };
+        headerIcon = sized;
+        com.fivecord.util.ThemeChrome.keepColors.put(sized, Boolean.TRUE);
+        getActionBar().setDisplayShowHomeEnabled(true);
+        getActionBar().setDisplayUseLogoEnabled(false);
+        getActionBar().setIcon(sized);
     }
 
     /** Blocked people's messages I've chosen to see (this app run). */

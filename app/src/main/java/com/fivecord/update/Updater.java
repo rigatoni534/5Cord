@@ -30,10 +30,9 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 /**
- * In-app updater backed by GitHub Releases of BuildConfig.UPDATE_REPO.
- * Picks the first *.apk asset of the latest release, checks its SHA-256
- * (when GitHub provides one), package name, version and signing key, then
- * hands it to the system installer.
+ * In-app updater. Reads update.json from the download page (BuildConfig.UPDATE_URL), falling
+ * back to GitHub Releases of BuildConfig.UPDATE_REPO. Checks the APK's SHA-256, package name,
+ * version and signing key, then hands it to the system installer.
  */
 public final class Updater {
     private static final long AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000;
@@ -66,20 +65,27 @@ public final class Updater {
         new Thread(new Runnable() { @Override public void run() {
             Release r = null;
             String err = null;
+            // 1) the download page's update.json (published with every build: no GitHub release needed)
             try {
+                Response resp = Http.client(a).newCall(new Request.Builder().url(BuildConfig.UPDATE_URL)
+                        .header("Cache-Control", "no-cache").build()).execute();
+                String body = resp.body() != null ? resp.body().string() : "";
+                if (resp.isSuccessful()) r = parsePage(new JSONObject(body));
+                else err = "The download page returned HTTP " + resp.code();
+            } catch (Exception e) {
+                err = "Update check failed: " + e.getMessage();
+            }
+            // 2) GitHub Releases, if anyone publishes one
+            if (r == null) try {
                 Response resp = Http.client(a).newCall(new Request.Builder()
                         .url("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases/latest")
                         .header("Accept", "application/vnd.github+json")
                         .header("Cache-Control", "no-cache")
                         .build()).execute();
                 String body = resp.body() != null ? resp.body().string() : "";
-                if (resp.code() == 404) err = "No releases have been published yet.";
-                else if (!resp.isSuccessful()) err = "GitHub returned HTTP " + resp.code();
-                else r = parse(new JSONObject(body));
-                app.prefs.setLastUpdateCheck(System.currentTimeMillis());
-            } catch (Exception e) {
-                err = "Update check failed: " + e.getMessage();
-            }
+                if (resp.isSuccessful()) { r = parse(new JSONObject(body)); err = null; }
+            } catch (Exception ignored) {}
+            app.prefs.setLastUpdateCheck(System.currentTimeMillis());
             final Release fr = r;
             final String fe = err;
             a.runOnUiThread(new Runnable() { @Override public void run() {
@@ -96,6 +102,24 @@ public final class Updater {
                 offer(a, fr);
             }});
         }}, "update-check").start();
+    }
+
+    /** update.json: {"version", "versionCode", "apk", "sha256", "size", "notes"}. */
+    static Release parsePage(JSONObject o) {
+        Release r = new Release();
+        r.version = o.optString("version", "0");
+        r.notes = o.optString("notes", "");
+        String apk = o.optString("apk", null);
+        if (apk != null && !apk.startsWith("http")) {
+            String base = BuildConfig.UPDATE_URL.substring(0, BuildConfig.UPDATE_URL.lastIndexOf('/') + 1);
+            apk = base + apk;
+        }
+        r.apkUrl = apk;
+        r.sha256 = o.optString("sha256", null);
+        if (r.sha256 != null) r.sha256 = r.sha256.toLowerCase(java.util.Locale.ROOT);
+        r.size = o.optLong("size", 0);
+        r.htmlUrl = o.optString("page", null);
+        return r;
     }
 
     static Release parse(JSONObject o) {
