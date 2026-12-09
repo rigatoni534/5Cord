@@ -1,0 +1,9 @@
+{
+  "version": "3.4.0",
+  "versionCode": 8,
+  "apk": "5Cord.apk",
+  "sha256": "e6e953c86984dbca6359ab9e430383521f769af7382725bccf26525613008e91",
+  "size": 1608799,
+  "notes": "- Send voice messages. Tap +, then Voice message. Talk, then tap send (or the bin to throw it away). 5Cord encodes Discord's Ogg Opus format itself, since Android 5 can't.\n- Videos play in the chat. Video attachments show their first frame with a play button and open in a player with sound and play/pause/seek.\n- Pictures open as a popup over the chat: pinch to zoom, swipe up or down to close, tap to hide the bar. Save, share or open the original from the bar.\n- Nicer popups: menus, sheets and dialogs have rounded corners and animate in.\n- DMs show who you're talking to in the top bar: their profile picture with a status dot. Group DMs show the group's picture.\n- The floating screenshot button stays above menus and popups, so you can screenshot any of them. If a password, your token, your login email or a 2FA code is on screen, 5Cord asks before taking it.\n- GIF search uses KLIPY now, like Discord (Tenor shut down in June 2026).\n- Icons instead of symbols: replies, slash commands, blocked messages, the emoji picker tabs, status and role dots and warnings use real icons. Emoji are only for emoji.\n- The typing indicator no longer covers the newest message; the messages move up while it's showing.\n- What's new and Roadmap pages in Settings → About, and this list pops up once after each update.\n- Updates come from the download page, so no GitHub release is needed.",
+  "page": "https://rigatoni534.github.io/5Cord/"
+}
