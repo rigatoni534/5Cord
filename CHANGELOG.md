@@ -3,6 +3,14 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.9.2
+*December 9, 2026*
+- **Smoother screen shares and cameras.** When a bit of video gets lost on the way, 5Cord now asks for just the missing pieces again (like Discord's own apps do) instead of throwing the picture away and waiting for a whole new one. That was what made streams stall and crawl.
+- **No more smeared, blocky pictures.** If a frame does get lost for good, 5Cord now holds the last clean picture until the next full one arrives, instead of drawing the broken frames that follow.
+- Pictures go on screen as soon as the phone has decoded them (they could wait up to a tenth of a second before).
+- 5Cord understands the filler data Discord sometimes mixes into video. That data could corrupt pictures and set off needless requests for new ones.
+- Your own camera also answers Discord's requests for lost pieces, so people watching you see fewer glitches.
+
 ## 3.9.1
 *December 9, 2026*
 - **No more Smurf camera.** Some phones' video encoders (the Galaxy S4's included) read the colours in the opposite order from what Android documents, so your camera came out blue for everyone else. 5Cord now checks your phone's encoder the first time you turn the camera on (a split-second test picture) and feeds it the colours the way it actually wants them.

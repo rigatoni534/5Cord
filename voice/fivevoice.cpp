@@ -59,6 +59,10 @@ const uint8_t PT_RTX = 104;
 const size_t VIDEO_MAX_PAYLOAD = 1100;  // per RTP packet, so packets stay well under 1280 bytes
 const int VRING = 1024;                 // video packets kept per source while frames assemble
 const size_t VQUEUE_MAX = 12;           // assembled frames waiting for the Java decoder
+const int GAP_WAIT_MS = 300;            // how long a hole may wait for a retransmission (NACK/RTX)
+const int NACK_RETRY_MS = 90;           // ask again for a packet still missing after this long
+const int NACK_TRIES = 3;
+const int VHISTORY = 1024;              // sent video packets kept for retransmission
 const uint8_t EXT_TWCC = 5, EXT_CVO = 4;  // one-byte RTP header extension ids Discord uses
 const uint8_t SILENCE[3] = {0xF8, 0xFF, 0xFE};
 
@@ -119,6 +123,7 @@ struct Source {
 // A received video packet, waiting for the rest of its frame.
 struct VPkt {
     bool full = false;
+    bool pad = false;             // padding only: takes a sequence number, carries no video
     uint16_t seq = 0;
     uint32_t ts = 0;
     bool marker = false;
@@ -136,6 +141,22 @@ struct VSource {
     int64_t lastPli = 0;
     int64_t gapSince = 0;
     int rotation = 0;             // from the video-orientation extension (CVO), degrees
+    bool haveMax = false;         // maxSeq = the newest sequence number seen
+    uint16_t maxSeq = 0;
+    uint16_t nackSeq[VRING] = {}; // per slot: which missing packet we asked for, when, how often
+    int64_t nackAt[VRING] = {};
+    uint8_t nackTries[VRING] = {};
+};
+
+// A video packet we sent, kept so a NACK can be answered with an RTX copy.
+struct SentPkt {
+    bool used = false;
+    uint16_t seq = 0;
+    uint32_t ts = 0;
+    bool marker = false;
+    int cvo = 0;
+    int64_t resentAt = 0;
+    std::vector<uint8_t> payload;
 };
 
 struct VFrame {
@@ -185,7 +206,12 @@ struct Engine {
 
     // video out (under sendMu)
     uint32_t vssrc = 0;
-    uint16_t vseq = 0, twcc = 0;
+    std::atomic<uint32_t> vrtx{0};
+    uint16_t vseq = 0, rtxSeq = 0;
+    std::atomic<uint16_t> twcc{0};        // shared by first sends and retransmissions
+    std::mutex histMu;
+    SentPkt history[VHISTORY];
+    std::atomic<int> nacksIn{0}, rtxSent{0};
     uint32_t vPackets = 0, vOctets = 0;
     int64_t lastSr = 0;
     std::vector<uint8_t> vbuf;
@@ -199,7 +225,8 @@ struct Engine {
     std::deque<VFrame> vq;
     bool vqClosed = false;
     std::atomic<int> vFramesIn{0}, vFramesDropped{0}, plisSent{0};
-    std::atomic<int> vPacketsIn{0}, vDaveFails{0};
+    std::atomic<int> vPacketsIn{0}, vDaveFails{0}, nacksSent{0}, rtxIn{0};
+    std::map<uint32_t, uint32_t> rtxOf;   // someone's RTX ssrc -> their video ssrc (under mu)
 
     ~Engine() {
         running = false;
@@ -279,7 +306,32 @@ struct Engine {
     // video orientation) + payload. head is the FU-A indicator/header (or nothing).
     void sendVideoPacket(const uint8_t* head, size_t hlen, const uint8_t* p, size_t n, bool marker,
                          uint32_t rtpTs, int cvo) {
-        uint8_t body[VIDEO_MAX_PAYLOAD + 16];
+        uint16_t seq = vseq++;
+        {
+            std::lock_guard<std::mutex> g(histMu);
+            SentPkt& h = history[seq % VHISTORY];
+            h.used = true;
+            h.seq = seq;
+            h.ts = rtpTs;
+            h.marker = marker;
+            h.cvo = cvo;
+            h.resentAt = 0;
+            h.payload.assign(head, head + hlen);
+            h.payload.insert(h.payload.end(), p, p + n);
+        }
+        if (sealVideo(PT_H264, vssrc, seq, nullptr, 0, head, hlen, p, n, marker, rtpTs, cvo)) {
+            vPackets++;
+            vOctets += (uint32_t) (hlen + n);
+            vSent++;
+        }
+    }
+
+    // RTP + extensions (TWCC, CVO) + [prefix] + head + payload, sealed and sent.
+    bool sealVideo(uint8_t pt, uint32_t ssrc_, uint16_t seq, const uint8_t* pre, size_t prelen,
+                   const uint8_t* head, size_t hlen, const uint8_t* p, size_t n, bool marker,
+                   uint32_t rtpTs, int cvo) {
+        uint8_t body[VIDEO_MAX_PAYLOAD + 32];
+        if (prelen + hlen + n + 16 > sizeof(body)) return false;
         size_t b = 0;
         uint16_t tw = twcc++;
         body[b++] = (uint8_t) (EXT_TWCC << 4 | 1);
@@ -289,23 +341,83 @@ struct Engine {
         body[b++] = (uint8_t) cvo;
         while (b % 4) body[b++] = 0;
         size_t extWords = b / 4;
-        memcpy(body + b, head, hlen);
-        b += hlen;
-        memcpy(body + b, p, n);
-        b += n;
+        if (prelen) { memcpy(body + b, pre, prelen); b += prelen; }
+        if (hlen) { memcpy(body + b, head, hlen); b += hlen; }
+        if (n) { memcpy(body + b, p, n); b += n; }
         uint8_t pkt[1400];
         pkt[0] = 0x90;                                        // V=2, X=1
-        pkt[1] = (uint8_t) ((marker ? 0x80 : 0) | PT_H264);
-        put16(pkt + 2, vseq++);
+        pkt[1] = (uint8_t) ((marker ? 0x80 : 0) | pt);
+        put16(pkt + 2, seq);
         put32(pkt + 4, rtpTs);
-        put32(pkt + 8, vssrc);
+        put32(pkt + 8, ssrc_);
         pkt[12] = 0xBE; pkt[13] = 0xDE;
         put16(pkt + 14, (uint16_t) extWords);
-        if (sealAndSend(pkt, sizeof(pkt), 16, body, b)) {
-            vPackets++;
-            vOctets += (uint32_t) (hlen + n);
-            vSent++;
+        return sealAndSend(pkt, sizeof(pkt), 16, body, b);
+    }
+
+    // A NACK for one of our packets: send it again on the RTX stream (RFC 4588).
+    void resend(uint16_t seq) {
+        if (!vrtx) return;
+        SentPkt c;
+        {
+            std::lock_guard<std::mutex> g(histMu);
+            SentPkt& h = history[seq % VHISTORY];
+            if (!h.used || h.seq != seq) return;              // too old
+            int64_t now = nowMs();
+            if (h.resentAt && now - h.resentAt < 40) return;  // just did
+            h.resentAt = now;
+            c = h;
         }
+        uint8_t osn[2] = {(uint8_t) (seq >> 8), (uint8_t) seq};
+        uint16_t rs;
+        { std::lock_guard<std::mutex> g(histMu); rs = rtxSeq++; }
+        if (sealVideo(PT_RTX, vrtx, rs, osn, 2, nullptr, 0, c.payload.data(), c.payload.size(),
+                      c.marker, c.ts, c.cvo)) rtxSent++;
+    }
+
+    // Generic NACK (RFC 4585) for the listed sequence numbers of `media`.
+    void sendNack(uint32_t media, const std::vector<uint16_t>& lost) {
+        size_t i = 0;
+        while (i < lost.size()) {
+            uint8_t pkt[1400], body[4 + 4 * 64];
+            size_t b = 0;
+            put32(body, media);
+            b = 4;
+            while (i < lost.size() && b < sizeof(body)) {
+                uint16_t pid = lost[i++];
+                uint16_t blp = 0;
+                while (i < lost.size()) {
+                    int d = (uint16_t) (lost[i] - pid);
+                    if (d < 1 || d > 16) break;
+                    blp |= (uint16_t) (1 << (d - 1));
+                    i++;
+                }
+                put16(body + b, pid);
+                put16(body + b + 2, blp);
+                b += 4;
+            }
+            pkt[0] = 0x81; pkt[1] = 205; put16(pkt + 2, (uint16_t) (1 + b / 4)); put32(pkt + 4, ssrc);
+            if (sealAndSend(pkt, sizeof(pkt), 8, body, b)) nacksSent++;
+        }
+    }
+
+    // Ask for whatever is missing in [from, to) that we haven't just asked for. Called with mu held.
+    void nackMissing(VSource* v, uint16_t from, uint16_t to) {
+        int span = (uint16_t) (to - from);
+        if (span <= 0 || span > 256) return;
+        int64_t now = nowMs();
+        std::vector<uint16_t> lost;
+        for (uint16_t q = from; q != to; q++) {
+            VPkt& p = v->ring[q % VRING];
+            if (p.full && p.seq == q) continue;
+            int i = q % VRING;
+            if (v->nackSeq[i] != q || !v->nackAt[i]) { v->nackSeq[i] = q; v->nackTries[i] = 0; v->nackAt[i] = 0; }
+            if (v->nackTries[i] >= NACK_TRIES || (v->nackAt[i] && now - v->nackAt[i] < NACK_RETRY_MS)) continue;
+            v->nackAt[i] = now;
+            v->nackTries[i]++;
+            lost.push_back(q);
+        }
+        if (!lost.empty()) sendNack(v->ssrc, lost);
     }
 
     // A whole encoded frame (Annex B): DAVE-encrypt it, then packetize NAL by NAL.
@@ -403,6 +515,14 @@ struct Engine {
             uint32_t media = bodyLen >= 4 ? get32(body) : 0;
             if (pt == 206 && fmt == 1 && media == vssrc && vssrc) { keyWanted = true; keyRequestsIn++; }
             if (pt == 206 && fmt == 4 && bodyLen >= 8 && get32(body + 4) == vssrc && vssrc) { keyWanted = true; keyRequestsIn++; }
+            if (pt == 205 && fmt == 1 && media == vssrc && vssrc) {
+                for (size_t f = 4; f + 4 <= bodyLen; f += 4) {
+                    uint16_t pid = get16(body + f), blp = get16(body + f + 2);
+                    nacksIn++;
+                    resend(pid);
+                    for (int k = 0; k < 16; k++) if (blp & (1 << k)) resend((uint16_t) (pid + k + 1));
+                }
+            }
             at += bodyLen;
             if (plen - at < 8) break;
             hdr = plain + at;
@@ -449,14 +569,20 @@ struct Engine {
             }
             uint16_t s = (uint16_t) (v->lastSeq + 1);
             VPkt& head = v->ring[s % VRING];
+            if (head.full && head.seq == s && head.pad) {      // padding between frames: step over it
+                head.full = false;
+                head.pad = false;
+                v->lastSeq = s;
+                continue;
+            }
             if (!head.full || head.seq != s) {
-                // A gap where the next frame should start. Wait a little for reordering, then
-                // resynchronise on the next keyframe (asking for one).
-                bool later = false;
-                for (auto& p : v->ring) if (p.full && (int16_t) (p.seq - s) > 0) { later = true; break; }
+                // A gap where the next frame should start. Ask for the missing packets again and
+                // wait a little for them (or reordering); then resynchronise on a keyframe.
+                bool later = v->haveMax && (int16_t) (v->maxSeq - s) > 0;
                 if (!later) { v->gapSince = 0; return; }
+                nackMissing(v, s, v->maxSeq);
                 if (!v->gapSince) v->gapSince = now;
-                if (now - v->gapSince < 150) return;
+                if (now - v->gapSince < GAP_WAIT_MS) return;
                 v->gapSince = 0;
                 dropBefore(v, s, true);
                 continue;
@@ -468,17 +594,17 @@ struct Engine {
             for (int k = 0; k < VRING / 2; k++) {
                 VPkt& p = v->ring[e % VRING];
                 if (!p.full || p.seq != e) break;
-                if (p.ts != fts) { complete = true; e--; break; }   // next frame began without a marker
+                if (p.pad || p.ts != fts) { complete = true; e--; break; }   // next frame began without a marker
                 if (p.marker) { complete = true; break; }
                 e++;
             }
             if (!complete) {
-                // Missing piece inside the frame; give it the same reordering grace.
-                bool later = false;
-                for (auto& p : v->ring) if (p.full && (int16_t) (p.seq - e) > 0) { later = true; break; }
+                // Missing piece inside the frame: ask for it again and give it the same grace.
+                bool later = v->haveMax && (int16_t) (v->maxSeq - e) > 0;
                 if (!later) return;
+                nackMissing(v, e, v->maxSeq);
                 if (!v->gapSince) v->gapSince = now;
-                if (now - v->gapSince < 150) return;
+                if (now - v->gapSince < GAP_WAIT_MS) return;
                 v->gapSince = 0;
                 dropBefore(v, (uint16_t) (e + 1), true);
                 continue;
@@ -493,7 +619,7 @@ struct Engine {
     void dropBefore(VSource* v, uint16_t upTo, bool lost) {
         for (uint16_t q = (uint16_t) (v->lastSeq + 1); q != upTo; q++) {
             VPkt& p = v->ring[q % VRING];
-            if (p.full && p.seq == q) { p.full = false; p.data.clear(); }
+            if (p.full && p.seq == q) { p.full = false; p.pad = false; p.data.clear(); }
         }
         vFramesDropped++;
         v->haveLast = false;
@@ -588,12 +714,18 @@ struct Engine {
         vqCv.notify_one();
     }
 
-    void onVideoPacket(const uint8_t* buf, size_t hdr, bool ext, const uint8_t* plain, size_t plen, size_t skip) {
+    void onVideoPacket(const uint8_t* buf, size_t hdr, bool ext, const uint8_t* plain, size_t plen, size_t skip,
+                       bool rtx) {
         uint16_t pseq = get16(buf + 2);
         uint32_t pts = get32(buf + 4);
         uint32_t pssrc = get32(buf + 8);
-        vPacketsIn++;
         bool marker = buf[1] & 0x80;
+        size_t off = skip;
+        if (rtx) {
+            if (plen < skip + 2) return;                             // a padding-only probe
+            pseq = get16(plain + skip);                              // the original sequence number
+            off += 2;
+        }
         int cvo = -1;
         if (ext && skip && get16(buf + hdr - 4) == 0xBEDE) {         // one-byte extensions
             for (size_t i = 0; i < skip;) {
@@ -606,20 +738,37 @@ struct Engine {
             }
         }
         std::lock_guard<std::mutex> g(mu);
+        if (rtx) {
+            auto r = rtxOf.find(pssrc);
+            if (r != rtxOf.end()) pssrc = r->second;
+            else if (vsources.count(pssrc - 1)) pssrc = pssrc - 1;  // Discord's default: rtx = ssrc + 1
+            else return;
+            rtxIn++;
+        } else {
+            vPacketsIn++;
+        }
         VSource* v = vsource(pssrc);
         if (v->haveLast) {
             int16_t d = (int16_t) (pseq - v->lastSeq);
             if (d <= 0) return;                                      // late: that frame has gone
-            if (d > VRING / 2) dropBefore(v, pseq, true);            // far ahead: lost track
+            if (d > VRING / 2) { dropBefore(v, pseq, true); v->haveMax = false; }   // far ahead: lost track
         }
         VPkt& p = v->ring[pseq % VRING];
+        if (p.full && p.seq == pseq) return;                         // a copy we already have
+        if (!v->haveMax || (int16_t) (pseq - v->maxSeq) > 0) {
+            // Newest so far. Anything skipped over is probably lost: ask for it straight away.
+            if (v->haveMax && (uint16_t) (pseq - v->maxSeq) > 1) nackMissing(v, (uint16_t) (v->maxSeq + 1), pseq);
+            v->maxSeq = pseq;
+            v->haveMax = true;
+        }
         p.full = true;
+        p.pad = plen == off;
         p.seq = pseq;
         p.ts = pts;
         p.marker = marker;
         p.cvo = cvo;
         p.at = nowMs();
-        p.data.assign(plain + skip, plain + plen);
+        p.data.assign(plain + off, plain + plen);
         assemble(v);
     }
 
@@ -637,7 +786,7 @@ struct Engine {
             if (n < 12 + 4 + 16 || (buf[0] >> 6) != 2) continue;
             if (buf[1] >= 192 && buf[1] <= 223) { onRtcp(buf, (size_t) n); continue; }
             int pt = buf[1] & 0x7F;
-            if (pt != PT_OPUS && pt != PT_H264) continue;             // RTX and anything else
+            if (pt != PT_OPUS && pt != PT_H264 && pt != PT_RTX) continue;   // probes and anything else
             int cc = buf[0] & 0x0F;
             bool ext = buf[0] & 0x10;
             size_t hdr = 12 + 4 * cc + (ext ? 4 : 0);
@@ -651,8 +800,13 @@ struct Engine {
                                    buf + hdr, n - 4 - hdr, buf, hdr)) { dropped++; continue; }
             size_t skip = 0;
             if (ext) skip = 4 * (size_t) get16(buf + hdr - 2);   // extension body is encrypted
+            if (buf[0] & 0x20) {                                  // RTP padding: count in the last byte
+                size_t pad = plen ? plain[plen - 1] : 0;
+                if (pad == 0 || pad > plen - skip) continue;
+                plen -= pad;
+            }
+            if (pt == PT_H264 || pt == PT_RTX) { if (skip <= plen) onVideoPacket(buf, hdr, ext, plain, plen, skip, pt == PT_RTX); continue; }
             if (skip >= plen) continue;
-            if (pt == PT_H264) { onVideoPacket(buf, hdr, ext, plain, plen, skip); continue; }
             const uint8_t* opus = plain + skip;
             size_t olen = plen - skip;
 
@@ -1059,6 +1213,19 @@ JNI(jintArray, mediaSpeaking)(JNIEnv* env, jclass, jlong m) {
 // ---------------------------------------------------------------- video
 
 // Our video stream (from Ready): ssrc for packets, and DAVE frames as H.264.
+// RTX streams: for our own video ssrc, the ssrc to answer NACKs on; for someone else's, where
+// their retransmissions come from.
+JNI(void, mediaVideoRtx)(JNIEnv*, jclass, jlong m, jint rtx, jint ssrc) {
+    Engine* e = E(m);
+    if (!rtx || !ssrc) return;
+    {
+        std::lock_guard<std::mutex> g(e->sendMu);
+        if ((uint32_t) ssrc == e->vssrc) { e->vrtx = (uint32_t) rtx; return; }
+    }
+    std::lock_guard<std::mutex> g(e->mu);
+    e->rtxOf[(uint32_t) rtx] = (uint32_t) ssrc;
+}
+
 JNI(void, mediaVideoSetup)(JNIEnv*, jclass, jlong m, jint vssrc) {
     Engine* e = E(m);
     std::lock_guard<std::mutex> g(e->sendMu);
@@ -1120,10 +1287,11 @@ JNI(jbyteArray, mediaVideoNext)(JNIEnv* env, jclass, jlong m, jint timeoutMs) {
 // [frames in, frames dropped, PLIs sent, keyframe requests received, video packets sent]
 JNI(jintArray, mediaVideoStats)(JNIEnv* env, jclass, jlong m) {
     Engine* e = E(m);
-    jint v[7] = {e->vFramesIn.load(), e->vFramesDropped.load(), e->plisSent.load(),
-                 e->keyRequestsIn.load(), e->vSent.load(), e->vPacketsIn.load(), e->vDaveFails.load()};
-    jintArray a = env->NewIntArray(7);
-    env->SetIntArrayRegion(a, 0, 7, v);
+    jint v[11] = {e->vFramesIn.load(), e->vFramesDropped.load(), e->plisSent.load(),
+                  e->keyRequestsIn.load(), e->vSent.load(), e->vPacketsIn.load(), e->vDaveFails.load(),
+                  e->nacksSent.load(), e->rtxIn.load(), e->nacksIn.load(), e->rtxSent.load()};
+    jintArray a = env->NewIntArray(11);
+    env->SetIntArrayRegion(a, 0, 11, v);
     return a;
 }
 

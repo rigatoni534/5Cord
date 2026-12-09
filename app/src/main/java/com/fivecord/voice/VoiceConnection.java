@@ -447,6 +447,7 @@ public final class VoiceConnection {
         String vc = d.optString("video_codec", "H264");
         if (videoSsrc != 0 && "H264".equalsIgnoreCase(vc)) {
             VoiceNative.mediaVideoSetup(media, videoSsrc);
+            VoiceNative.mediaVideoRtx(media, rtxSsrc, videoSsrc);     // answer NACKs with RTX copies
             videoReady = true;
         }
         // A viewer has no mic, but the server wants one Speaking before it sends us anything.
@@ -483,6 +484,10 @@ public final class VoiceConnection {
             JSONObject so = streams.optJSONObject(i);
             if (so == null || so.optLong("ssrc") == 0) continue;
             if (so.optBoolean("active", true)) { anyActive = true; ids.add((int) so.optLong("ssrc")); }
+            // Where their retransmissions (RTX) come from, so lost packets can be asked for again.
+            if (so.optLong("rtx_ssrc") != 0 && media != 0) {
+                VoiceNative.mediaVideoRtx(media, (int) so.optLong("rtx_ssrc"), (int) so.optLong("ssrc"));
+            }
         }
         int vs = (int) d.optLong("video_ssrc");
         if (vs != 0 && (streams == null || streams.length() == 0 || anyActive)) ids.add(vs);

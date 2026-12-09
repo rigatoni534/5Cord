@@ -71,6 +71,9 @@ public final class VoiceNative {
     public static native byte[] mediaVideoNext(long m, int timeoutMs);
     public static native void mediaVideoClose(long m);
     /** [frames in, frames dropped, PLIs sent, keyframe requests in, packets sent] */
+    /** [framesIn, dropped, plisSent, keyReqsIn, packetsSent, packetsIn, daveFails, nacksSent, rtxIn, nacksIn, rtxSent] */
     public static native int[] mediaVideoStats(long m);
+    /** RTX: for our own video ssrc, where to resend on NACK; for someone else's, where their resends come from. */
+    public static native void mediaVideoRtx(long m, int rtx, int ssrc);
     public static native void mediaVideoForget(long m, int ssrc);
 }

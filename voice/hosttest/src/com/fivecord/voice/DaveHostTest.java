@@ -60,9 +60,11 @@ public final class DaveHostTest {
         final DatagramSocket sock;
         final Map<Integer, SocketAddress> peers = new ConcurrentHashMap<>();
         final AtomicInteger daveFrames = new AtomicInteger(), plainFrames = new AtomicInteger(), badAead = new AtomicInteger(),
-                videoPackets = new AtomicInteger(), rtcpPackets = new AtomicInteger();
+                videoPackets = new AtomicInteger(), rtcpPackets = new AtomicInteger(), rtxPackets = new AtomicInteger();
         /** Count down video packets; the one that reaches 0 is dropped. */
         volatile int dropVideo;
+        /** Lose every retransmission (RTX), so only a keyframe can repair a loss. */
+        volatile boolean dropRtx;
         /** rtpsize AEAD: RTP authenticates header + CSRCs + extension preamble; RTCP its 8-byte header. */
         boolean aeadOk(byte[] b, int n, boolean rtcp) {
             try {
@@ -108,8 +110,11 @@ public final class DaveHostTest {
                     else if ((buf[1] & 0x7F) == 103) {
                         videoPackets.incrementAndGet();
                         if (dropVideo > 0 && --dropVideo == 0) continue;     // lose this one
+                    } else if ((buf[1] & 0x7F) == 104) {
+                        rtxPackets.incrementAndGet();
+                        if (dropRtx) continue;
                     } else inspect(buf, n);
-                    if (rtcp || (buf[1] & 0x7F) == 103) {
+                    if (rtcp || (buf[1] & 0x7F) == 103 || (buf[1] & 0x7F) == 104) {
                         if (!aeadOk(buf, n, rtcp)) badAead.incrementAndGet();
                     }
                     for (Map.Entry<Integer, SocketAddress> e : peers.entrySet()) {
@@ -239,7 +244,8 @@ public final class DaveHostTest {
     static void video(Relay relay, Client a, Client b) throws Exception {
         final int VSSRC = 0x33333333;
         VoiceNative.mediaVideoSetup(a.media, VSSRC);
-        VoiceNative.mediaSsrc(b.media, VSSRC, A);
+        VoiceNative.mediaVideoRtx(a.media, VSSRC + 1, VSSRC);   // A answers NACKs on ssrc + 1
+        VoiceNative.mediaSsrc(b.media, VSSRC, A);               // B finds the RTX stream by the +1 rule
         byte[] sps = {0, 0, 0, 1, 0x67, 0x42, (byte) 0xC0, 0x1F, (byte) 0x8C, 0x68, 0x14, 0x19, 0x60};
         byte[] pps = {0, 0, 0, 1, 0x68, (byte) 0xCE, 0x3C, (byte) 0x80};
         final Map<Integer, byte[]> sentFrames = new ConcurrentHashMap<>();
@@ -278,9 +284,34 @@ public final class DaveHostTest {
         check(relay.badAead.get() == 0, "video: RTP with header extensions passes transport AEAD");
         check(relay.videoPackets.get() - relayed0 > 20, "video: " + (relay.videoPackets.get() - relayed0) + " packets relayed");
 
-        // Loss: drop the 2nd packet of the next (multi-packet) P frame.
+        // Loss, repaired: drop one packet; B NACKs it, A resends it on RTX, nothing is lost.
         got.clear();
         VoiceNative.mediaKeyframeWanted(a.media);
+        relay.dropVideo = 2;
+        java.util.List<Integer> lossTs = new ArrayList<>();
+        for (int i = 0; i < 6; i++, ts += 3000) {
+            byte[] f = nal(0x41, 2600);
+            sentFrames.put(ts, f);
+            lossTs.add(ts);
+            VoiceNative.mediaVideoSend(a.media, f, f.length, ts, 1);
+            Thread.sleep(60);
+        }
+        Thread.sleep(300);
+        int same = 0;
+        for (byte[] g : got) {
+            int fts = ((g[4] & 0xFF) << 24) | ((g[5] & 0xFF) << 16) | ((g[6] & 0xFF) << 8) | (g[7] & 0xFF);
+            if (lossTs.contains(fts) && java.util.Arrays.equals(sentFrames.get(fts), java.util.Arrays.copyOfRange(g, 12, g.length))) same++;
+        }
+        int[] sb = VoiceNative.mediaVideoStats(b.media), sa = VoiceNative.mediaVideoStats(a.media);
+        check(same == 6, "video: lost packet repaired by NACK + RTX, " + same + "/6 frames intact (B NACKs " + sb[7]
+                + ", A resent " + sa[10] + ", B got RTX " + sb[8] + ")");
+        check(sb[7] >= 1 && sa[9] >= 1 && sa[10] >= 1 && sb[8] >= 1, "video: NACK went out and the RTX copy came back");
+        check(!VoiceNative.mediaKeyframeWanted(a.media), "video: no keyframe needed for a repaired loss");
+
+        // Loss, not repairable (retransmissions lost too): drop the 2nd packet of the next P frame.
+        got.clear();
+        VoiceNative.mediaKeyframeWanted(a.media);
+        relay.dropRtx = true;
         relay.dropVideo = 2;
         for (int i = 0; i < 6; i++, ts += 3000) {
             byte[] f = nal(0x41, 2600);
@@ -288,7 +319,7 @@ public final class DaveHostTest {
             VoiceNative.mediaVideoSend(a.media, f, f.length, ts, 1);
             Thread.sleep(60);
         }
-        Thread.sleep(300);
+        Thread.sleep(600);                                  // NACK retries, then give up
         boolean wanted = VoiceNative.mediaKeyframeWanted(a.media);
         check(wanted, "video: B's PLI reached A's encoder (RTCP sent " + VoiceNative.mediaVideoStats(b.media)[2]
                 + ", A got " + VoiceNative.mediaVideoStats(a.media)[3] + ")");
@@ -308,13 +339,24 @@ public final class DaveHostTest {
             recovered = g[8] == 1 && java.util.Arrays.equals(k, java.util.Arrays.copyOfRange(g, 12, g.length));
         }
         check(recovered, "video: keyframe after the PLI restores the picture");
+        relay.dropRtx = false;
         stop[0] = true;
         rx.join();
     }
 
     /** Seal one RTP packet like the SFU would (AES-GCM rtpsize, no extensions). */
     static byte[] rtp(int pt, boolean marker, int seq, int ts, int ssrc, byte[] payload, int nonce) throws Exception {
-        byte[] h = {(byte) 0x80, (byte) ((marker ? 0x80 : 0) | pt), (byte) (seq >> 8), (byte) seq,
+        return rtp(pt, marker, seq, ts, ssrc, payload, nonce, 0);
+    }
+
+    /** With pad > 0: RTP padding (P bit), pad bytes on the end, the last one saying how many. */
+    static byte[] rtp(int pt, boolean marker, int seq, int ts, int ssrc, byte[] payload, int nonce, int pad) throws Exception {
+        if (pad > 0) {
+            byte[] p = new byte[pad];
+            p[pad - 1] = (byte) pad;
+            payload = cat(payload, p);
+        }
+        byte[] h = {(byte) (pad > 0 ? 0xA0 : 0x80), (byte) ((marker ? 0x80 : 0) | pt), (byte) (seq >> 8), (byte) seq,
                 (byte) (ts >> 24), (byte) (ts >> 16), (byte) (ts >> 8), (byte) ts,
                 (byte) (ssrc >> 24), (byte) (ssrc >> 16), (byte) (ssrc >> 8), (byte) ssrc};
         byte[] nb = {(byte) (nonce >> 24), (byte) (nonce >> 16), (byte) (nonce >> 8), (byte) nonce};
@@ -350,6 +392,13 @@ public final class DaveHostTest {
         byte[] want = cat(new byte[]{0, 0, 0, 1}, sps, new byte[]{0, 0, 0, 1}, pps, new byte[]{0, 0, 0, 1}, idr);
         check(f != null && f[8] == 1 && java.util.Arrays.equals(want, java.util.Arrays.copyOfRange(f, 12, f.length)),
                 "video: WebRTC-style STAP-A + reordered FU-A rebuilt into one keyframe");
+        // A padding-only packet (bandwidth probe) between frames, then a frame that carries padding.
+        byte[] pf = java.util.Arrays.copyOfRange(nal(0x41, 300), 4, 304);
+        byte[][] pk2 = {rtp(103, false, 503, 9000, SS, new byte[0], 9004, 40), rtp(103, true, 504, 12000, SS, pf, 9005, 3)};
+        for (byte[] x : pk2) relay.sock.send(new DatagramPacket(x, x.length, to));
+        byte[] g = VoiceNative.mediaVideoNext(b.media, 1000);
+        check(g != null && java.util.Arrays.equals(cat(new byte[]{0, 0, 0, 1}, pf), java.util.Arrays.copyOfRange(g, 12, g.length)),
+                "video: RTP padding stripped, padding-only packets skipped");
         VoiceNative.mediaVideoClose(b.media);
         check(VoiceNative.mediaVideoNext(b.media, 5000) == null, "video: closing the queue releases a waiting reader");
     }

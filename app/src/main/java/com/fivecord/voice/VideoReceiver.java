@@ -49,6 +49,11 @@ public final class VideoReceiver {
         Surface surface;
         int rotation = -1, w, h;
         boolean shown;
+        /** A frame was skipped: wait for a keyframe before feeding it more. */
+        boolean needKey;
+        /** Frames queued but not out yet, and when the last went in. */
+        int inFlight;
+        long lastIn;
     }
 
     public VideoReceiver(long media, Listener listener) {
@@ -96,7 +101,11 @@ public final class VideoReceiver {
                         if (d != null && (d.surface != s || !ssrcUser.containsKey(d.ssrc))) release(u);
                     }
                 }
-                byte[] f = VoiceNative.mediaVideoNext(media, 100);
+                // While a decoder has pictures in flight, come back quickly to show them as they're done.
+                boolean busy = false;
+                long nowNs = System.nanoTime();
+                for (Dec d : decoders.values()) if (d.inFlight > 0 && nowNs - d.lastIn < 500_000_000L) { busy = true; break; }
+                byte[] f = VoiceNative.mediaVideoNext(media, busy ? 5 : 50);
                 for (Map.Entry<String, Dec> e : decoders.entrySet().toArray(new Map.Entry[0])) drain(e.getKey(), e.getValue(), info);
                 if (f == null || f.length < 13) continue;
                 int ssrc = ((f[0] & 0xFF) << 24) | ((f[1] & 0xFF) << 16) | ((f[2] & 0xFF) << 8) | (f[3] & 0xFF);
@@ -124,9 +133,15 @@ public final class VideoReceiver {
                     d.rotation = rotation;
                     if (d.w > 0) listener.onVideoSize(user, d.w, d.h, rotation);
                 }
+                // After a frame was skipped, the ones that follow refer to it: feeding them gives a
+                // smeared picture. Hold the last good picture until the next keyframe instead.
+                if (d.needKey && !key) { askKey(ssrc); continue; }
                 try {
-                    int idx = d.codec.dequeueInputBuffer(20000);
-                    if (idx < 0) { askKey(ssrc); continue; }       // decoder is behind: start over clean
+                    int idx = -1;
+                    long until = System.nanoTime() + 120_000_000L;
+                    while ((idx = d.codec.dequeueInputBuffer(5000)) < 0 && System.nanoTime() < until) drain(user, d, info);
+                    if (idx < 0) { d.needKey = true; askKey(ssrc); continue; }   // decoder far behind: skip to a keyframe
+                    if (key) d.needKey = false;
                     ByteBuffer in = d.codec.getInputBuffers()[idx];
                     in.clear();
                     if (in.capacity() < f.length - 12) {
@@ -137,6 +152,8 @@ public final class VideoReceiver {
                     }
                     in.put(f, 12, f.length - 12);
                     d.codec.queueInputBuffer(idx, 0, f.length - 12, ts * 1000 / 90, 0);
+                    d.inFlight++;
+                    d.lastIn = System.nanoTime();
                     drain(user, d, info);
                 } catch (Exception e) {
                     Log.w(TAG, "decode " + user, e);
@@ -189,6 +206,7 @@ public final class VideoReceiver {
             for (int guard = 0; guard < 8; guard++) {
                 int idx = d.codec.dequeueOutputBuffer(info, 0);
                 if (idx >= 0) {
+                    if (d.inFlight > 0) d.inFlight--;
                     d.codec.releaseOutputBuffer(idx, d.surface != null);
                     decoded.incrementAndGet();
                     if (!d.shown) { d.shown = true; listener.onFirstFrame(user); }
