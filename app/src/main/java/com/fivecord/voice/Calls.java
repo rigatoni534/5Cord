@@ -204,7 +204,28 @@ public final class Calls {
     public boolean videoAvailable() { return conn != null && conn.videoReady(); }
 
     public String watching() { return watchUser; }
-    public String streamStatus() { return streamStatus; }
+    private static final String WAITING = "Waiting for the picture…";
+    private long streamSince, statsAt;
+    private String statsLine;
+
+    /** What the stream is doing; after a few seconds of waiting, says why there's no picture yet. */
+    public String streamStatus() {
+        String s = streamStatus;
+        if (!WAITING.equals(s)) return s;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - streamSince < 6000) return s;
+        if (statsLine == null || now - statsAt > 1000) {
+            statsAt = now;
+            int[] st = null;
+            synchronized (lock) { if (streamMedia != 0) st = VoiceNative.mediaVideoStats(streamMedia); }
+            if (st == null || st.length < 7) return s;
+            statsLine = st[5] == 0 ? s + "\nNothing has arrived yet"
+                    : st[0] == 0 && st[6] > 0 ? s + "\nCan't unlock it yet (encryption: " + st[6] + " frames)"
+                    : st[0] == 0 ? s + "\n" + st[5] + " packets, no complete frame yet"
+                    : s + "\n" + st[0] + " frames received, starting the decoder…";
+        }
+        return statsLine;
+    }
     public boolean streamPaused() { return streamPaused; }
     /** Frames of the shared screen are on screen. */
     public boolean streamShowing() { return streamShowing; }
@@ -541,8 +562,9 @@ public final class Calls {
                 || streamToken == null || sessionId == null) return;
         long group;
         try {
-            // The stream's E2EE group is its media session: rtc_channel_id, which is rtc_server_id - 1.
-            group = streamChannelId != null ? Long.parseLong(streamChannelId) : Long.parseLong(streamServerId) - 1;
+            // A stream's E2EE (MLS) group is its media session, rtc_server_id - 1. Not rtc_channel_id: with
+            // that, every Welcome is rejected (wrong group) and the picture never unlocks.
+            group = Long.parseLong(streamServerId) - 1;
         } catch (NumberFormatException e) { return; }
         final VoiceConnection[] self = new VoiceConnection[1];
         self[0] = new VoiceConnection(ctx, streamEndpoint, streamServerId, group, myId(), sessionId, streamToken,
@@ -557,7 +579,8 @@ public final class Calls {
                         android.view.Surface s = surfaces.get(STREAM);
                         if (s != null && watchUser != null) streamRx.attach(watchUser, s);
                     }
-                    streamStatus = "Waiting for the picture…";
+                    streamStatus = WAITING;
+                    streamSince = android.os.SystemClock.elapsedRealtime();
                     changed();
                 }});
             }

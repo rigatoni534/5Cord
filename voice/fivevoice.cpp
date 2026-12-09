@@ -199,6 +199,7 @@ struct Engine {
     std::deque<VFrame> vq;
     bool vqClosed = false;
     std::atomic<int> vFramesIn{0}, vFramesDropped{0}, plisSent{0};
+    std::atomic<int> vPacketsIn{0}, vDaveFails{0};
 
     ~Engine() {
         running = false;
@@ -565,6 +566,7 @@ struct Engine {
             if (daveDecryptorDecrypt(dec, DAVE_MEDIA_TYPE_VIDEO, out.data(), out.size(), plainFrame.data(),
                                      plainFrame.size(), &w) != DAVE_DECRYPTOR_RESULT_CODE_SUCCESS) {
                 daveFails++;
+                vDaveFails++;
                 vFramesDropped++;
                 requestKey(v, false);
                 return;
@@ -590,6 +592,7 @@ struct Engine {
         uint16_t pseq = get16(buf + 2);
         uint32_t pts = get32(buf + 4);
         uint32_t pssrc = get32(buf + 8);
+        vPacketsIn++;
         bool marker = buf[1] & 0x80;
         int cvo = -1;
         if (ext && skip && get16(buf + hdr - 4) == 0xBEDE) {         // one-byte extensions
@@ -896,6 +899,9 @@ JNI(jstring, mediaConnect)(JNIEnv* env, jclass, jlong m, jstring ip, jint port, 
     if (e->fd < 0) return nullptr;
     timeval tv{0, 300000};
     setsockopt(e->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    // A screen share's keyframe arrives as a burst of a hundred-odd packets: give it room.
+    int rcvbuf = 1 << 20;
+    setsockopt(e->fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
     if (connect(e->fd, (sockaddr*) &e->dst, sizeof(e->dst)) != 0) return nullptr;
 
     uint8_t req[74] = {0}, res[74];
@@ -1114,10 +1120,10 @@ JNI(jbyteArray, mediaVideoNext)(JNIEnv* env, jclass, jlong m, jint timeoutMs) {
 // [frames in, frames dropped, PLIs sent, keyframe requests received, video packets sent]
 JNI(jintArray, mediaVideoStats)(JNIEnv* env, jclass, jlong m) {
     Engine* e = E(m);
-    jint v[5] = {e->vFramesIn.load(), e->vFramesDropped.load(), e->plisSent.load(),
-                 e->keyRequestsIn.load(), e->vSent.load()};
-    jintArray a = env->NewIntArray(5);
-    env->SetIntArrayRegion(a, 0, 5, v);
+    jint v[7] = {e->vFramesIn.load(), e->vFramesDropped.load(), e->plisSent.load(),
+                 e->keyRequestsIn.load(), e->vSent.load(), e->vPacketsIn.load(), e->vDaveFails.load()};
+    jintArray a = env->NewIntArray(7);
+    env->SetIntArrayRegion(a, 0, 7, v);
     return a;
 }
 

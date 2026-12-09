@@ -367,7 +367,14 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         stage.setOrder(want, focus);
     }
 
+    private String pillsShown;
+
     private void syncPills() {
+        // Rebuild only when the list changes: refresh() runs on every call event.
+        StringBuilder sig = new StringBuilder(String.valueOf(calls.watching()));
+        for (String u : calls.streamers()) sig.append(',').append(u).append('=').append(calls.nameOf(u));
+        if (sig.toString().equals(pillsShown)) return;
+        pillsShown = sig.toString();
         pills.removeAllViews();
         for (final String u : calls.streamers()) {
             if (u.equals(calls.watching())) continue;

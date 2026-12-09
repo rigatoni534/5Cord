@@ -2828,6 +2828,8 @@ public class ScreensTest extends InstrumentationTestCase {
             assertEquals(0x1113, st.optLong("rtx_ssrc"));
             waitFor(new Check() { @Override public boolean ok() { return voice.videoIn.get() >= 60 && calls.framesSent() >= 10; } }, 30000);
             assertTrue("camera frames encoded and sent: " + calls.framesSent(), calls.framesSent() >= 10);
+            assertEquals("the encoder's colour order was checked (emulator: as documented)", "normal",
+                    com.fivecord.voice.VideoSender.chromaProbe());
             boolean selfVideo = false;
             for (String g : com.fivecord.net.Gateway.testLog) if (g.startsWith("4 ") && g.contains("\"self_video\":true")) selfVideo = true;
             assertTrue("gateway op 4 says self_video: " + com.fivecord.net.Gateway.testLog, selfVideo);
@@ -2897,6 +2899,7 @@ public class ScreensTest extends InstrumentationTestCase {
             assertEquals("stoken", streamSrv.identify.optString("token"));
             assertEquals("a viewer offers no streams", 0, streamSrv.identify.optJSONArray("streams").length());
             assertTrue(streamSrv.select.toString().contains("\"encode\":false"));
+            waitFor(new Check() { @Override public boolean ok() { return streamSrv.speakingOps.get() > 0; } }, 10000);
             waitFor(new Check() { @Override public boolean ok() { return calls.framesDecoded(true) >= 10; } }, 30000);
             assertTrue("Alice's screen decoded: " + calls.framesDecoded(true), calls.framesDecoded(true) >= 10);
             waitFor(new Check() { @Override public boolean ok() { return calls.streamShowing(); } }, 10000);
@@ -3021,6 +3024,7 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean closed, speakingOn, speakingOff, speakingBeforeAudio;
         final AtomicInteger opusIn = new AtomicInteger(), silenceIn = new AtomicInteger(), badPackets = new AtomicInteger();
         /** 3.9 video: packets in, RTCP keyframe requests in, op 12 / op 15 as sent by the client. */
+        final AtomicInteger speakingOps = new AtomicInteger();
         final AtomicInteger videoIn = new AtomicInteger(), pliIn = new AtomicInteger(), rtcpIn = new AtomicInteger();
         volatile JSONObject lastVideo, sinkWants;
         /** A screen-share server: no send streams; replays {@link #recorded} video as Alice's screen. */
@@ -3133,13 +3137,16 @@ public class ScreensTest extends InstrumentationTestCase {
                     select = d;
                     JSONArray k = new JSONArray();
                     for (byte b : key) k.put(b & 0xFF);
+                    if (streamServer) {
+                        // The streamer's video state can come before the session description.
+                        sendJson(12, new JSONObject().put("user_id", ALICE).put("audio_ssrc", 0x5554).put("video_ssrc", 0x5555)
+                                .put("streams", new JSONArray().put(new JSONObject().put("type", "video").put("rid", "100")
+                                        .put("ssrc", 0x5555).put("rtx_ssrc", 0x5556).put("active", true).put("quality", 100))));
+                    }
                     sendJson(4, new JSONObject().put("mode", "aead_aes256_gcm_rtpsize").put("secret_key", k)
                             .put("dave_protocol_version", 0).put("audio_codec", "opus").put("video_codec", "H264"));
                     sendJson(11, new JSONObject().put("user_ids", new JSONArray().put(ALICE)));
                     if (streamServer) {
-                        sendJson(12, new JSONObject().put("user_id", ALICE).put("audio_ssrc", 0x5554).put("video_ssrc", 0x5555)
-                                .put("streams", new JSONArray().put(new JSONObject().put("type", "video").put("rid", "100")
-                                        .put("ssrc", 0x5555).put("rtx_ssrc", 0x5556).put("active", true).put("quality", 100))));
                         new Thread(new Runnable() { @Override public void run() { replay(); } }, "mock-stream-replay").start();
                     } else {
                         sendJson(5, new JSONObject().put("user_id", ALICE).put("ssrc", 0x2222).put("speaking", 1));
@@ -3152,6 +3159,7 @@ public class ScreensTest extends InstrumentationTestCase {
                 }
                 case 3: sendJson(6, new JSONObject().put("t", d.optLong("t"))); break;
                 case 5:
+                    speakingOps.incrementAndGet();
                     if (d.optInt("speaking") == 1) { speakingOn = true; if (opusIn.get() == 0) speakingBeforeAudio = true; }
                     else speakingOff = true;
                     break;

@@ -30,6 +30,9 @@ public final class VideoSender {
     /** Tests (emulators have no camera): a moving test pattern instead of the camera. */
     public static volatile boolean testPattern;
 
+    /** For tests: how the last colour-order check came out ("normal", "swapped", "unknown"). */
+    public static String chromaProbe() { return ChromaProbe.last; }
+
     public interface Listener {
         /** Running (width x height as encoded), or failed with a reason to show. */
         void onCameraStarted(int width, int height);
@@ -45,6 +48,8 @@ public final class VideoSender {
     private Camera camera;
     private MediaCodec encoder;
     private int width, height, colorFormat, cvo;
+    /** This encoder reads V before U (see ChromaProbe): feed it NV21 order. */
+    private boolean swapUV;
     private byte[] config, scratch;
     private long lastFrameNs, lastKeyNs;
     private final int tsBase = new java.util.Random().nextInt();
@@ -237,6 +242,7 @@ public final class VideoSender {
             }
         }
         if (name == null) throw new IllegalStateException("no H.264 encoder");
+        swapUV = ChromaProbe.swapped(name, colorFormat, width, height);
         encoder = MediaCodec.createByCodecName(name);
         MediaFormat f = MediaFormat.createVideoFormat("video/avc", width, height);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat);
@@ -247,7 +253,7 @@ public final class VideoSender {
         encoder.start();
         scratch = new byte[width * height * 3 / 2];
         config = null;
-        Log.i(TAG, "encoder " + name + " " + width + "x" + height + " color " + colorFormat);
+        Log.i(TAG, "encoder " + name + " " + width + "x" + height + " color " + colorFormat + (swapUV ? " (U/V swapped)" : ""));
     }
 
     private void frame(byte[] nv21) {
@@ -266,15 +272,18 @@ public final class VideoSender {
             if (idx >= 0) {
                 int ySize = width * height, q = ySize / 4;
                 System.arraycopy(nv21, 0, scratch, 0, ySize);
+                // Camera gives NV21 (V, U pairs). swapUV: this encoder wants it the other way round.
+                int u = swapUV ? 0 : 1, v = swapUV ? 1 : 0;
                 if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) {
-                    for (int i = ySize; i + 1 < ySize + 2 * q; i += 2) {      // VU -> UV
+                    if (swapUV) System.arraycopy(nv21, ySize, scratch, ySize, 2 * q);
+                    else for (int i = ySize; i + 1 < ySize + 2 * q; i += 2) {   // VU -> UV
                         scratch[i] = nv21[i + 1];
                         scratch[i + 1] = nv21[i];
                     }
                 } else {                                                    // I420: U plane, V plane
                     for (int i = 0; i < q; i++) {
-                        scratch[ySize + i] = nv21[ySize + 2 * i + 1];
-                        scratch[ySize + q + i] = nv21[ySize + 2 * i];
+                        scratch[ySize + i] = nv21[ySize + 2 * i + u];
+                        scratch[ySize + q + i] = nv21[ySize + 2 * i + v];
                     }
                 }
                 ByteBuffer in = encoder.getInputBuffers()[idx];

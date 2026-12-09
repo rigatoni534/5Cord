@@ -3,6 +3,13 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.9.1
+*December 9, 2026*
+- **No more Smurf camera.** Some phones' video encoders (the Galaxy S4's included) read the colours in the opposite order from what Android documents, so your camera came out blue for everyone else. 5Cord now checks your phone's encoder the first time you turn the camera on (a split-second test picture) and feeds it the colours the way it actually wants them.
+- **Screen shares stuck on "Waiting for the picture…":** 5Cord joined the stream's end-to-end encryption under the wrong ID, so it could never unlock the picture. It also now says hello the way Discord's stream servers expect before they send anything, and keeps track of the streamer even when Discord announces them before the connection is fully up.
+- If a screen share still takes a while, the message under it now says why ("Nothing has arrived yet", "Can't unlock it yet", or how many packets have arrived).
+- Big screen-share keyframes arrive in a burst; 5Cord now gives them more room so they don't get dropped and requested over and over.
+
 ## 3.9.0
 *December 9, 2026*
 - **Leave the call screen and stay in the call.** Tap the arrow at the top left (or Back) to get back to your chats. A green bar across the top of every screen says who you're with and for how long, like **In call with Alice, Bob • 4:12**. Tap it to go back to the call. The bar follows your theme's green.

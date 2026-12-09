@@ -449,11 +449,18 @@ public final class VoiceConnection {
             VoiceNative.mediaVideoSetup(media, videoSsrc);
             videoReady = true;
         }
+        // A viewer has no mic, but the server wants one Speaking before it sends us anything.
+        if (viewer) {
+            try { send(5, new JSONObject().put("speaking", 0).put("delay", 0).put("ssrc", ssrc & 0xFFFFFFFFL)); }
+            catch (Exception ignored) {}
+        }
         // Op 12 has to go out before any video flows either way; then ask for everyone's video.
         sendVideoState();
         try { send(15, new JSONObject().put("any", 100)); } catch (Exception ignored) {}
         listener.onStatus(null);
         listener.onConnected(media, micRate);
+        // Video states that came before we were connected (the streamer's, typically): tell again.
+        for (Map.Entry<String, int[]> e : new HashMap<>(userVideo).entrySet()) listener.onVideo(e.getKey(), e.getValue());
     }
 
     private void speakingFrom(JSONObject d) {
