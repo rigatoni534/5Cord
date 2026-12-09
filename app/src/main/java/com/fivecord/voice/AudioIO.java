@@ -11,7 +11,7 @@ import android.util.Log;
 
 /**
  * Mic and speaker for a call. The mic thread reads 20 ms frames (paced by AudioRecord),
- * runs a simple voice-activity gate and hands frames to the native encoder; the speaker
+ * optionally runs RNNoise on them, then a simple voice-activity gate, and hands frames to the native encoder; the speaker
  * thread pulls 20 ms of mixed audio and blocks on AudioTrack, so both run on the audio
  * clock rather than timers.
  */
@@ -27,7 +27,7 @@ public final class AudioIO {
     public static volatile int testToneHz;
 
     private volatile boolean running = true;
-    private volatile boolean muted, deafened;
+    private volatile boolean muted, deafened, denoise;
     private volatile float micLevel;
     private Thread mic, speaker;
     private int savedMode = AudioManager.MODE_NORMAL;
@@ -94,6 +94,8 @@ public final class AudioIO {
 
     public void setMuted(boolean m) { muted = m; }
     public void setDeafened(boolean d) { deafened = d; }
+    /** RNNoise on the mic before the voice gate (not on the test tone, which it would eat). */
+    public void setNoiseSuppression(boolean on) { denoise = on; }
     public void setSpeaker(boolean on) {
         am.setMode(AudioManager.MODE_IN_COMMUNICATION);   // some Samsungs drop the route if the mode slipped
         am.setSpeakerphoneOn(on);
@@ -138,11 +140,14 @@ public final class AudioIO {
                     got += n;
                 }
                 if (got < frame) continue;
+                int vad = rec != null && denoise && !muted ? VoiceNative.mediaDenoise(media, pcm, micRate) : -1;
                 double sum = 0;
                 for (short s : pcm) sum += (double) s * s;
                 double rms = Math.sqrt(sum / frame);
                 micLevel = (float) Math.min(1, rms / 6000);
-                boolean voice = !muted && rms > Math.max(450, floor * 3);
+                // With noise suppression the hiss is gone, so the level gate only has to see the voice;
+                // RNNoise's own voice probability keeps out what it let through (clicks, thumps).
+                boolean voice = !muted && rms > Math.max(450, floor * 3) && (vad < 0 || vad >= 20);
                 if (!voice) floor = rms < floor ? floor * 0.9 + rms * 0.1 : floor * 0.995 + rms * 0.005;
                 if (voice) hang = HANGOVER_FRAMES;
                 else if (hang > 0) hang--;

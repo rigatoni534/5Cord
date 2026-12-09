@@ -57,14 +57,23 @@ public final class TimeFmt {
         }
     }
 
-    /** ISO-8601 from the API ("2026-12-08T01:00:00.123456+00:00" or "...Z") to epoch ms, or 0. */
     /** 30 -> "30s", 300 -> "5m", 3600 -> "1h", 5400 -> "1h 30m". */
+    /** A call's length in words: "a few seconds", "1 minute", "25 minutes", "1 hour 5 minutes". */
+    public static String callLength(long ms) {
+        long min = Math.round(ms / 60000.0);
+        if (ms < 45000) return "a few seconds";
+        if (min < 60) return min + (min == 1 ? " minute" : " minutes");
+        long h = min / 60, mm = min % 60;
+        return h + (h == 1 ? " hour" : " hours") + (mm == 0 ? "" : " " + mm + (mm == 1 ? " minute" : " minutes"));
+    }
+
     public static String duration(int sec) {
         if (sec < 60) return sec + "s";
         if (sec < 3600) return (sec / 60) + "m" + (sec % 60 != 0 ? " " + sec % 60 + "s" : "");
         return (sec / 3600) + "h" + (sec % 3600 / 60 != 0 ? " " + sec % 3600 / 60 + "m" : "");
     }
 
+    /** ISO-8601 from the API ("2026-12-08T01:00:00.123456+00:00" or "...Z") to epoch ms, or 0. */
     public static long parseIso(String s) {
         if (s == null || s.length() < 19) return 0;
         try {

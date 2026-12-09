@@ -51,6 +51,8 @@ public final class VoiceNative {
     /** Returns the Opus bytes sent (0 when transmit is false or nothing went out). */
     public static native int mediaSend(long m, short[] pcm, boolean transmit);
     public static native void mediaSilence(long m, int frames);
+    /** RNNoise in place on one 20 ms mic frame (micRate/50 samples). Returns voice probability 0..100, or -1. */
+    public static native int mediaDenoise(long m, short[] pcm, int rate);
     /** 20 ms of everyone mixed: 960 stereo frames (1920 shorts). */
     public static native void mediaMix(long m, short[] out);
     public static native void mediaSsrc(long m, int ssrc, String userId);
@@ -70,7 +72,6 @@ public final class VoiceNative {
     /** ssrc u32, rtp ts u32, flags u8 (1 key), rotation/90 u8, 2 spare, then the frame; null on timeout. */
     public static native byte[] mediaVideoNext(long m, int timeoutMs);
     public static native void mediaVideoClose(long m);
-    /** [frames in, frames dropped, PLIs sent, keyframe requests in, packets sent] */
     /** [framesIn, dropped, plisSent, keyReqsIn, packetsSent, packetsIn, daveFails, nacksSent, rtxIn, nacksIn, rtxSent] */
     public static native int[] mediaVideoStats(long m);
     /** RTX: for our own video ssrc, where to resend on NACK; for someone else's, where their resends come from. */

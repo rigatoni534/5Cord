@@ -2487,6 +2487,9 @@ public class ScreensTest extends InstrumentationTestCase {
         return u;
     }
 
+    /** A snowflake for a moment in time. */
+    static String sf(long ms) { return String.valueOf((ms - 1420070400000L) << 22); }
+
     static JSONObject msg(String id, String author, String content, JSONObject extra) throws Exception {
         String name = author.equals(ME) ? "me" : author.equals(ALICE) ? "alice" : "bob";
         JSONObject m = new JSONObject().put("id", id).put("channel_id", GENERAL).put("guild_id", GUILD)
@@ -2753,6 +2756,78 @@ public class ScreensTest extends InstrumentationTestCase {
         }});
         assertEquals(com.fivecord.voice.Calls.State.CONNECTED, calls.state());
         return calls;
+    }
+
+    static void collectSwitches(View v, List<View> out) {
+        if (v instanceof android.widget.CompoundButton) out.add(v);
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collectSwitches(((android.view.ViewGroup) v).getChildAt(i), out);
+    }
+
+    static void collectTag(View v, String tag, List<View> out) {
+        if (tag.equals(v.getTag())) out.add(v);
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collectTag(((android.view.ViewGroup) v).getChildAt(i), tag, out);
+    }
+
+    /** 3.10: call messages in a DM are cards with the caller's picture, length, people and Join. */
+    public void testCallCards() throws Exception {
+        voiceTestSetup();
+        server.callPage = true;
+        final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+        try {
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onCall("CALL_CREATE", new JSONObject().put("channel_id", DM).put("ringing", new JSONArray())
+                            .put("voice_states", new JSONArray().put(new JSONObject().put("user_id", ALICE))));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(3000);
+            final View root = chat.getWindow().getDecorView();
+            final List<String> titles = new ArrayList<>(), texts = new ArrayList<>();
+            final int[] joins = new int[1];
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                List<View> l = new ArrayList<>();
+                collectTag(root, "call_card_title", l);
+                for (View v : l) if (v.isShown()) titles.add(((TextView) v).getText().toString());
+                l.clear();
+                collectTag(root, "call_card_text", l);
+                for (View v : l) texts.add(((TextView) v).getText().toString());
+                l.clear();
+                collectTag(root, "call_card_join", l);
+                joins[0] = l.size();
+            }});
+            shot(chat, "48_call_cards");
+            assertEquals("three call cards: " + titles, 3, titles.size());
+            assertEquals("Call · 25 minutes", titles.get(0));
+            assertEquals("Alice started a call that lasted 25 minutes", texts.get(0));
+            assertEquals("Missed call", titles.get(1));
+            assertEquals("You missed a call from Alice", texts.get(1));
+            assertEquals("Ongoing call", titles.get(2));
+            assertEquals("Join only on the ongoing call", 1, joins[0]);
+
+            // Settings → Voice & Video: noise suppression is on by default and can be switched off.
+            assertTrue(app.prefs.noiseSuppression());
+            final Activity set = inst.startActivitySync(SettingsActivity.page(app, "voice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(1500);
+            shot(set, "48_settings_voice");
+            final List<View> sw = new ArrayList<>();
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                collectSwitches(set.getWindow().getDecorView(), sw);
+                ((android.widget.CompoundButton) sw.get(0)).toggle();
+            }});
+            settle(300);
+            assertFalse("switched off from Settings", app.prefs.noiseSuppression());
+            inst.runOnMainSync(new Runnable() { @Override public void run() { ((android.widget.CompoundButton) sw.get(0)).toggle(); } });
+            assertTrue(app.prefs.noiseSuppression());
+            set.finish();
+        } finally {
+            server.callPage = false;
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try { calls.onCall("CALL_DELETE", new JSONObject().put("channel_id", DM)); } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            voiceTestTeardown();
+        }
     }
 
     private void voiceTestSetup() {
@@ -3311,6 +3386,8 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean page34, profileTheme;
         /** 3.7: alt text picture, spoiler video and file, a clip. */
         volatile boolean page37;
+        /** 3.10: DM page ends with three call messages (ended, missed, ongoing). */
+        volatile boolean callPage;
         volatile String voiceSlot, voicePost;
         volatile byte[] voiceFile;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -3698,6 +3775,21 @@ public class ScreensTest extends InstrumentationTestCase {
                                 .put("url", "http://127.0.0.1:PORT/video.mp4").put("proxy_url", "http://127.0.0.1:PORT/video.mp4")
                                 .put("content_type", "video/mp4").put("width", 320).put("height", 240).put("size", 24122);
                         l.add(msg("400000000000000374", ALICE, "", new JSONObject().put("attachments", new JSONArray().put(clip))));
+                    }
+                    if (callPage) {
+                        for (int k = 0; k < 3; k++) l.remove(l.size() - 1);
+                        long now = System.currentTimeMillis();
+                        java.text.SimpleDateFormat iso = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'+00:00'", java.util.Locale.US);
+                        iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                        long t1 = now - 3 * 3600000L, t2 = now - 3600000L, t3 = now - 120000L;
+                        l.add(msg(sf(t1), ALICE, "", new JSONObject().put("type", 3).put("channel_id", DM).put("guild_id", JSONObject.NULL)
+                                .put("call", new JSONObject().put("participants", new JSONArray().put(ALICE).put(ME))
+                                        .put("ended_timestamp", iso.format(new java.util.Date(t1 + 25 * 60000L))))));
+                        l.add(msg(sf(t2), ALICE, "", new JSONObject().put("type", 3).put("channel_id", DM).put("guild_id", JSONObject.NULL)
+                                .put("call", new JSONObject().put("participants", new JSONArray().put(ALICE))
+                                        .put("ended_timestamp", iso.format(new java.util.Date(t2 + 30000L))))));
+                        l.add(msg(sf(t3), ALICE, "", new JSONObject().put("type", 3).put("channel_id", DM).put("guild_id", JSONObject.NULL)
+                                .put("call", new JSONObject().put("participants", new JSONArray().put(ALICE)).put("ended_timestamp", JSONObject.NULL))));
                     }
                     if (v3Page) {
                         for (int k = 0; k < 3; k++) l.remove(l.size() - 1);

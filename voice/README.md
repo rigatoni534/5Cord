@@ -1,15 +1,16 @@
 # libfivevoice
 
 The native half of 5Cord's voice calls, bundled in the APK as
-`app/src/main/jniLibs/armeabi-v7a/libfivevoice.so` (about 1.8 MB, 1 MB compressed).
+`app/src/main/jniLibs/armeabi-v7a/libfivevoice.so` (about 1.9 MB).
 
 | Piece | What it does | License |
 |---|---|---|
-| `fivevoice.cpp` | JNI glue: UDP, IP discovery, RTP/RTCP, transport encryption, jitter buffer, mixing, H.264 packetizing (FU-A/STAP-A) and frame assembly | 5Cord |
+| `fivevoice.cpp` | JNI glue: UDP, IP discovery, RTP/RTCP (NACK, RTX, PLI), transport encryption, jitter buffer, mixing, H.264 packetizing (FU-A/STAP-A) and frame assembly | 5Cord |
 | [libdave](https://github.com/discord/libdave) | DAVE, Discord's end-to-end encryption for calls (required since March 2026) | MIT |
 | [mlspp](https://github.com/cisco/mlspp) | MLS (RFC 9420), used by libdave | BSD 2-Clause |
 | [BoringSSL](https://boringssl.googlesource.com/boringssl) | AES-GCM / XChaCha20-Poly1305 transport encryption and MLS crypto | Apache 2.0 / ISC / OpenSSL |
 | [Opus](https://opus-codec.org) 1.5.2 | voice codec | BSD 3-Clause |
+| [RNNoise](https://github.com/xiph/rnnoise) 0.1.1 | noise suppression on the microphone (Settings → Voice & Video) | BSD 3-Clause |
 | [nlohmann/json](https://github.com/nlohmann/json) | used inside libdave | MIT |
 
 License texts are in `licenses/`.

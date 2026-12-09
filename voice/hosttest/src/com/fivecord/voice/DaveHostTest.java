@@ -143,6 +143,26 @@ public final class DaveHostTest {
         }
     }
 
+    /** Steady hiss should come out much quieter than it went in. */
+    static void denoise(long m, int rate) {
+        java.util.Random r = new java.util.Random(7);
+        int n = rate / 50;
+        double in = 0, out = 0, lp = 0;
+        for (int f = 0; f < 150; f++) {                  // 3 s of fan-like hiss (low-passed noise, as a phone mic gives)
+            short[] pcm = new short[n];
+            for (int i = 0; i < n; i++) { lp = 0.9 * lp + 0.1 * r.nextGaussian() * 800; pcm[i] = (short) lp; }
+            double e0 = 0, e1 = 0;
+            for (short s : pcm) e0 += s * (double) s;
+            int vad = VoiceNative.mediaDenoise(m, pcm, rate);
+            if (vad < 0) { check(false, "denoise " + rate + " Hz accepted"); return; }
+            for (short s : pcm) e1 += s * (double) s;
+            if (f >= 50) { in += e0; out += e1; }
+            if (f % 50 == 49) System.out.println("  t=" + (f + 1) / 50.0 + " vad=" + vad + " ratio=" + String.format("%.3f", e1 / e0));       // after it has learned the noise
+        }
+        double db = 10 * Math.log10(out / in);
+        check(db < -10, "RNNoise at " + rate + " Hz takes hiss down " + String.format("%.1f", -db) + " dB");
+    }
+
     public static void main(String[] args) throws Exception {
         System.load(args[0]);
         for (int i = 0; i < 32; i++) KEY[i] = (byte) (i * 7 + 3);
@@ -196,6 +216,11 @@ public final class DaveHostTest {
         talk(relay, a, b, 440, true);
         talk(relay, b, a, 660, true);
 
+        for (int rate : new int[]{48000, 16000}) {
+            long m = VoiceNative.mediaCreate(rate);
+            denoise(m, rate);
+            VoiceNative.mediaDestroy(m);
+        }
         video(relay, a, b);
 
         // Downgrade: op 21 prepare transition 2 to v0, op 23, op 22 execute.

@@ -45,6 +45,10 @@ public final class Prefs {
     public boolean callSpeaker() { return sp.getBoolean("call_speaker", false); }
     public void setCallSpeaker(boolean b) { sp.edit().putBoolean("call_speaker", b).apply(); }
 
+    /** RNNoise on the microphone in calls. */
+    public boolean noiseSuppression() { return sp.getBoolean("noise_suppression", true); }
+    public void setNoiseSuppression(boolean b) { sp.edit().putBoolean("noise_suppression", b).apply(); }
+
     public boolean compactImages() { return sp.getBoolean("load_images", true); }
     public void setLoadImages(boolean b) { sp.edit().putBoolean("load_images", b).apply(); }
 

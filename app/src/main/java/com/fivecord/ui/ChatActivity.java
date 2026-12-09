@@ -812,6 +812,7 @@ public final class ChatActivity extends Activity {
             int i = indexOf(m.id);
             if (i < 0) return;
             Message old = messages.get(i);
+            if (m.callParticipants != null) { old.callParticipants = m.callParticipants; old.callEnded = m.callEnded; }
             if (hasContent || m.components != null) { old.components = m.components; old.flags = m.flags; }
             List<Attachment> merged = new ArrayList<>();
             if (hasContent) {
@@ -2184,6 +2185,9 @@ public final class ChatActivity extends Activity {
 
     private static final int REQ_CALL_MIC = 77;
 
+    /** "Join" on a call card. */
+    private final Runnable joinCall = new Runnable() { @Override public void run() { startCall(); } };
+
     /** Call button: open the running call, or join/start one (asking for the mic on Android 6+). */
     private void startCall() {
         com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
@@ -2207,7 +2211,7 @@ public final class ChatActivity extends Activity {
             switch (m.type) {
                 case 1: t = who + " added someone to the group."; break;
                 case 2: t = who + " removed someone from the group."; break;
-                case 3: t = who + " started a call."; break;
+                case 3: t = ""; break;                  // drawn as a call card (CallCard)
                 case 4: t = who + " changed the channel name: " + m.content; break;
                 case 5: t = who + " changed the channel icon."; break;
                 case 6: t = who + " pinned a message."; break;
@@ -2323,7 +2327,7 @@ public final class ChatActivity extends Activity {
             if (!showAvatars) {
                 avatar.setVisibility(View.GONE);
             } else {
-                boolean noAvatar = grouped || m.isSystem() || m.author == null;
+                boolean noAvatar = grouped || (m.isSystem() && m.type != 3) || m.author == null;
                 LinearLayout.LayoutParams alp = (LinearLayout.LayoutParams) avatar.getLayoutParams();
                 // grouped rows: keep the indent (width) but not the height, so they stay compact
                 int h = noAvatar ? 0 : avatarPx, top = noAvatar ? 0 : (int) (8 * density);
@@ -2395,6 +2399,10 @@ public final class ChatActivity extends Activity {
             reply.setTag(null);
             if (showAvatars && avatar.getVisibility() == View.GONE) avatar.setVisibility(View.INVISIBLE);
             extras.bind(m, atts, (FlowLayout) v.findViewById(R.id.reactions));
+            if (m.type == 3) {
+                atts.addView(CallCard.make(ChatActivity.this, m, store, joinCall), 0);
+                atts.setVisibility(View.VISIBLE);
+            }
             return v;
         }
     }

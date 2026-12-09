@@ -31,6 +31,9 @@ public final class Message {
     public String nonce;
     public boolean pending;        // local echo while sending
     public Poll poll;
+    /** Call messages (type 3): who joined, and when it ended (null while it's still going). */
+    public List<String> callParticipants;
+    public String callEnded;
     /** Bot buttons, select menus and (Components V2) layout blocks, as sent. */
     public JSONArray components;
     public int flags;
@@ -61,6 +64,13 @@ public final class Message {
         }
         m.content = o.optString("content", "");
         m.poll = Poll.parse(o.optJSONObject("poll"));
+        JSONObject call = o.optJSONObject("call");
+        if (call != null) {
+            m.callParticipants = new ArrayList<>();
+            JSONArray ps = call.optJSONArray("participants");
+            for (int i = 0; ps != null && i < ps.length(); i++) m.callParticipants.add(ps.optString(i));
+            m.callEnded = User.str(call, "ended_timestamp");
+        }
         JSONArray comps = o.optJSONArray("components");
         if (comps != null && comps.length() > 0) m.components = comps;
         m.flags = o.optInt("flags", 0);

@@ -3,6 +3,15 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.10.0
+*December 9, 2026*
+- **Smoother video when things move.** Fast motion makes bigger frames, and those reach the phone in bunches. 5Cord used to show each frame as soon as it was decoded, so the picture jerked. Now frames go on screen at the times the sender gave them, behind a small buffer that grows only when frames run late and shrinks again when they don't. The decoder no longer stalls waiting for room, either.
+- **Noise suppression.** Turn it on in **Settings → Voice & Video**, or with the green equalizer button at the top of the call screen. It's on by default. 5Cord runs [RNNoise](https://github.com/xiph/rnnoise) on your microphone before anything is sent, which takes out fans, traffic, keyboard clicks and hum. It all happens on the phone. Discord's own Krisp is licensed only to Discord's apps, so RNNoise is the free equivalent.
+- **Deafened icons.** In a call, anyone who's deafened (you included) gets a red crossed-out headset on their tile; people who are only muted still get the crossed-out mic. The call notification now has **Deafen / Undeafen** next to Mute and says when you're muted or deafened.
+- **Call messages in DMs are cards now**, with the caller's picture. Each card shows a phone badge, how long the call lasted ("Alice started a call that lasted 25 minutes"), **Missed call** in red when you missed it, and the people who were in it. While a call is still going, the card is green and has a **Join** button.
+- New **Settings → Voice & Video** page, with noise suppression and "Start calls on the speaker".
+- In DMs, the name in the top bar sits a little further from the profile picture.
+
 ## 3.9.2
 *December 9, 2026*
 - **Smoother screen shares and cameras.** When a bit of video gets lost on the way, 5Cord now asks for just the missing pieces again (like Discord's own apps do) instead of throwing the picture away and waiting for a whole new one. That was what made streams stall and crawl.

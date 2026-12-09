@@ -48,7 +48,7 @@ public final class SettingsActivity extends Activity {
 
     public static final String EXTRA_PAGE = "page";
     static final String ACCOUNT = "account", PRIVACY = "privacy", APPEARANCE = "appearance", CHAT = "chat",
-            NOTIFICATIONS = "notifications", DATA = "data", ADVANCED = "advanced", ABOUT = "about",
+            NOTIFICATIONS = "notifications", VOICE = "voice", DATA = "data", ADVANCED = "advanced", ABOUT = "about",
             CUSTOM_THEME = "custom_theme";
 
     private App app;
@@ -84,6 +84,7 @@ public final class SettingsActivity extends Activity {
             case APPEARANCE: appearance(); break;
             case CHAT: chat(); break;
             case NOTIFICATIONS: notifications(); break;
+            case VOICE: voice(); break;
             case DATA: data(); break;
             case ADVANCED: advanced(); break;
             case CUSTOM_THEME: customTheme(); break;
@@ -105,6 +106,7 @@ public final class SettingsActivity extends Activity {
         category(APPEARANCE, R.drawable.mi_palette, "Appearance", "AMOLED black, text size, compact mode");
         category(CHAT, R.drawable.mi_chat, "Chat", "GIFs, swipe to reply, reply mentions, typing");
         category(NOTIFICATIONS, R.drawable.mi_notifications, "Notifications", "Background connection, quiet hours, keywords");
+        category(VOICE, R.drawable.mi_headset, "Voice & Video", "Noise suppression, speakerphone");
         category(DATA, R.drawable.mi_storage, "Data & Storage", "Data saver, image previews, caches");
         category(ADVANCED, R.drawable.mi_tune, "Advanced", "Developer mode, gateway options");
         header("5CORD");
@@ -132,6 +134,19 @@ public final class SettingsActivity extends Activity {
             @Override public void onClick(View v) { confirmLogout(); }
         });
         ((TextView) out.findViewWithTag("title")).setTextColor(com.fivecord.util.Palette.c(R.color.danger));
+    }
+
+    private void voice() {
+        getActionBar().setTitle("Voice & Video");
+        toggle("Noise suppression", "Takes fans, traffic, keyboards and other background noise out of your microphone "
+                + "before it's sent (RNNoise, on the phone; nothing leaves it). You can switch it in a call too.",
+                prefs.noiseSuppression(), new Toggle() {
+            @Override public void set(boolean on) { com.fivecord.voice.Calls.get().setNoiseSuppression(on); }
+        });
+        toggle("Start calls on the speaker", "Otherwise calls start on the earpiece. Switching on the call screen changes this too.",
+                prefs.callSpeaker(), new Toggle() {
+            @Override public void set(boolean on) { prefs.setCallSpeaker(on); }
+        });
     }
 
     private void privacy() {

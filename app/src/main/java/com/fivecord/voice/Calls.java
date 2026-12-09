@@ -619,6 +619,14 @@ public final class Calls {
         streamConn.start();
     }
 
+    public boolean noiseSuppression() { return App.get().prefs.noiseSuppression(); }
+
+    public void setNoiseSuppression(boolean on) {
+        App.get().prefs.setNoiseSuppression(on);
+        synchronized (lock) { if (audio != null) audio.setNoiseSuppression(on); }
+        changed();
+    }
+
     public void setSpeaker(boolean on) {
         speaker = on;
         App.get().prefs.setCallSpeaker(on);
@@ -872,6 +880,7 @@ public final class Calls {
             audio = new AudioIO(ctx, m, rate, c);
             audio.setMuted(muted || deafened);
             audio.setDeafened(deafened);
+            audio.setNoiseSuppression(App.get().prefs.noiseSuppression());
             audio.start(speaker);
             receiver = new VideoReceiver(m, videoRelay(false));
             for (Map.Entry<String, int[]> e : remoteVideo.entrySet()) receiver.setUser(e.getKey(), e.getValue());

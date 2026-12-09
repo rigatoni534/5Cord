@@ -22,7 +22,7 @@ public final class CallService extends Service {
     public static final int CALL_ID = 4;
     private static final String CH_RING = "calls_incoming";
     private static final String CH_CALL = "calls_ongoing";
-    private static final String A_ACCEPT = "accept", A_DECLINE = "decline", A_HANGUP = "hangup", A_MUTE = "mute", A_SPEAKER = "speaker";
+    private static final String A_ACCEPT = "accept", A_DECLINE = "decline", A_HANGUP = "hangup", A_MUTE = "mute", A_SPEAKER = "speaker", A_DEAFEN = "deafen";
 
     private static boolean running;
     private String shownKey;
@@ -67,6 +67,8 @@ public final class CallService extends Service {
             calls.hangUp();
         } else if (A_MUTE.equals(a)) {
             calls.setMuted(!calls.muted());
+        } else if (A_DEAFEN.equals(a)) {
+            calls.setDeafened(!calls.deafened());
         } else if (A_SPEAKER.equals(a)) {
             calls.setSpeaker(!calls.speaker());
         }
@@ -107,15 +109,19 @@ public final class CallService extends Service {
                     .addAction(R.drawable.mi_call, "Accept", action(A_ACCEPT));
         } else {
             int n = calls.participants().size();
-            b.setContentText(calls.state() == Calls.State.CONNECTED
+            String what = calls.state() == Calls.State.CONNECTED
                     ? (calls.isGroup() ? "In a call with " + (n + 1) + " people" : "In a call")
-                    : calls.statusLine())
+                    : calls.statusLine();
+            if (calls.deafened()) what += " · deafened";
+            else if (calls.muted()) what += " · muted";
+            b.setContentText(what)
                     .setPriority(Notification.PRIORITY_DEFAULT)
                     .setUsesChronometer(calls.state() == Calls.State.CONNECTED)
                     .setWhen(calls.talkingSince() > 0 ? calls.talkingSince() : System.currentTimeMillis())
                     .addAction(calls.muted() ? R.drawable.mi_mic : R.drawable.mi_mic_off,
                             calls.muted() ? "Unmute" : "Mute", action(A_MUTE))
-                    .addAction(R.drawable.mi_volume_up, calls.speaker() ? "Earpiece" : "Speaker", action(A_SPEAKER))
+                    .addAction(calls.deafened() ? R.drawable.mi_headset : R.drawable.mi_headset_off,
+                            calls.deafened() ? "Undeafen" : "Deafen", action(A_DEAFEN))
                     .addAction(R.drawable.mi_call_end, "Hang up", action(A_HANGUP));
         }
         return b.build();

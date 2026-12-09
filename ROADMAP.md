@@ -102,6 +102,8 @@
 - [x] Video calls (camera on and off, see others' cameras)
 - [x] Go Live / screen share (watch)
 - [x] Stay in a call while using the rest of the app (call bar on every screen)
+- [x] Noise suppression (RNNoise, on the phone; Discord's Krisp is licensed and not available to other apps)
+- [x] Call messages in DMs (length, missed calls, who was in it, Join)
 - [ ] Stage channels
 - [ ] Soundboard
 

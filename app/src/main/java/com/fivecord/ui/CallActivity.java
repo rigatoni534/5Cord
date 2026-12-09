@@ -69,6 +69,8 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
     // in the call
     private LinearLayout callBox;
     private TextView title, status, secure;
+    private ImageView noise;
+    private int noiseShown = -1;
     private TileGrid stage;
     private LinearLayout pills;
     private HorizontalScrollView pillScroll;
@@ -159,6 +161,18 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         secure = text(12, p.textMuted, false);
         secure.setTag("call_secure");
         top.addView(secure, new LinearLayout.LayoutParams(-2, -2));
+        noise = new ImageView(this);
+        noise.setTag("call_noise");
+        noise.setScaleType(ImageView.ScaleType.CENTER);
+        noise.setBackground(Palette.round(0, dp(20)));
+        noise.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            calls.setNoiseSuppression(!calls.noiseSuppression());
+            Toast.makeText(CallActivity.this, calls.noiseSuppression() ? "Noise suppression on" : "Noise suppression off",
+                    Toast.LENGTH_SHORT).show();
+        } });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        nlp.leftMargin = dp(4);
+        top.addView(noise, nlp);
         callBox.addView(top, new LinearLayout.LayoutParams(-1, dp(52)));
 
         stage = new TileGrid(this);
@@ -299,6 +313,13 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
             Icons.left(secure, v == 0 ? R.drawable.mi_lock : 0, p.textMuted, 14);
             secure.setContentDescription(v == 0 ? "Encrypted to Discord's servers" : null);
         }
+        int ns = calls.noiseSuppression() ? 1 : 0;
+        if (ns != noiseShown) {
+            noiseShown = ns;
+            noise.setImageDrawable(Icons.get(this, R.drawable.mi_graphic_eq, ns == 1 ? GREEN : p.textMuted, 22));
+            noise.setAlpha(ns == 1 ? 1f : 0.6f);
+            noise.setContentDescription(ns == 1 ? "Noise suppression is on" : "Noise suppression is off");
+        }
         refreshButtons();
         if (resumed) syncTiles();
         syncPills();
@@ -360,7 +381,8 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
             boolean mine = k.equals(me);
             boolean present = Calls.STREAM.equals(k) || mine || calls.inVoice(calls.channelId()).contains(k);
             t.setPresent(present);
-            t.setMuted(mine ? calls.muted() || calls.deafened() : (calls.flags(k) & (Calls.F_MUTE | Calls.F_DEAF)) != 0);
+            int fl = mine ? 0 : calls.flags(k);
+            t.setVoice(mine ? calls.muted() : (fl & Calls.F_MUTE) != 0, mine ? calls.deafened() : (fl & Calls.F_DEAF) != 0);
             t.setVideo(Calls.STREAM.equals(k) || (mine ? calls.cameraOn() : calls.hasVideo(k)));
         }
         if (calls.watching() != null && focus == null && !Calls.STREAM.equals(stage.lastAutoFocus)) {
@@ -451,7 +473,8 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         SurfaceTexture texture;
         Surface surface;
         int vw, vh, rot;
-        boolean framesShown, muted;
+        boolean framesShown;
+        int voiceIcon;
         ImageView flip;
 
         Tile(Context c, final String key) {
@@ -502,10 +525,12 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
 
         void setPresent(boolean present) { setAlpha(present ? 1f : 0.55f); }
 
-        void setMuted(boolean m) {
-            if (m == muted) return;
-            muted = m;
-            Icons.left(label, m ? R.drawable.mi_mic_off : 0, 0xFFFFFFFF, 14);
+        /** Deafened shows the crossed-out headset (it implies muted), else the crossed-out mic. */
+        void setVoice(boolean m, boolean d) {
+            int icon = d ? R.drawable.mi_headset_off : m ? R.drawable.mi_mic_off : 0;
+            if (icon == voiceIcon) return;
+            voiceIcon = icon;
+            Icons.left(label, icon, d ? RED : 0xFFFFFFFF, 14);
             label.setCompoundDrawablePadding(dp(3));
         }
 
