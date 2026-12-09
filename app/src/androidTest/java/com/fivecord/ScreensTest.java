@@ -850,6 +850,7 @@ public class ScreensTest extends InstrumentationTestCase {
     }
 
     private void saveBitmap(Bitmap b, String name) throws Exception {
+        if (b == null) return; // the old emulator can't always take a system screenshot
         FileOutputStream fo = new FileOutputStream(new File(shots, name + ".png"));
         b.compress(Bitmap.CompressFormat.PNG, 100, fo);
         fo.close();

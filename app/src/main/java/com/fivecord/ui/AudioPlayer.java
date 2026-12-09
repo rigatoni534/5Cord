@@ -57,6 +57,10 @@ public final class AudioPlayer {
     /** Only one thing plays at a time. */
     private static Player current;
 
+    static final String NO_SOUND = "no sound output";
+    /** The phone's audio output couldn't be opened (busy, or broken): not the file's fault. */
+    static final class NoSound extends java.io.IOException {}
+
     static boolean isAudio(Attachment a) {
         if (a.contentType != null && a.contentType.startsWith("audio/")) return true;
         String f = a.filename == null ? "" : a.filename.toLowerCase(java.util.Locale.ROOT);
@@ -127,6 +131,7 @@ public final class AudioPlayer {
                 time.setText(fmt(pos) + " / " + fmt(dur > 0 ? dur : total));
             }
             @Override public void failed(String why) {
+                if (NO_SOUND.equals(why)) { Toast.makeText(act, "Your phone's sound output isn't available right now", Toast.LENGTH_LONG).show(); return; }
                 Toast.makeText(act, "Can't play this here (" + why + "). Opening it instead.", Toast.LENGTH_SHORT).show();
                 if (a.url != null) LinkTouch.open(act, a.url);
             }
@@ -310,7 +315,9 @@ public final class AudioPlayer {
             try { f = download(); } catch (Exception e) { Log.w(TAG, "download", e); fail("download failed"); return; }
             if (stopped) return;
             if (isOggOpus(a)) {
-                try { playOpus(f); } catch (Exception e) { Log.w(TAG, "opus", e); fail("unsupported audio"); }
+                try { playOpus(f); }
+                catch (NoSound e) { fail(NO_SOUND); }
+                catch (Exception e) { Log.w(TAG, "opus", e); fail("unsupported audio"); }
                 return;
             }
             final File file = f;
@@ -403,6 +410,7 @@ public final class AudioPlayer {
                 int min = AudioTrack.getMinBufferSize(48000, chMask, AudioFormat.ENCODING_PCM_16BIT);
                 track = new AudioTrack(AudioManager.STREAM_MUSIC, 48000, chMask, AudioFormat.ENCODING_PCM_16BIT,
                         Math.max(min, 48000 * 2 * channels / 4), AudioTrack.MODE_STREAM);
+                if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new NoSound();
                 track.play();
                 ui(true, false);
                 int next = 2;           // packets[0..1] are the headers
