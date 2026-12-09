@@ -144,8 +144,19 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/AppTheme.Image" />
 
+        <activity
+            android:name=".ui.CallActivity"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.fivecord.call"
+            android:screenOrientation="portrait"
+            android:theme="@style/AppTheme.NoBar" />
+
         <service
             android:name=".service.GatewayService"
+            android:exported="false" />
+        <service
+            android:name=".service.CallService"
             android:exported="false" />
 
         <provider

@@ -20,3 +20,6 @@
 
 # The optional codec pack (libfivecodec.so) binds to these native methods by name
 -keep class com.fivecord.codec.NativePlayer { native <methods>; }
+
+# Voice calls: libfivevoice.so binds to these native methods by name
+-keep class com.fivecord.voice.VoiceNative { native <methods>; }

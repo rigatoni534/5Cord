@@ -771,6 +771,22 @@ public final class Gateway {
                 final String gid = User.str(d, "guild_id");
                 final com.fivecord.model.Guild.Voice v = com.fivecord.model.Guild.Voice.parse(d);
                 if (gid != null && v != null) main.post(new Runnable() { @Override public void run() { store.voiceState(gid, v); } });
+                if (gid == null) {           // DM call
+                    final JSONObject vd = d;
+                    main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceState(vd); } });
+                }
+                break;
+            }
+            case "VOICE_SERVER_UPDATE": {
+                if (User.str(d, "guild_id") != null && User.str(d, "channel_id") == null) break;  // servers: not yet
+                final JSONObject vd = d;
+                main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceServer(vd); } });
+                break;
+            }
+            case "CALL_CREATE": case "CALL_UPDATE": case "CALL_DELETE": {
+                final String ev = t;
+                final JSONObject cd = d;
+                main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onCall(ev, cd); } });
                 break;
             }
             case "RELATIONSHIP_ADD": {
@@ -842,6 +858,24 @@ public final class Gateway {
     }
 
     public String sessionId() { return sessionId; }
+
+    /**
+     * Op 4 Voice State Update: join (channelId set) or leave (null) a voice channel or DM call.
+     * Only ever sent for a button the user pressed.
+     */
+    public void voiceState(final String guildId, final String channelId, final boolean mute, final boolean deaf) {
+        h.post(new Runnable() { @Override public void run() {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("guild_id", guildId == null ? JSONObject.NULL : guildId);
+                d.put("channel_id", channelId == null ? JSONObject.NULL : channelId);
+                d.put("self_mute", mute);
+                d.put("self_deaf", deaf);
+                d.put("self_video", false);
+                send(4, d);
+            } catch (Exception e) { Log.w(TAG, "voice state", e); }
+        }});
+    }
 
     /** The "all" pseudo-session carries the status other people see (changed here or elsewhere). */
     private void sessionsReplace(JSONArray sa) {

@@ -88,6 +88,11 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.8**
+- **Voice calls in DMs**: call, ring, answer or decline (full screen, even when
+  locked), mute, deafen, speaker, ear proximity. End-to-end encrypted with DAVE
+  (Discord's libdave), Opus 48 kHz. Native code and tests in `voice/`.
+
 **New in 3.7** (the Media section of the roadmap is complete)
 - Optional **codec pack** (2.3 MB download from the 5Cord page): plays HEVC, AV1,
   VP9, MKV and more that Android 5 can't. Source and build script in `codecs/`.
@@ -214,7 +219,8 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
   runs on arm64 phones). Add ABIs with `-Pabis=armeabi-v7a,x86`.
 - Dependencies: OkHttp 3.12.13 (the last line that supports API 21),
   conscrypt-android and Concentus (pure-Java Opus encoder, BSD). No AndroidX,
-  no Kotlin.
+  no Kotlin. Voice calls add `libfivevoice.so` (libdave, mlspp, BoringSSL, Opus;
+  see `voice/README.md` for licenses and how to rebuild it).
 
 On-device UI test (emulator or phone on adb): `./gradlew connectedDebugAndroidTest`.
 `ScreensTest` fills the store with fake data, serves mock REST responses

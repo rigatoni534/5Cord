@@ -97,7 +97,8 @@
 - [x] See who's in voice channels
 - [x] Text chat in voice channels
 - [ ] Join voice channels (listen and talk)
-- [ ] DM voice calls
+- [x] DM voice calls (one-on-one: call, ring, answer, mute, deafen, speaker, end-to-end encrypted)
+- [ ] Group DM calls
 - [ ] Video calls
 - [ ] Go Live / screen share (watch)
 - [ ] Stage channels

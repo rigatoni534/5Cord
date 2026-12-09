@@ -328,7 +328,19 @@ public final class ChatActivity extends Activity {
         scheduleAck();
         updateTyping();
         updateSlowmode();
+        com.fivecord.voice.Calls.get().addListener(callListener);
+        invalidateOptionsMenu();
     }
+
+    /** The call button turns green ("Join call") while the other person is in a call here. */
+    private final com.fivecord.voice.Calls.Listener callListener = new com.fivecord.voice.Calls.Listener() {
+        private String last;
+        @Override public void onCallChanged() {
+            com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
+            String now = k.joinable(channelId) + "|" + (k.active() && channelId.equals(k.channelId()));
+            if (!now.equals(last)) { last = now; invalidateOptionsMenu(); }
+        }
+    };
 
     // ---- slowmode ------------------------------------------------------------------------
 
@@ -374,6 +386,7 @@ public final class ChatActivity extends Activity {
             Toast.makeText(this, "Voice message discarded", Toast.LENGTH_SHORT).show();
         }
         handler.removeCallbacks(slowTick);
+        com.fivecord.voice.Calls.get().removeListener(callListener);
         resumed = false;
         store.removeListener(listener);
         if (channelId.equals(store.openChannelId)) store.openChannelId = null;
@@ -1386,6 +1399,11 @@ public final class ChatActivity extends Activity {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == REQ_MIC && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoice();
         else if (code == REQ_MIC) Toast.makeText(this, "5Cord needs the microphone to record voice messages", Toast.LENGTH_LONG).show();
+        if (code == REQ_CALL_MIC) {
+            boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!ok) Toast.makeText(this, "5Cord needs the microphone for calls", Toast.LENGTH_LONG).show();
+            else startCall();
+        }
     }
 
     private void showVoiceBar(boolean on) {
@@ -2027,6 +2045,15 @@ public final class ChatActivity extends Activity {
     @Override public boolean onCreateOptionsMenu(Menu m) {
         getMenuInflater().inflate(R.menu.chat, m);
         Channel c = store.channel(channelId);
+        if (c != null && c.type == Channel.DM) {
+            com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
+            boolean here = k.active() && channelId.equals(k.channelId());
+            boolean join = k.joinable(channelId);
+            MenuItem call = m.add(0, MENU_CALL, 0, here ? "Open call" : join ? "Join call" : "Start voice call");
+            call.setIcon(com.fivecord.util.Icons.get(this, R.drawable.mi_call,
+                    here || join ? 0xFF3BA55D : com.fivecord.util.Palette.get().appBarText, 24));
+            call.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        }
         if (c != null && c.isText()) m.add(0, MENU_THREADS, 0, "Threads");
         if (c != null && c.isThread()) m.add(0, MENU_JOIN, 0, c.joined ? "Leave thread" : "Join thread");
         if (c != null && !c.isPrivate() && !c.isThread()) m.add(0, MENU_INVITE, 0, "Invite people");
@@ -2050,7 +2077,7 @@ public final class ChatActivity extends Activity {
     }
 
     private static final int MENU_THREADS = 101, MENU_JOIN = 102, MENU_INVITE = 103, MENU_ADD = 104, MENU_RENAME = 105,
-            MENU_LEAVE = 106, MENU_MUTE = 107, MENU_UNREAD = 108, MENU_SHOT = 109, MENU_POLL = 110;
+            MENU_LEAVE = 106, MENU_MUTE = 107, MENU_UNREAD = 108, MENU_SHOT = 109, MENU_POLL = 110, MENU_CALL = 111;
 
     private void setJoined(final boolean join) {
         String path = "/channels/" + channelId + "/thread-members/@me";
@@ -2144,6 +2171,7 @@ public final class ChatActivity extends Activity {
         if (id == MENU_UNREAD) { jumpToUnread(); return true; }
         if (id == MENU_SHOT) { Screenshot.start(this, null); return true; }
         if (id == MENU_POLL) { Polls.create(this, channelId); return true; }
+        if (id == MENU_CALL) { startCall(); return true; }
         if (id == R.id.action_pins) { SearchActivity.openPins(this, channelId, guildId, REQ_FIND); return true; }
         if (id == R.id.action_search) { SearchActivity.openSearch(this, channelId, guildId, REQ_FIND); return true; }
         if (id == R.id.action_bottom) {
@@ -2152,6 +2180,20 @@ public final class ChatActivity extends Activity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private static final int REQ_CALL_MIC = 77;
+
+    /** Call button: open the running call, or join/start one (asking for the mic on Android 6+). */
+    private void startCall() {
+        com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
+        if (k.active() && channelId.equals(k.channelId())) { CallActivity.open(this); return; }
+        if (android.os.Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_CALL_MIC);
+            return;
+        }
+        if (k.start(channelId)) CallActivity.open(this);
     }
 
     // ---- rendering -----------------------------------------------------------------

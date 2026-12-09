@@ -31,6 +31,8 @@ ICONS = [
     "graphic_eq", "smart_button", "history", "favorite", "favorite_border", "expand_more",
     # 3.4
     "warning", "stop", "fiber_manual_record", "fullscreen", "open_in_new", "new_releases", "map", "rotate_right",
+    # 3.8 voice
+    "call", "call_end", "headset", "volume_off", "phone_in_talk",
 ]
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "drawable")

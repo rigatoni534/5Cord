@@ -3,6 +3,14 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.8.0
+*December 9, 2026*
+- **Voice calls in DMs.** Tap the phone in the top bar of a DM to call. It rings them, and the screen shows the time once they pick up. Mute, deafen and speakerphone are on the call screen and in the notification, so the call keeps going with the screen off or while you use other apps. Hold the phone to your ear and the screen turns off.
+- **Incoming calls** ring with your ringtone (or just vibrate, following the phone's ringer switch) and show a full-screen Accept / Decline, even on the lock screen.
+- **End-to-end encrypted:** 5Cord speaks DAVE, the encryption Discord requires for calls, so the call screen says **End-to-end encrypted** with a lock. Calls use Opus at 48 kHz, with the phone's own echo cancellation.
+- When someone's in a DM call you're not in, the phone icon turns green: tap it to join.
+- One-on-one DMs only for now; group DM calls and server voice channels come next.
+
 ## 3.7.0
 *December 9, 2026*
 - **Codec pack:** videos your phone can't play by itself (HEVC/H.265, AV1, VP9, MKV and more) now offer a **Download codec pack** button (2.3 MB). Once it's installed those videos just play, with sound, seeking and screenshots. It's optional, lives in **Settings → Data & Storage → Video codecs** (remove it there, or turn on **Always use the codec pack**), and only installs if it matches this version of 5Cord exactly. Built from FFmpeg and dav1d; the source and build script are in the 5Cord repository.

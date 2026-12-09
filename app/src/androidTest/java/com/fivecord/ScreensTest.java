@@ -28,6 +28,7 @@ import com.fivecord.model.Role;
 import com.fivecord.model.User;
 import com.fivecord.net.Api;
 import com.fivecord.net.Http;
+import com.fivecord.ui.CallActivity;
 import com.fivecord.ui.ChatActivity;
 import com.fivecord.ui.ImageActivity;
 import com.fivecord.ui.MainActivity;
@@ -2571,6 +2572,332 @@ public class ScreensTest extends InstrumentationTestCase {
     }
 
     /** Minimal HTTP/1.1 server imitating the Discord endpoints the app uses. */
+
+    // ---- 3.8: voice calls in DMs ----------------------------------------------------
+
+    /**
+     * Outgoing DM call against a mock voice gateway (WebSocket v8) and a mock media server (UDP):
+     * join, ring, identify, IP discovery, select protocol, transport encryption, Speaking before
+     * audio, audio both ways (the media server echoes our tone back as Alice), mute (silence frames
+     * + speaking off), hang up; then an incoming call that's declined.
+     */
+    public void testVoice() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        assertTrue("libfivevoice loads on this phone", com.fivecord.voice.VoiceNative.load());
+        assertTrue("DAVE v1 available", com.fivecord.voice.VoiceNative.daveMaxVersion() >= 1);
+
+        final MockVoice voice = new MockVoice();
+        voice.start();
+        com.fivecord.voice.VoiceConnection.urlOverride = "ws://127.0.0.1:" + voice.wsPort;
+        com.fivecord.voice.AudioIO.testToneHz = 440;
+        final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+        try {
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, DM, null, "Alice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2500);
+            shot(chat, "38_dm_call_button");
+            Instrumentation.ActivityMonitor callScreen = inst.addMonitor(CallActivity.class.getName(), null, false);
+            assertTrue("call button in a DM", inst.invokeMenuActionSync(chat, 111, 0));
+            waitFor(new Check() { @Override public boolean ok() { return calls.state() == com.fivecord.voice.Calls.State.CONNECTING; } }, 10000);
+            assertEquals(DM, calls.channelId());
+            assertEquals(ALICE, calls.peerId());
+
+            // The main gateway answers op 4 with our voice state and the voice server.
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onVoiceState(new JSONObject().put("user_id", ME).put("channel_id", DM).put("session_id", "vsess"));
+                    calls.onVoiceServer(new JSONObject().put("channel_id", DM).put("guild_id", JSONObject.NULL)
+                            .put("token", "vtoken").put("endpoint", "127.0.0.1:" + voice.wsPort));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            waitFor(new Check() { @Override public boolean ok() { return !server.callCalls.isEmpty(); } }, 10000);
+            assertTrue("rang Alice once: " + server.callCalls, server.callCalls.get(0).startsWith("/call/ring")
+                    && server.callCalls.size() == 1);
+
+            waitFor(new Check() { @Override public boolean ok() { return voice.identify != null; } }, 20000);
+            JSONObject id = voice.identify;
+            assertEquals(DM, id.optString("server_id"));
+            assertEquals(ME, id.optString("user_id"));
+            assertEquals("vsess", id.optString("session_id"));
+            assertEquals("vtoken", id.optString("token"));
+            assertTrue(id.optInt("max_dave_protocol_version") >= 1);
+            waitFor(new Check() { @Override public boolean ok() { return voice.select != null; } }, 20000);
+            assertEquals("udp", voice.select.optString("protocol"));
+            assertEquals("aead_aes256_gcm_rtpsize", voice.select.optJSONObject("data").optString("mode"));
+            assertEquals(voice.discoveredPort, voice.select.optJSONObject("data").optInt("port"));
+            waitFor(new Check() { @Override public boolean ok() {
+                return calls.state() == com.fivecord.voice.Calls.State.OUTGOING; } }, 20000);
+            assertEquals(0, calls.daveVersion());
+
+            // Alice picks up.
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try { calls.onVoiceState(new JSONObject().put("user_id", ALICE).put("channel_id", DM).put("session_id", "a")); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertEquals(com.fivecord.voice.Calls.State.CONNECTED, calls.state());
+
+            waitFor(new Check() { @Override public boolean ok() { return voice.opusIn.get() >= 40; } }, 30000);
+            assertTrue("Speaking (op 5) went out before any audio", voice.speakingBeforeAudio);
+            assertEquals("no undecryptable packets", 0, voice.badPackets.get());
+            final boolean[] heard = {false};
+            waitFor(new Check() { @Override public boolean ok() {
+                inst.runOnMainSync(new Runnable() { @Override public void run() { heard[0] |= calls.peerSpeaking(); } });
+                return heard[0]; } }, 15000);
+            assertTrue("Alice's (echoed) audio plays", heard[0]);
+
+            final Activity screen = callScreen.waitForActivityWithTimeout(10000);
+            assertNotNull("the call button opens the call screen", screen);
+            inst.removeMonitor(callScreen);
+            settle(1500);
+            shot(screen, "38_call_connected");
+            View status = screen.getWindow().getDecorView().findViewWithTag("call_status");
+            assertTrue(((TextView) status).getText().toString().matches("\\d+:\\d\\d"));
+
+            // Mute: five silence frames, then Speaking off, then nothing.
+            final View mute = screen.getWindow().getDecorView().findViewWithTag("call_mute");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { mute.performClick(); } });
+            assertTrue(calls.muted());
+            waitFor(new Check() { @Override public boolean ok() { return voice.speakingOff; } }, 10000);
+            assertTrue("silence frames before stopping: " + voice.silenceIn.get(), voice.silenceIn.get() >= 5);
+            int after = voice.opusIn.get();
+            settle(1500);
+            assertEquals("muted: no more voice", after, voice.opusIn.get());
+            settle(500);
+            shot(screen, "38_call_muted");
+
+            View hang = screen.getWindow().getDecorView().findViewWithTag("call_hangup");
+            final View hangF = hang;
+            inst.runOnMainSync(new Runnable() { @Override public void run() { hangF.performClick(); } });
+            assertEquals(com.fivecord.voice.Calls.State.IDLE, calls.state());
+            waitFor(new Check() { @Override public boolean ok() { return voice.closed; } }, 10000);
+            assertEquals("Alice answered: no stop-ringing", 1, server.callCalls.size());
+            waitFor(new Check() { @Override public boolean ok() { return screen.isDestroyed(); } }, 15000);
+            assertTrue("the call screen closes after hanging up", screen.isDestroyed());
+
+            // Incoming: CALL_CREATE ringing me; the call screen comes up; decline.
+            Instrumentation.ActivityMonitor ringScreen = inst.addMonitor(CallActivity.class.getName(), null, false);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try {
+                    calls.onCall("CALL_CREATE", new JSONObject().put("channel_id", DM)
+                            .put("ringing", new JSONArray().put(ME))
+                            .put("voice_states", new JSONArray().put(new JSONObject().put("user_id", ALICE).put("channel_id", DM))));
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertEquals(com.fivecord.voice.Calls.State.INCOMING, calls.state());
+            final Activity ring = ringScreen.waitForActivityWithTimeout(15000);
+            assertNotNull("an incoming call opens the call screen", ring);
+            inst.removeMonitor(ringScreen);
+            waitFor(new Check() { @Override public boolean ok() {
+                return ring.getWindow().getDecorView().findViewWithTag("call_decline") != null; } }, 15000);
+            settle(1000);
+            shot(ring, "38_call_incoming");
+            final View decline = ring.getWindow().getDecorView().findViewWithTag("call_decline");
+            assertNotNull(decline);
+            assertNotNull(ring.getWindow().getDecorView().findViewWithTag("call_accept"));
+            inst.runOnMainSync(new Runnable() { @Override public void run() { decline.performClick(); } });
+            assertEquals(com.fivecord.voice.Calls.State.IDLE, calls.state());
+            waitFor(new Check() { @Override public boolean ok() { return server.callCalls.size() >= 2; } }, 10000);
+            assertTrue(server.callCalls.get(1), server.callCalls.get(1).startsWith("/call/stop-ringing")
+                    && server.callCalls.get(1).contains(ME));
+            // Ringing a call that's already over isn't re-raised: CALL_DELETE clears the join offer.
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                try { calls.onCall("CALL_DELETE", new JSONObject().put("channel_id", DM)); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            }});
+            assertFalse(calls.joinable(DM));
+            settle(1500);
+        } finally {
+            if (calls.active()) inst.runOnMainSync(new Runnable() { @Override public void run() { calls.hangUp(); } });
+            com.fivecord.voice.VoiceConnection.urlOverride = null;
+            com.fivecord.voice.AudioIO.testToneHz = 0;
+            voice.stop();
+        }
+    }
+
+    /** Discord's voice gateway (just enough of RFC 6455) + media server (UDP) in miniature. */
+    static final class MockVoice {
+        final java.net.ServerSocket ws;
+        final java.net.DatagramSocket udp;
+        final int wsPort;
+        final byte[] key = new byte[32];
+        volatile JSONObject identify, select;
+        volatile int discoveredPort;
+        volatile boolean closed, speakingOn, speakingOff, speakingBeforeAudio;
+        final AtomicInteger opusIn = new AtomicInteger(), silenceIn = new AtomicInteger(), badPackets = new AtomicInteger();
+        private volatile java.net.SocketAddress client;
+        private int nonceOut = 1, seqOut;
+        private OutputStream wsOut;
+        private volatile boolean stopped;
+
+        MockVoice() throws Exception {
+            ws = new java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
+            udp = new java.net.DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+            wsPort = ws.getLocalPort();
+            new java.util.Random(7).nextBytes(key);
+        }
+
+        void start() {
+            new Thread(new Runnable() { @Override public void run() { serveWs(); } }, "mock-voice-ws").start();
+            new Thread(new Runnable() { @Override public void run() { serveUdp(); } }, "mock-voice-udp").start();
+        }
+
+        void stop() {
+            stopped = true;
+            try { ws.close(); } catch (Exception ignored) {}
+            udp.close();
+        }
+
+        private void serveWs() {
+            while (!stopped) {
+                java.net.Socket s;
+                try { s = ws.accept(); } catch (Exception e) { return; }
+                try {
+                    InputStream in = s.getInputStream();
+                    wsOut = s.getOutputStream();
+                    String keyHdr = null;
+                    StringBuilder line = new StringBuilder();
+                    int c, prev = 0;
+                    while ((c = in.read()) >= 0) {           // headers
+                        if (c == '\n') {
+                            String l = line.toString().trim();
+                            if (l.isEmpty()) break;
+                            if (l.toLowerCase().startsWith("sec-websocket-key:")) keyHdr = l.substring(18).trim();
+                            line.setLength(0);
+                        } else line.append((char) c);
+                        prev = c;
+                    }
+                    java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-1");
+                    String accept = android.util.Base64.encodeToString(
+                            sha.digest((keyHdr + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes("US-ASCII")), android.util.Base64.NO_WRAP);
+                    wsOut.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes("US-ASCII"));
+                    sendJson(8, new JSONObject().put("heartbeat_interval", 1000));
+                    while (true) {
+                        int b0 = in.read(), b1 = in.read();
+                        if (b0 < 0 || b1 < 0) break;
+                        int op = b0 & 0x0F;
+                        long len = b1 & 0x7F;
+                        if (len == 126) len = (in.read() << 8) | in.read();
+                        else if (len == 127) { len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | in.read(); }
+                        byte[] mask = new byte[4];
+                        if ((b1 & 0x80) != 0) for (int i = 0; i < 4; i++) mask[i] = (byte) in.read();
+                        byte[] data = new byte[(int) len];
+                        for (int i = 0; i < len; i++) data[i] = (byte) (in.read() ^ mask[i & 3]);
+                        if (op == 8) break;
+                        if (op == 1) onJson(new JSONObject(new String(data, "UTF-8")));
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("5Cord/MockVoice", "ws", e);
+                } finally {
+                    closed = true;
+                    try { s.close(); } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        private synchronized void sendJson(int op, Object d) throws Exception {
+            byte[] p = new JSONObject().put("op", op).put("d", d).toString().getBytes("UTF-8");
+            ByteArrayOutputStream f = new ByteArrayOutputStream();
+            f.write(0x81);
+            if (p.length < 126) f.write(p.length);
+            else { f.write(126); f.write(p.length >> 8); f.write(p.length & 0xFF); }
+            f.write(p);
+            wsOut.write(f.toByteArray());
+            wsOut.flush();
+        }
+
+        private void onJson(JSONObject o) throws Exception {
+            JSONObject d = o.optJSONObject("d");
+            switch (o.optInt("op")) {
+                case 0:
+                    identify = d;
+                    sendJson(2, new JSONObject().put("ssrc", 0x1111).put("ip", "127.0.0.1").put("port", udp.getLocalPort())
+                            .put("modes", new JSONArray().put("aead_xchacha20_poly1305_rtpsize").put("aead_aes256_gcm_rtpsize")));
+                    break;
+                case 1: {
+                    select = d;
+                    JSONArray k = new JSONArray();
+                    for (byte b : key) k.put(b & 0xFF);
+                    sendJson(4, new JSONObject().put("mode", "aead_aes256_gcm_rtpsize").put("secret_key", k)
+                            .put("dave_protocol_version", 0));
+                    sendJson(11, new JSONObject().put("user_ids", new JSONArray().put(ALICE)));
+                    sendJson(5, new JSONObject().put("user_id", ALICE).put("ssrc", 0x2222).put("speaking", 1));
+                    break;
+                }
+                case 3: sendJson(6, new JSONObject().put("t", d.optLong("t"))); break;
+                case 5:
+                    if (d.optInt("speaking") == 1) { speakingOn = true; if (opusIn.get() == 0) speakingBeforeAudio = true; }
+                    else speakingOff = true;
+                    break;
+                default: break;
+            }
+        }
+
+        private void serveUdp() {
+            byte[] buf = new byte[2048];
+            while (!stopped) {
+                try {
+                    java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length);
+                    udp.receive(p);
+                    int n = p.getLength();
+                    if (n == 74 && buf[1] == 1) {
+                        client = p.getSocketAddress();
+                        discoveredPort = p.getPort();
+                        byte[] r = new byte[74];
+                        r[1] = 2; r[3] = 70;
+                        System.arraycopy(buf, 4, r, 4, 4);
+                        byte[] ip = "127.0.0.1".getBytes("US-ASCII");
+                        System.arraycopy(ip, 0, r, 8, ip.length);
+                        r[72] = (byte) (p.getPort() >> 8); r[73] = (byte) p.getPort();
+                        udp.send(new java.net.DatagramPacket(r, 74, p.getSocketAddress()));
+                        continue;
+                    }
+                    byte[] plain;
+                    try { plain = crypt(javax.crypto.Cipher.DECRYPT_MODE, buf, 0, 12, buf, 12, n - 16, buf, n - 4); }
+                    catch (Exception e) { badPackets.incrementAndGet(); continue; }
+                    if (plain.length == 3 && (plain[0] & 0xFF) == 0xF8 && (plain[1] & 0xFF) == 0xFF && (plain[2] & 0xFF) == 0xFE) {
+                        silenceIn.incrementAndGet();
+                        continue;
+                    }
+                    if (!speakingOn) speakingBeforeAudio = false;
+                    opusIn.incrementAndGet();
+                    // Echo it back as Alice (ssrc 0x2222), re-sealed like the SFU would.
+                    byte[] hdr = new byte[12];
+                    System.arraycopy(buf, 0, hdr, 0, 12);
+                    hdr[2] = (byte) (seqOut >> 8); hdr[3] = (byte) seqOut; seqOut++;
+                    hdr[8] = 0; hdr[9] = 0; hdr[10] = 0x22; hdr[11] = 0x22;
+                    byte[] nonce = {(byte) (nonceOut >> 24), (byte) (nonceOut >> 16), (byte) (nonceOut >> 8), (byte) nonceOut};
+                    nonceOut++;
+                    byte[] sealed = crypt(javax.crypto.Cipher.ENCRYPT_MODE, hdr, 0, 12, plain, 0, plain.length, nonce, 0);
+                    byte[] out = new byte[12 + sealed.length + 4];
+                    System.arraycopy(hdr, 0, out, 0, 12);
+                    System.arraycopy(sealed, 0, out, 12, sealed.length);
+                    System.arraycopy(nonce, 0, out, 12 + sealed.length, 4);
+                    if (client != null) udp.send(new java.net.DatagramPacket(out, out.length, client));
+                } catch (Exception e) {
+                    if (!stopped) android.util.Log.w("5Cord/MockVoice", "udp", e);
+                }
+            }
+        }
+
+        private byte[] crypt(int mode, byte[] aad, int aadOff, int aadLen, byte[] data, int off, int len,
+                             byte[] nonceSrc, int nonceOff) throws Exception {
+            byte[] nonce = new byte[12];
+            System.arraycopy(nonceSrc, nonceOff, nonce, 0, 4);
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(mode, new javax.crypto.spec.SecretKeySpec(key, "AES"), new javax.crypto.spec.GCMParameterSpec(128, nonce));
+            c.updateAAD(aad, aadOff, aadLen);
+            return c.doFinal(data, off, len);
+        }
+    }
+
     static final class Mock implements Runnable {
         final ServerSocket ss;
         final int port;
@@ -2598,6 +2925,8 @@ public class ScreensTest extends InstrumentationTestCase {
         /** 3.3: bot components, V2 layout, ephemeral, blocked, voice message. */
         volatile boolean parityPage;
         final List<String> interactions = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 3.8: DM call ring / stop-ringing requests. */
+        final List<String> callCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         String interaction(String needle) { for (String x : interactions) if (x.contains(needle)) return x; return null; }
         byte[] ogg, mp4, extra;
         /** 3.7: the codec pack (read from /data/local/tmp), served damaged when asked. */
@@ -2751,6 +3080,10 @@ public class ScreensTest extends InstrumentationTestCase {
                 data = ("{\"attachments\":[{\"id\":0,\"upload_url\":\"http://127.0.0.1:" + port + "/upload/voice?sig=x\",\"upload_filename\":\"uploads/voice-message.ogg\"}]}").getBytes("UTF-8");
             }
             else if (method.equals("PUT") && path.startsWith("/upload/")) { voiceFile = rawBody.get(); data = new byte[0]; }
+            else if (path.contains("/call/ring") || path.contains("/call/stop-ringing")) {
+                callCalls.add(path.substring(path.indexOf("/call/")) + " " + body);
+                code = 204; data = new byte[0];
+            }
             else if (path.endsWith("/interactions")) { interactions.add(uploadPayload); code = 204; data = new byte[0]; }
             else if (path.contains("/application-command-index")) {
                 if (path.contains("/guilds/")) {

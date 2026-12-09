@@ -134,7 +134,7 @@ public final class App extends Application {
     public boolean loggedIn() { return prefs.token() != null; }
 
     private final Runnable pauseRunnable = new Runnable() { @Override public void run() {
-        if (started == 0 && !serviceRunning) gateway.pause();
+        if (started == 0 && !serviceRunning && !com.fivecord.service.CallService.running()) gateway.pause();
     }};
 
     private void onForeground() {
@@ -143,7 +143,7 @@ public final class App extends Application {
     }
 
     private void onBackground() {
-        if (!serviceRunning) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);
+        if (!serviceRunning && !com.fivecord.service.CallService.running()) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);
     }
 
     /** Instrumentation tests drive the Store directly; no gateway. */
@@ -173,6 +173,7 @@ public final class App extends Application {
 
     /** Log in (or add and switch to) an account. me is the user from GET /users/@me, if known. */
     public void login(String token, User me) {
+        if (com.fivecord.voice.Calls.get().active()) com.fivecord.voice.Calls.get().hangUp();
         gateway.disconnect();
         notifier.cancelAll();
         prefs.setToken(token);
@@ -274,6 +275,7 @@ public final class App extends Application {
 
     /** Wipe tokens of every account and every bit of cached data. */
     private void wipeAll() {
+        if (com.fivecord.voice.Calls.get().active()) com.fivecord.voice.Calls.get().hangUp();
         gateway.disconnect();
         stopService(new Intent(this, GatewayService.class));
         prefs.clearAll();
