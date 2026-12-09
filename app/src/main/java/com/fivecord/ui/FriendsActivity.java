@@ -244,6 +244,33 @@ public final class FriendsActivity extends Activity {
         });
     }
 
+    /** Static versions for the profile sheet: remove / ignore / cancel / unblock, and block. */
+    static void removeRel(final Activity act, final String userId, final String done) {
+        final App app = App.get(act);
+        app.api.delete("/users/@me/relationships/" + userId, new Api.Callback() {
+            @Override public void onResult(String body) {
+                app.store.relationshipRemove(userId);
+                if (done != null) Toast.makeText(act, done, Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(ApiException e) { Toast.makeText(act, friendError(e), Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    static void blockUser(final Activity act, final User u) {
+        final App app = App.get(act);
+        try {
+            app.api.put("/users/@me/relationships/" + u.id, new JSONObject().put("type", Relationship.BLOCKED), new Api.Callback() {
+                @Override public void onResult(String body) {
+                    Relationship b = new Relationship();
+                    b.id = u.id; b.user = u; b.type = Relationship.BLOCKED;
+                    app.store.relationshipAdd(b);
+                    Toast.makeText(act, "Blocked " + u.displayName(), Toast.LENGTH_SHORT).show();
+                }
+                @Override public void onError(ApiException e) { Toast.makeText(act, friendError(e), Toast.LENGTH_LONG).show(); }
+            });
+        } catch (Exception ignored) {}
+    }
+
     /** Remove a friend, ignore / cancel a request, or unblock: all the same DELETE. */
     private void remove(final Relationship r, final String done) {
         app.api.delete("/users/@me/relationships/" + r.id, new Api.Callback() {

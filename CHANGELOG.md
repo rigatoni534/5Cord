@@ -3,6 +3,20 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.5.0
+*December 9, 2026*
+- **Videos:** the player now checks what's inside a video before playing. If a video has several sound tracks (like some iPhone MOVs), it picks one this phone can play. If the picture uses a format the phone can't decode (for example HEVC), it says so instead of showing black, and the sound still plays. The new **Video details** button lists the codecs.
+- **Screenshots include videos:** the frame that's playing now shows up in screenshots.
+- **Photo & video picker:** **+** → **Photos & videos** opens 5Cord's own gallery grid with albums and up to 10 picks. **Other apps…** still opens the system picker.
+- **5Cord's own ⋮ menu** in the theme's colors. On phones with a Menu key (like the Galaxy S4), press it once to open or close the menu.
+- **Search everything:** press the Menu key twice. Find DMs, group DMs, servers and channels with filter chips, or search messages in any server or DM.
+- **Message search filters:** from me, mentions me, pinned, and has link, image, video, file, embed, sticker, poll or sound.
+- **Typing indicator with faces:** up to 2 profile pictures overlap, plus a "+N" bubble. It reads "Clyde, ice, and 2 more are typing…". Nitro custom typing phrases ("is yapping…") show when one person is typing.
+- **Profiles:** badges, connections (GitHub, Steam and more), Nitro profile theme gradients, and a **More** button to add, accept, cancel or remove friends, or block and unblock.
+- **5Cord badges:** only 5Cord users see them. The first one is **5Cord Creator**.
+- **DMs:** the top bar shows their display name without "@". Tap the picture or name to open their profile.
+- **Voice channels:** tapping one opens a sheet with **Join Voice** (locked for now) and **Open Chat**.
+
 ## 3.4.0
 *December 9, 2026*
 - **Send voice messages.** Tap **+**, then **Voice message**. Talk, then tap send (or the bin to throw it away). 5Cord encodes Discord's Ogg Opus format itself, since Android 5 can't.

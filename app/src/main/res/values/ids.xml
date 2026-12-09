@@ -5,4 +5,5 @@
     <item name="search_query" type="id" />
     <item name="tag_theme_bar" type="id" />
     <item name="tag_sensitive" type="id" />
+    <item name="tag_frame" type="id" />
 </resources>

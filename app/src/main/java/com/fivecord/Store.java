@@ -620,8 +620,20 @@ public final class Store {
     private final Map<String, java.util.LinkedHashMap<String, Long>> typing = new HashMap<>();
     private final Map<String, String> typingNames = new HashMap<>();
 
-    public void typingStart(String channelId, String userId, String name) {
+    public void typingStart(String channelId, String userId, String name) { typingStart(channelId, userId, name, null, null); }
+
+    /** Someone typing right now, for the bar above the message box. */
+    public static final class Typer {
+        public String id, name, phrase;
+        public User user;
+    }
+
+    private final Map<String, String> typingPhrases = new HashMap<>();
+
+    public void typingStart(String channelId, String userId, String name, User user, String phrase) {
         if (me != null && me.id.equals(userId)) return;
+        if (user != null) rememberUser(user);
+        if (phrase != null) typingPhrases.put(userId, phrase); else typingPhrases.remove(userId);
         java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
         if (t == null) typing.put(channelId, t = new java.util.LinkedHashMap<>());
         t.remove(userId);
@@ -633,6 +645,29 @@ public final class Store {
     private void typingStop(String channelId, String userId) {
         java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
         if (t != null && t.remove(userId) != null) for (Listener l : listeners) l.onTyping(channelId);
+    }
+
+    /** People typing in a channel right now, oldest first, with what we know about them. */
+    public List<Typer> typers(String channelId) {
+        List<Typer> out = new ArrayList<>();
+        java.util.LinkedHashMap<String, Long> t = typing.get(channelId);
+        if (t == null) return out;
+        long now = android.os.SystemClock.uptimeMillis();
+        Channel c = channelMap.get(channelId);
+        for (java.util.Iterator<Map.Entry<String, Long>> it = t.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Long> e = it.next();
+            if (e.getValue() < now) { it.remove(); continue; }
+            Typer x = new Typer();
+            x.id = e.getKey();
+            x.user = knownUser(x.id);
+            if (x.user == null && c != null) for (User u : c.recipients) if (u.id.equals(x.id)) x.user = u;
+            x.name = typingNames.get(x.id);
+            if (x.name == null && x.user != null) x.name = x.user.displayName();
+            if (x.name == null) x.name = "Someone";
+            x.phrase = typingPhrases.get(x.id);
+            out.add(x);
+        }
+        return out;
     }
 
     /** Names of people typing in a channel right now, oldest first. */

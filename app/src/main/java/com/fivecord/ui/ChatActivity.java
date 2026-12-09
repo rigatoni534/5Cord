@@ -110,7 +110,9 @@ public final class ChatActivity extends Activity {
     private int preparingCount;
     private int attachGen; // "Remove all" bumps this so preparations still running are dropped
     private Uri cameraUri;
-    private TextView typingBar;
+    private View typingBar;
+    private TextView typingText;
+    private AvatarStack typingAvatars;
     private Autocomplete auto;
     /** For tests: the chat created most recently. */
     public static volatile ChatActivity lastCreated;
@@ -229,7 +231,9 @@ public final class ChatActivity extends Activity {
         attach = (ImageButton) findViewById(R.id.attach);
         attachBar = findViewById(R.id.attach_bar);
         attachList = (LinearLayout) findViewById(R.id.attach_list);
-        typingBar = (TextView) findViewById(R.id.typing);
+        typingBar = findViewById(R.id.typing);
+        typingText = (TextView) findViewById(R.id.typing_text);
+        typingAvatars = (AvatarStack) findViewById(R.id.typing_avatars);
         auto = new Autocomplete(this, input, (ListView) findViewById(R.id.autocomplete), guildId, channelId, pickedEmoji,
                 new Autocomplete.Source() { @Override public List<Message> loadedMessages() { return messages; } });
         input.addTextChangedListener(new android.text.TextWatcher() {
@@ -392,20 +396,42 @@ public final class ChatActivity extends Activity {
 
     private void updateTyping() {
         handler.removeCallbacks(typingTick);
-        List<String> names = store.typingNames(channelId);
-        if (names.isEmpty()) {
+        List<Store.Typer> who = store.typers(channelId);
+        if (who.isEmpty()) {
             typingBar.setVisibility(View.GONE);
             return;
         }
+        // "Clyde is typing…", "Clyde and ice are typing…", "Clyde, ice, and 2 more are typing…";
+        // one person with a custom indicator (Nitro) shows their phrase: "Clyde is yapping…"
         String text;
-        if (names.size() == 1) text = names.get(0) + " is typing…";
-        else if (names.size() == 2) text = names.get(0) + " and " + names.get(1) + " are typing…";
-        else if (names.size() == 3) text = names.get(0) + ", " + names.get(1) + " and " + names.get(2) + " are typing…";
-        else text = "Several people are typing…";
+        int bold;
+        String a = who.get(0).name;
+        if (who.size() == 1) {
+            String verb = who.get(0).phrase != null ? who.get(0).phrase : "is typing";
+            text = a + " " + verb + "…";
+            bold = a.length();
+        } else if (who.size() == 2) {
+            text = a + " and " + who.get(1).name + " are typing…";
+            bold = -1;
+        } else {
+            text = a + ", " + who.get(1).name + ", and " + (who.size() - 2) + " more are typing…";
+            bold = -1;
+        }
         android.text.SpannableString sp = new android.text.SpannableString(text);
-        int bold = names.size() <= 3 ? text.lastIndexOf(names.size() == 1 ? " is typing" : " are typing") : 0;
-        if (bold > 0) sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, bold, 0);
-        typingBar.setText(sp);
+        android.text.style.StyleSpan b = new android.text.style.StyleSpan(android.graphics.Typeface.BOLD);
+        if (bold > 0) sp.setSpan(b, 0, bold, 0);
+        else {
+            sp.setSpan(b, 0, a.length(), 0);
+            int s2 = text.indexOf(who.get(1).name, a.length());
+            if (s2 > 0) sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s2, s2 + who.get(1).name.length(), 0);
+        }
+        typingText.setText(sp);
+        List<String> pics = new ArrayList<>();
+        for (int i = 0; i < Math.min(2, who.size()); i++) {
+            User u = who.get(i).user;
+            pics.add(u != null ? u.avatarOrDefault(64) : null);
+        }
+        typingAvatars.set(app.images, pics, Math.max(0, who.size() - 2));
         if (typingBar.getVisibility() != View.VISIBLE) {
             final boolean bottom = atBottom();
             typingBar.setVisibility(View.VISIBLE);
@@ -1467,7 +1493,11 @@ public final class ChatActivity extends Activity {
                     return;
                 }
                 if ("Take photo".equals(it)) takePhoto();
-                else pick("File".equals(it));
+                else if ("File".equals(it)) pick(true);
+                else { // 5Cord's own gallery grid
+                    try { startActivityForResult(MediaPickerActivity.intent(ChatActivity.this, MAX_FILES - pending.size() - preparingCount), REQ_PICK); }
+                    catch (Exception e) { pick(false); }
+                }
             }
         });
     }
@@ -2169,8 +2199,17 @@ public final class ChatActivity extends Activity {
         headerSink = new HeaderSink();
         headerSink.setTag("header_pic");
         if (c.type == Channel.DM && !c.recipients.isEmpty()) {
-            User u = c.recipients.get(0);
+            final User u = c.recipients.get(0);
             headerUser = u.id;
+            // tap the picture or the name in the top bar: their profile
+            int tbId = getResources().getIdentifier("action_bar", "id", "android");
+            View tb = tbId != 0 ? getWindow().getDecorView().findViewById(tbId) : null;
+            if (tb != null) {
+                tb.setTag(R.id.tag_message, "header_profile");
+                tb.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { ProfileSheet.show(ChatActivity.this, u, null); }
+                });
+            }
             app.images.load(headerSink, u.avatarOrDefault(64), px, px, true);
         } else if (c.icon != null) {
             app.images.load(headerSink, User.cdn + "/channel-icons/" + c.id + "/" + c.icon + ".png?size=64", px, px, true);

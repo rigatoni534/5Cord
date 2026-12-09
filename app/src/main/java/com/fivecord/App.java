@@ -87,7 +87,10 @@ public final class App extends Application {
             @Override public void onActivityStopped(Activity a) {
                 if (--started == 0) onBackground();
             }
-            @Override public void onActivityCreated(Activity a, Bundle b) { com.fivecord.util.ThemeChrome.onCreated(a); }
+            @Override public void onActivityCreated(Activity a, Bundle b) {
+                com.fivecord.util.ThemeChrome.onCreated(a);
+                com.fivecord.ui.MenuKeys.install(a); // 5Cord's own ⋮ menu; Menu key: once = menu, twice = search
+            }
             @Override public void onActivityResumed(Activity a) {
                 com.fivecord.util.ThemeChrome.onResumed(a);
                 com.fivecord.ui.FloatingShot.update(a);

@@ -15,10 +15,12 @@
 - [x] Stickers (including animated)
 - [x] Embeds and link previews
 - [x] Pins
-- [x] Search (channel and server)
+- [x] Search (channel and server, with filters: from, mentions, has, pinned)
+- [x] Search everything: DMs, groups, servers, channels
 - [x] Forward messages and copy message links
 - [x] Mark as unread, NEW line, jump to first unread
-- [x] Typing indicator
+- [x] Typing indicator with profile pictures
+- [~] Custom typing indicators (Nitro): the phrase, not the emojis or animation
 - [x] Polls (vote and create)
 - [x] Drafts
 - [x] Slowmode
@@ -32,8 +34,9 @@
 ## Media
 - [x] Send pictures, files and camera shots
 - [x] Picture viewer with zoom, save and share
+- [x] Gallery picker for photos and videos
 - [x] GIFs play and loop, GIF picker (KLIPY)
-- [x] Videos play with sound and controls
+- [x] Videos play with sound and controls (codec check, sound-track choice)
 - [x] Voice messages: play
 - [x] Voice messages: record and send
 - [x] Audio files play
@@ -68,6 +71,7 @@
 - [x] Profile picture and status in the DM top bar
 - [ ] Friend nicknames
 - [~] Mutual servers and friends on profiles
+- [x] Friend actions on profiles (add, remove, block)
 
 ## Profiles and status
 - [x] Profiles (bio, roles, banner color)
@@ -75,8 +79,9 @@
 - [x] Online / Idle / Do Not Disturb / Invisible and custom status
 - [x] What people are playing or listening to
 - [~] Server profiles (nickname and avatar shown, not editable)
+- [x] Profile themes (Nitro gradients)
 - [ ] Profile effects and avatar decorations
-- [ ] Badges
+- [x] Badges (plus 5Cord's own)
 
 ## Bots and apps
 - [x] Buttons, select menus, forms (modals)
@@ -112,7 +117,7 @@
 - [x] Developer mode (copy IDs)
 - [ ] QR code login
 - [ ] Change email, password or 2FA settings
-- [ ] Connections (linked accounts)
+- [~] Connections (shown on profiles; managing them isn't in 5Cord yet)
 - [ ] Authorized apps and devices
 - [ ] Data and privacy requests
 

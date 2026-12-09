@@ -106,9 +106,49 @@ final class Windows {
             c.translate(loc[0], loc[1]);
             w.view.draw(c);
             c.restore();
+            drawVideo(w.view, c); // video pictures live on their own surface: copy the current frame in
             if (fab != null) fab.setVisibility(was);
         }
         return b;
+    }
+
+    /** A view that can say which video frame it's showing (for SurfaceViews, which can't be copied). */
+    public interface FrameSource { Bitmap frame(); }
+
+    /** Draws what each visible TextureView (videos, looping GIF videos) is showing, at its place on screen. */
+    private static void drawVideo(View v, Canvas c) {
+        if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0) return;
+        Object src = v.getTag(com.fivecord.R.id.tag_frame);
+        if (src instanceof FrameSource && !(v instanceof android.view.TextureView && ((android.view.TextureView) v).isAvailable())) {
+            Bitmap frame = null;
+            try { frame = ((FrameSource) src).frame(); } catch (Throwable ignored) {}
+            if (frame != null) {
+                int[] at = new int[2];
+                v.getLocationOnScreen(at);
+                c.drawBitmap(frame, null, new android.graphics.Rect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight()),
+                        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                frame.recycle();
+            }
+            return;
+        }
+        if (v instanceof android.view.TextureView) {
+            android.view.TextureView tv = (android.view.TextureView) v;
+            if (!tv.isAvailable() || tv.getAlpha() == 0f) return;
+            Bitmap frame = null;
+            try { frame = tv.getBitmap(); } catch (Throwable ignored) {}
+            if (frame == null) return;
+            int[] at = new int[2];
+            tv.getLocationOnScreen(at);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            p.setAlpha((int) (255 * tv.getAlpha()));
+            c.drawBitmap(frame, null, new android.graphics.Rect(at[0], at[1], at[0] + tv.getWidth(), at[1] + tv.getHeight()), p);
+            frame.recycle();
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) drawVideo(g.getChildAt(i), c);
+        }
     }
 
     // ---- sensitive information ----------------------------------------------------------

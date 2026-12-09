@@ -682,13 +682,15 @@ public final class Gateway {
                 if (uid == null) break;
                 JSONObject mem = d.optJSONObject("member");
                 String name = null;
+                User who = null;
                 if (mem != null) {
                     name = User.str(mem, "nick");
-                    User u = User.parse(mem.optJSONObject("user"));
-                    if (name == null && u != null) name = u.displayName();
+                    who = User.parse(mem.optJSONObject("user"));
+                    if (name == null && who != null) name = who.displayName();
                 }
-                final String fname = name;
-                main.post(new Runnable() { @Override public void run() { store.typingStart(cid, uid, fname); } });
+                final String fname = name, phrase = customTyping(d);
+                final User fwho = who;
+                main.post(new Runnable() { @Override public void run() { store.typingStart(cid, uid, fname, fwho, phrase); } });
                 break;
             }
             case "PRESENCE_UPDATE": {
@@ -1068,6 +1070,44 @@ public final class Gateway {
             if (r.guildOrder.isEmpty()) r.guildOrder.addAll(strings(us.optJSONArray("guild_positions")));
         }
         return r;
+    }
+
+    /**
+     * Nitro's custom typing indicator: the phrase ("is yapping…") someone picked, if the event
+     * carries one. Discord hasn't documented the field, so any typing-related object or string in
+     * the event (or its member/user) is looked at, and only a short phrase is used. Emojis and
+     * animations are left out on purpose.
+     */
+    public static String customTyping(JSONObject d) {
+        String p = findTyping(d, 0);
+        if (p == null) return null;
+        p = p.trim().replaceAll("[.\u2026]+$", "").trim();
+        if (p.isEmpty() || p.length() > 40 || p.contains("\n")) return null;
+        if (!p.toLowerCase(java.util.Locale.ROOT).startsWith("is ") && !p.toLowerCase(java.util.Locale.ROOT).startsWith("are ")) p = "is " + p;
+        return p;
+    }
+
+    private static String findTyping(JSONObject o, int depth) {
+        if (o == null || depth > 3) return null;
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            Object v = o.opt(k);
+            boolean named = k.toLowerCase(java.util.Locale.ROOT).contains("typing");
+            if (named && v instanceof String && !((String) v).isEmpty()) return (String) v;
+            if (v instanceof JSONObject) {
+                JSONObject j = (JSONObject) v;
+                if (named) {
+                    for (String f : new String[]{"text", "label", "phrase", "word", "status", "verb", "action", "message"}) {
+                        String t = User.str(j, f);
+                        if (t != null) return t;
+                    }
+                }
+                String deeper = findTyping(j, depth + 1);
+                if (deeper != null) return deeper;
+            }
+        }
+        return null;
     }
 
     /** Server folders from user settings; a "folder" without an id is a lone server. */

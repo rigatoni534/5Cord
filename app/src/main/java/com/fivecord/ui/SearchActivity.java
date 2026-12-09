@@ -54,7 +54,21 @@ public final class SearchActivity extends Activity {
         super.attachBaseContext(com.fivecord.util.Look.wrap(base));
     }
 
-    static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_PINS = "pins";
+    static final String EXTRA_CHANNEL = "channel_id", EXTRA_GUILD = "guild_id", EXTRA_PINS = "pins", EXTRA_QUERY = "query";
+
+    /** Discord's search filters, as chips under the box: label → query parameter. */
+    static final String[][] FILTERS = {
+            {"From me", "author_id=ME"}, {"Mentions me", "mentions=ME"}, {"Pinned", "pinned=true"},
+            {"Has link", "has=link"}, {"Has image", "has=image"}, {"Has video", "has=video"}, {"Has file", "has=file"},
+            {"Has embed", "has=embed"}, {"Has sticker", "has=sticker"}, {"Has poll", "has=poll"}, {"Has sound", "has=sound"},
+    };
+    private final java.util.Set<String> filters = new java.util.LinkedHashSet<>();
+
+    /** Search messages in a server (channelId may be null) or a DM, from the search-everything screen. */
+    public static void openScoped(Activity a, String channelId, String guildId, String q) {
+        a.startActivity(new Intent(a, SearchActivity.class).putExtra(EXTRA_CHANNEL, channelId).putExtra(EXTRA_GUILD, guildId)
+                .putExtra(EXTRA_QUERY, q));
+    }
     static final String RESULT_MESSAGE = "message_id";
     private static final int PAGE = 25;
 
@@ -104,6 +118,7 @@ public final class SearchActivity extends Activity {
         getActionBar().setTitle(pins ? "Pinned messages" : "Search");
         Channel c = store.channel(channelId);
         if (c != null) getActionBar().setSubtitle(c.title());
+        else if (store.guild(guildId) != null) getActionBar().setSubtitle(store.guild(guildId).name);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -129,7 +144,33 @@ public final class SearchActivity extends Activity {
                 }
             });
             bar.addView(query);
-            if (guildId != null) {
+            // filter chips (tap to turn on/off), like Discord's from:/has:/mentions:/pinned:
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setPadding(0, dp(6), 0, dp(2));
+            for (final String[] f : FILTERS) {
+                final TextView chip = new TextView(this);
+                chip.setText(f[0]);
+                chip.setTag("filter_" + f[0]);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+                styleChip(chip, false);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !filters.contains(f[1]);
+                        if (on) filters.add(f[1]); else filters.remove(f[1]);
+                        styleChip(chip, on);
+                        if (query.length() > 0 || !filters.isEmpty()) search(0);
+                    }
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(6);
+                chips.addView(chip, clp);
+            }
+            hs.addView(chips);
+            bar.addView(hs);
+            if (guildId != null && channelId != null) {
                 thisChannel = new CheckBox(this);
                 thisChannel.setText("Only in this channel");
                 thisChannel.setChecked(true);
@@ -159,6 +200,12 @@ public final class SearchActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        String pre = getIntent().getStringExtra(EXTRA_QUERY);
+        if (pre != null && query != null) {
+            query.setText(pre);
+            query.setSelection(query.length());
+            if (pre.trim().length() > 0) query.post(new Runnable() { @Override public void run() { search(0); } });
+        }
 
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) { open(results.get(pos)); }
@@ -223,7 +270,7 @@ public final class SearchActivity extends Activity {
 
     private void search(final int offset) {
         String q = offset == 0 ? query.getText().toString().trim() : lastQuery;
-        if (q == null || q.length() == 0) return;
+        if (q == null || (q.length() == 0 && filters.isEmpty())) return;
         if (offset == 0) {
             lastQuery = q;
             results.clear();
@@ -241,13 +288,24 @@ public final class SearchActivity extends Activity {
             String enc = URLEncoder.encode(q, "UTF-8").replace("+", "%20");
             if (guildId != null) {
                 path = "/guilds/" + guildId + "/messages/search?content=" + enc;
-                if (thisChannel == null || thisChannel.isChecked()) path += "&channel_id=" + channelId;
+                if (channelId != null && (thisChannel == null || thisChannel.isChecked())) path += "&channel_id=" + channelId;
             } else {
                 path = "/channels/" + channelId + "/messages/search?content=" + enc;
             }
+            if (q.isEmpty()) path = path.replace("content=&", "").replace("?content=", "?");
+            String me = store.me != null ? store.me.id : "";
+            for (String f : filters) path += (path.endsWith("?") ? "" : "&") + f.replace("ME", me);
         } catch (Exception e) { return; }
         if (offset > 0) path += "&offset=" + offset;
         request(path, g, offset, 0);
+    }
+
+    private void styleChip(TextView chip, boolean on) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(dp(16));
+        g.setColor(on ? com.fivecord.util.Palette.get().accent : com.fivecord.util.Palette.get().bgDarker);
+        chip.setBackground(g);
+        chip.setTextColor(on ? com.fivecord.util.Palette.get().onAccent : com.fivecord.util.Palette.get().text);
     }
 
     private void request(final String path, final int g, final int offset, final int attempt) {

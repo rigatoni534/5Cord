@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
                     if (u != null) ProfileSheet.show(MainActivity.this, u, c.guildId);
                     return;
                 }
-                if (c.isVoice()) android.widget.Toast.makeText(MainActivity.this, "5Cord can't join voice. Here's the channel's text chat.", android.widget.Toast.LENGTH_SHORT).show();
+                if (c.isVoice()) { VoiceSheet.show(MainActivity.this, c); return; }
                 if (c.isForum()) ThreadsActivity.open(MainActivity.this, c);
                 else ChatActivity.open(MainActivity.this, c);
             }

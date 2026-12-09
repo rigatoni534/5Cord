@@ -88,6 +88,18 @@ or from the [download page](https://rigatoni534.github.io/5Cord/).
 - Messages from people you blocked fold into "N blocked messages · Show".
 - More Markdown: `-#` subtext and bulleted or numbered lists.
 
+**New in 3.5**
+- Videos: picks a playable sound track, explains formats the phone can't show,
+  "Video details"; video frames appear in screenshots.
+- 5Cord's own photo & video picker (albums, up to 10).
+- 5Cord's own ⋮ menu; the S4's Menu key opens it, and twice opens **Search
+  everything** (DMs, groups, servers, channels, messages with filters).
+- Typing bar with overlapping profile pictures and "+N"; Nitro custom typing
+  phrases.
+- Profiles: badges (and 5Cord's own), connections, Nitro theme gradients,
+  add/remove friend and block. DM top bar: name without "@", tap for profile.
+- Voice channels open a sheet: Join Voice (locked) or Open Chat.
+
 **New in 3.4**
 - Send voice messages from the + menu (**Voice message**). 5Cord encodes Discord's Ogg Opus format itself (Concentus, a
   pure-Java Opus encoder), since Android 5 has no Opus encoder.
@@ -242,7 +254,9 @@ app/src/main/java/com/fivecord/
         Polls, InviteCard, Screenshot, SwipeListView, Components (bot buttons, menus,
         modals, V2 layouts), SlashCommands, AudioPlayer (voice messages, Ogg Opus),
         VoiceRecorder (mic → Opus → Ogg), ImageActivity/MediaActivity + ViewerChrome
-        (popup viewers), Windows (every window on screen, for screenshots), DocsActivity
+        (popup viewers), Windows (every window on screen, for screenshots), DocsActivity,
+        MenuKeys (own ⋮ menu, Menu key), SearchAllActivity, MediaPickerActivity,
+        VoiceSheet, AvatarStack, ClientBadges
   service/ GatewayService (foreground keep-alive), Notifier
   update/ Updater (GitHub Releases), ApkProvider
   util/ Docs (changelog/roadmap), Dot, Markdown, ImageLoader, ImagePrep, Perms, Snowflake, TimeFmt, Icons, Look, Net,

@@ -856,6 +856,15 @@ public class ScreensTest extends InstrumentationTestCase {
         fo.close();
     }
 
+    private static int countDesc(View v, String desc) {
+        int n = desc.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription()) ? 1 : 0;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) n += countDesc(g.getChildAt(i), desc);
+        }
+        return n;
+    }
+
     private static View findByDesc(View v, String desc) {
         if (desc.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
         if (v instanceof android.view.ViewGroup) {
@@ -863,6 +872,206 @@ public class ScreensTest extends InstrumentationTestCase {
             for (int i = 0; i < g.getChildCount(); i++) { View f = findByDesc(g.getChildAt(i), desc); if (f != null) return f; }
         }
         return null;
+    }
+
+    /** 3.5: typing avatars + custom phrase, DM title/profile tap, voice sheet, profile extras, picker, menu key, search, video. */
+    public void testV35() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setFloatShot(false);
+        app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
+        server.profileTheme = true;
+        final Store.ReadyData r = ready();
+        Guild g = r.guilds.get(0);
+        final Channel voice = ch("300000000000000040", Channel.GUILD_VOICE, "Hangout", 5, CAT);
+        g.channels.add(voice);
+        Guild.Voice v1 = new Guild.Voice(); v1.userId = ALICE; v1.channelId = voice.id;
+        v1.user = new User(); v1.user.id = ALICE; v1.user.username = "alice"; v1.user.globalName = "Alice";
+        g.voice.put(ALICE, v1);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(r);
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+
+        // custom typing phrase (Nitro), read from the event
+        JSONObject ev = new JSONObject("{\"channel_id\":\"" + GENERAL + "\",\"user_id\":\"" + ALICE + "\",\"typing_indicator\":{\"emojis\":[\"x\"],\"text\":\"is yapping...\"}}");
+        assertEquals("is yapping", com.fivecord.net.Gateway.customTyping(ev));
+        assertNull(com.fivecord.net.Gateway.customTyping(new JSONObject("{\"channel_id\":\"1\",\"user_id\":\"2\"}")));
+
+        // DM: title without "@", tap the top bar → profile (badges, 5Cord badge, connections, theme)
+        Channel dmc = app.store.channel(DM);
+        assertEquals("Alice", dmc.title());
+        final ChatActivity dm = (ChatActivity) inst.startActivitySync(ChatActivity.intent(app, DM, null, dmc.title()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2000);
+        assertEquals("Alice", dm.getActionBar().getTitle().toString());
+        com.fivecord.ui.ProfileSheet.lastDialog = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            View tb = dm.getWindow().getDecorView().findViewById(dm.getResources().getIdentifier("action_bar", "id", "android"));
+            tb.performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.ProfileSheet.lastDialog != null && server.profileHits.get() > 0; } }, 20000);
+        settle(2500);
+        final View prof = com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView();
+        assertNotNull("connections", prof.findViewWithTag("connection_github"));
+        android.view.ViewGroup badges = (android.view.ViewGroup) prof.findViewWithTag("profile_badges");
+        assertEquals(2, badges.getChildCount());
+        assertNotNull("theme", com.fivecord.ui.ProfileSheet.lastTheme);
+        shotView(prof, "105_profile_badges_theme");
+        // More → Remove friend → confirm → DELETE
+        inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+        settle(1000);
+        final View more = com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView();
+        shotView(more, "106_profile_more");
+        final View rm = findText(more, "Remove friend");
+        assertNotNull(rm);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ((View) rm.getParent()).performClick(); } });
+        settle(800);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            com.fivecord.ui.ProfileSheet.lastConfirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        waitFor(new Check() { @Override public boolean ok() {
+            for (String c : server.relCalls) if (c.startsWith("DELETE") && c.contains(ALICE)) return true;
+            return false;
+        }}, 15000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
+        // the 5Cord Creator badge
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            User rg = new User(); rg.id = "100000000000000555"; rg.username = "ri.gatoni"; rg.globalName = "rigatoni";
+            com.fivecord.ui.ProfileSheet.show(dm, rg, null);
+        }});
+        settle(2000);
+        assertNotNull(findByDesc(com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView(), "5Cord Creator"));
+        shotView(com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView(), "107_creator_badge");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); dm.finish(); } });
+        settle(800);
+
+        // typing: two pictures + "+1", "Alice, bob, and 1 more are typing…"; one person with a phrase
+        final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            User a = new User(); a.id = ALICE; a.username = "alice"; a.globalName = "Alice"; a.avatar = "a1b2c3d4";
+            User b = new User(); b.id = BOB; b.username = "bob";
+            User c = new User(); c.id = CAROL; c.username = "carol"; c.globalName = "Carol";
+            app.store.typingStart(GENERAL, ALICE, "Alice", a, null);
+            app.store.typingStart(GENERAL, BOB, "bob", b, null);
+            app.store.typingStart(GENERAL, CAROL, "Carol", c, null);
+        }});
+        settle(1500);
+        TextView tt = (TextView) chat.findViewById(R.id.typing_text);
+        assertEquals("Alice, bob, and 1 more are typing…", tt.getText().toString());
+        com.fivecord.ui.AvatarStack st = (com.fivecord.ui.AvatarStack) chat.findViewById(R.id.typing_avatars);
+        assertEquals(2, st.pictures());
+        assertEquals(1, st.more());
+        shot(chat, "108_typing_avatars");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
+        settle(800);
+        final ChatActivity chat2 = (ChatActivity) inst.startActivitySync(
+                ChatActivity.intent(app, RANDOM, GUILD, "#random").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(2000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            User a = new User(); a.id = ALICE; a.username = "alice"; a.globalName = "Alice"; a.avatar = "a1b2c3d4";
+            app.store.typingStart(RANDOM, ALICE, "Alice", a, "is yapping");
+        }});
+        settle(1200);
+        assertEquals("Alice is yapping…", ((TextView) chat2.findViewById(R.id.typing_text)).getText().toString());
+        shot(chat2, "109_custom_typing");
+
+        // ⋮ is 5Cord's own menu; the Menu key opens/closes it, twice opens Search everything
+        com.fivecord.ui.MenuKeys.lastShown = null;
+        inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MENU);
+        waitFor(new Check() { @Override public boolean ok() { android.app.Dialog d = com.fivecord.ui.MenuKeys.lastShown; return d != null && d.isShowing(); } }, 5000);
+        settle(600);
+        final android.app.Dialog menu = com.fivecord.ui.MenuKeys.lastShown;
+        assertNotNull(menu.getWindow().getDecorView().findViewWithTag("menu_Jump to first unread"));
+        saveBitmap(captureWindows(chat2), "110_custom_menu");
+        assertEquals("one ⋮ only", 1, countDesc(chat2.getWindow().getDecorView(), "More options"));
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.MenuKeys.menuKey(chat2); } });
+        settle(700);
+        assertFalse("pressing Menu again closes it", menu.isShowing());
+        com.fivecord.ui.SearchAllActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.MenuKeys.menuKey(chat2); com.fivecord.ui.MenuKeys.menuKey(chat2); } });
+        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.SearchAllActivity.lastShown != null; } }, 10000);
+        settle(1500);
+        final com.fivecord.ui.SearchAllActivity sa = com.fivecord.ui.SearchAllActivity.lastShown;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ((EditText) sa.getWindow().getDecorView().findViewWithTag("search_all_box")).setText("a");
+        }});
+        settle(1000);
+        assertTrue(sa.resultCount() > 0);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) sa.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            im.hideSoftInputFromWindow(sa.getWindow().getDecorView().getWindowToken(), 0);
+        }});
+        settle(1200);
+        assertNotNull("results on screen", sa.getWindow().getDecorView().findViewWithTag("result_channel_" + DM));
+        shot(sa, "111_search_all");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sa.setFilterForTests("Servers"); } });
+        settle(600);
+        assertEquals(1, sa.resultCount()); // "a": Galaxy S4 Club (not Retro Phones)
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ((EditText) sa.getWindow().getDecorView().findViewWithTag("search_all_box")).setText("");
+            sa.setFilterForTests("Messages");
+        }});
+        settle(800);
+        shot(sa, "112_search_messages");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { sa.finish(); chat2.finish(); } });
+        settle(800);
+
+        // voice channel: sheet with Join Voice (locked) and Open Chat
+        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_GUILD, GUILD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle(1500);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.VoiceSheet.show(main, app.store.channel(voice.id)); } });
+        settle(1200);
+        final View vs = com.fivecord.ui.VoiceSheet.lastShown.getWindow().getDecorView();
+        assertNotNull(vs.findViewWithTag("voice_join"));
+        saveBitmap(captureWindows(main), "113_voice_sheet");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { vs.findViewWithTag("voice_chat").performClick(); } });
+        settle(2000);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
+        settle(1500);
+
+        // in-app picker: a photo put in the gallery shows up and can be picked
+        final Bitmap pic = Bitmap.createBitmap(300, 200, Bitmap.Config.RGB_565);
+        new android.graphics.Canvas(pic).drawColor(Color.rgb(35, 165, 90));
+        // (the test emulator may have no shared storage: then only the empty picker is checked)
+        final boolean stored = android.provider.MediaStore.Images.Media.insertImage(app.getContentResolver(), pic, "5Cord test", "test") != null;
+        final Activity picker = inst.startActivitySync(com.fivecord.ui.MediaPickerActivity.intent(app, 10).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        if (stored) {
+            waitFor(new Check() { @Override public boolean ok() { com.fivecord.ui.MediaPickerActivity p = com.fivecord.ui.MediaPickerActivity.lastShown; return p != null && p.count() > 0; } }, 20000);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.MediaPickerActivity.lastShown.pickForTests(0); } });
+        } else {
+            settle(2500);
+            assertNotNull(findTextContaining(picker.getWindow().getDecorView(), "Other apps"));
+        }
+        settle(1500);
+        shot(picker, "114_media_picker");
+        inst.runOnMainSync(new Runnable() { @Override public void run() { picker.finish(); } });
+        settle(800);
+
+        // video: the player says what's in the file, and a screenshot includes the picture
+        server.extra = asset("video.mp4");
+        MediaActivity.lastShown = null;
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            MediaActivity.playVideo(app, "http://127.0.0.1:" + server.port + "/extra.mov", "clip.mp4");
+        }});
+        waitFor(new Check() { @Override public boolean ok() { MediaActivity m = MediaActivity.lastShown; return m != null && m.prepared; } }, 60000);
+        settle(3000);
+        final MediaActivity ma = MediaActivity.lastShown;
+        android.util.Log.i("5Cord/Test", "probe: " + ma.probe);
+        assertTrue(ma.probe, ma.probe.contains("video=video/avc") && ma.probe.contains("audio=audio/mp4a-latm"));
+        Bitmap cap = captureWindows(ma);
+        saveBitmap(cap, "115_video_screenshot");
+        int[] at = new int[2];
+        ma.video.getLocationOnScreen(at);
+        int px = cap.getPixel(at[0] + ma.video.getWidth() / 4, at[1] + ma.video.getHeight() / 3);
+        assertTrue("video frame in the screenshot: " + Integer.toHexString(px), Color.red(px) + Color.green(px) + Color.blue(px) > 120);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { ma.finish(); } });
+        settle(1000);
+        server.profileTheme = false;
     }
 
     public void testV3Features() throws Exception {
@@ -2002,9 +2211,9 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean parityPage;
         final List<String> interactions = new java.util.concurrent.CopyOnWriteArrayList<>();
         String interaction(String needle) { for (String x : interactions) if (x.contains(needle)) return x; return null; }
-        byte[] ogg, mp4;
+        byte[] ogg, mp4, extra;
         /** 3.4: a video and a picture at the end of the page; voice message upload steps. */
-        volatile boolean page34;
+        volatile boolean page34, profileTheme;
         volatile String voiceSlot, voicePost;
         volatile byte[] voiceFile;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -2127,6 +2336,7 @@ public class ScreensTest extends InstrumentationTestCase {
             if (dropMessages && method.equals("GET") && path.contains("/messages")) { curSock.get().close(); return; }
             if (path.startsWith("/img.png")) { data = png; type = "image/png"; }
             else if (path.startsWith("/voice.ogg")) { data = ogg; type = "audio/ogg"; }
+            else if (path.startsWith("/extra.mov")) { data = extra; type = "video/quicktime"; }
             else if (path.startsWith("/video.mp4")) {
                 if (path.contains("format=jpeg")) { data = png; type = "image/png"; } else { data = mp4; type = "video/mp4"; }
             }
@@ -2184,6 +2394,7 @@ public class ScreensTest extends InstrumentationTestCase {
                 if (path.startsWith("/avatars/" + ALICE + "/a1b2c3d4.png")) customAvatar = true;
                 data = png; type = "image/png";
             }
+            else if (path.startsWith("/badge-icons/")) { data = png; type = "image/png"; }
             else if (path.startsWith("/emojis/") || path.startsWith("/stickers/")) { emojiHits.incrementAndGet(); data = png; type = "image/png"; }
             else if (path.contains("/reactions/")) {
                 reactionCalls.add(method + " " + path);
@@ -2192,10 +2403,19 @@ public class ScreensTest extends InstrumentationTestCase {
             }
             else if (path.contains("/profile")) {
                 profileHits.incrementAndGet();
-                data = new JSONObject().put("user", user(ALICE, "alice", "Alice").put("accent_color", 0xE67E22).put("bio", "old bio"))
-                        .put("user_profile", new JSONObject().put("bio", "Retro phone collector. **Galaxy S4** forever \uD83D\uDCF1\nhttps://example.com").put("pronouns", "she/her"))
+                JSONObject pj;
+                pj = new JSONObject().put("user", user(ALICE, "alice", "Alice").put("accent_color", 0xE67E22).put("bio", "old bio"))
+                        .put("user_profile", new JSONObject().put("bio", "Retro phone collector. **Galaxy S4** forever \uD83D\uDCF1\nhttps://example.com").put("pronouns", "she/her")
+                                .put("theme_colors", new JSONArray().put(0x5B2C83).put(0x1F6F8B)))
                         .put("mutual_guilds", new JSONArray().put(new JSONObject().put("id", GUILD)))
-                        .toString().getBytes("UTF-8");
+                        .put("badges", new JSONArray()
+                                .put(new JSONObject().put("id", "premium").put("description", "Subscriber since Jan 1, 2020").put("icon", "2ba85e8026a8614b640c2837bcdfe21b"))
+                                .put(new JSONObject().put("id", "hypesquad_house_1").put("description", "HypeSquad Bravery").put("icon", "8a88d63823d8a71cd5e390baa45efa02")))
+                        .put("connected_accounts", new JSONArray()
+                                .put(new JSONObject().put("type", "github").put("id", "1").put("name", "alice-dev").put("verified", true))
+                                .put(new JSONObject().put("type", "steam").put("id", "76561198000000000").put("name", "AliceS4").put("verified", false)));
+                if (!profileTheme) pj.getJSONObject("user_profile").remove("theme_colors");
+                data = pj.toString().getBytes("UTF-8");
             }
             else if (path.contains("/threads/search")) {
                 JSONObject t1 = threadJson("300000000000000032", FORUM, "Battery drains overnight?", 14).put("applied_tags", new JSONArray().put("800000000000000001"));

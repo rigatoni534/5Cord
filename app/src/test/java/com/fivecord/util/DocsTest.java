@@ -31,7 +31,7 @@ public class DocsTest {
     @Test public void changelogNewestFirst() throws Exception {
         List<Docs.Release> c = Docs.changelog(file("CHANGELOG.md"));
         assertTrue(c.size() >= 8);
-        assertTrue(c.get(0).body.contains("voice messages"));
+        assertTrue(c.get(0).body.startsWith("*"));  // date line, then the list
         String v = new java.util.Scanner(new File(new File("../version.properties").exists() ? "../version.properties" : "version.properties"))
                 .useDelimiter("\\Z").next().replaceAll("(?s).*VERSION_NAME=([^\\s]+).*", "$1");
         assertEquals("the changelog's newest entry matches version.properties", v, c.get(0).version);

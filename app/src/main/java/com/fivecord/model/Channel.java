@@ -118,7 +118,8 @@ public final class Channel {
     /** Title shown in lists / the chat header. */
     public String title() {
         if (type == DM) {
-            return recipients.isEmpty() ? "Direct message" : "@" + recipients.get(0).displayName();
+            // their display name, as Discord shows it (no "@")
+            return recipients.isEmpty() ? "Direct message" : recipients.get(0).displayName();
         }
         if (type == GROUP_DM) {
             if (name != null) return name;
