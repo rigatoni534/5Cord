@@ -361,14 +361,15 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(3000);
 
         // someone else typing
-        final TextView typing = (TextView) chat.findViewById(R.id.typing);
+        final View typing = chat.findViewById(R.id.typing);
+        final TextView typingText = (TextView) chat.findViewById(R.id.typing_text);
         inst.runOnMainSync(new Runnable() { @Override public void run() {
             app.store.typingStart(GENERAL, BOB, "bob");
             app.store.typingStart(GENERAL, ALICE, "Alice (mod)");
         }});
         settle(500);
         assertEquals(View.VISIBLE, typing.getVisibility());
-        assertEquals("bob and Alice (mod) are typing…", typing.getText().toString());
+        assertEquals("bob and Alice (mod) are typing…", typingText.getText().toString());
 
         // me typing: one POST /typing, then autocomplete for @al
         final EditText input = (EditText) chat.findViewById(R.id.input);
