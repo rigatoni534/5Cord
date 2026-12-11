@@ -141,8 +141,14 @@ public final class MainActivity extends Activity {
         BottomSheet sh = new BottomSheet(this).title(g.name);
         sh.add(R.drawable.mi_mark_chat_read, "Mark as read");
         sh.add(R.drawable.mi_person_add, "Invite people");
+        sh.add(R.drawable.mi_info, "Server info");
         sh.add(g.muted ? R.drawable.mi_notifications : R.drawable.mi_notifications_off, g.muted ? "Unmute server" : "Mute server");
+        sh.add(R.drawable.mi_notifications, "Notification settings");
+        sh.add(R.drawable.mi_event, "Events");
+        if (g.hasFeature("GUILD_ONBOARDING") || g.hasFeature("COMMUNITY")) sh.add(R.drawable.mi_checklist, "Channels & Roles");
+        sh.add(R.drawable.mi_list, "Browse channels");
         sh.add(R.drawable.mi_badge, "Change nickname");
+        if (AdminActivity.canAdmin(store, g)) sh.add(R.drawable.mi_admin_panel_settings, "Server settings");
         if (devMode) sh.add(R.drawable.mi_content_copy, "Copy server ID");
         if (store.me == null || !store.me.id.equals(g.ownerId)) sh.add(R.drawable.mi_exit_to_app, "Leave server");
         sh.show(new BottomSheet.OnPick() {
@@ -156,6 +162,12 @@ public final class MainActivity extends Activity {
                     }
                     case "Mute server": case "Unmute server": Actions.mute(MainActivity.this, g.id, null, g.muted, g.name); break;
                     case "Change nickname": Actions.changeNick(MainActivity.this, g); break;
+                    case "Server info": ServerActivity.open(MainActivity.this, ServerActivity.INFO, g.id); break;
+                    case "Notification settings": ServerActivity.open(MainActivity.this, ServerActivity.NOTIFY, g.id); break;
+                    case "Events": ServerActivity.open(MainActivity.this, ServerActivity.EVENTS, g.id); break;
+                    case "Channels & Roles": ServerActivity.open(MainActivity.this, ServerActivity.ONBOARDING, g.id); break;
+                    case "Browse channels": ServerActivity.open(MainActivity.this, ServerActivity.BROWSE, g.id); break;
+                    case "Server settings": startActivity(AdminActivity.page(MainActivity.this, AdminActivity.HOME, g.id, null)); break;
                     case "Copy server ID": Actions.copy(MainActivity.this, "Server ID", g.id); break;
                     case "Leave server": Actions.leaveGuild(MainActivity.this, g); break;
                     default:
@@ -168,6 +180,9 @@ public final class MainActivity extends Activity {
         BottomSheet sh = new BottomSheet(this).title(c.isPrivate() ? c.title() : "#" + c.name);
         if (c.isUnread() || c.mentionCount > 0) sh.add(R.drawable.mi_mark_chat_read, "Mark as read");
         sh.add(c.muted ? R.drawable.mi_notifications : R.drawable.mi_notifications_off, c.muted ? "Unmute" : "Mute");
+        if (c.guildId != null) sh.add(R.drawable.mi_notifications_active, "Notification settings");
+        if (c.guildId != null && AdminActivity.can(store, store.guild(c.guildId), com.fivecord.util.Perms.MANAGE_CHANNELS))
+            sh.add(R.drawable.mi_settings, "Edit channel");
         if (c.type == Channel.GROUP_DM) {
             sh.add(R.drawable.mi_group_add, "Add friends");
             sh.add(R.drawable.mi_edit, "Change group name");
@@ -185,6 +200,8 @@ public final class MainActivity extends Activity {
                 switch (a) {
                     case "Mark as read": Actions.markRead(MainActivity.this, c); break;
                     case "Mute": case "Unmute": Actions.mute(MainActivity.this, c.guildId, c.id, c.muted, c.isPrivate() ? c.title() : "#" + c.name); break;
+                    case "Notification settings": ServerActivity.channelNotify(MainActivity.this, c); break;
+                    case "Edit channel": startActivity(AdminActivity.page(MainActivity.this, AdminActivity.CHANNEL, c.guildId, c.id)); break;
                     case "Add friends": Actions.pickFriends(MainActivity.this, c); break;
                     case "Change group name": Actions.renameGroup(MainActivity.this, c); break;
                     case "Leave group": case "Close DM": Actions.closeOrLeave(MainActivity.this, c); break;
@@ -302,6 +319,7 @@ public final class MainActivity extends Activity {
                 app.gateway.requestMembers(g.id, Collections.singletonList(store.me.id));
             }
             rows = g.unavailable ? new ArrayList<Channel>() : store.channelRows(g);
+            rows = filterHidden(g, rows);
             // folded categories keep only their unread / mentioned channels, like Discord
             java.util.Set<String> folded = app.prefs.collapsed();
             if (!folded.isEmpty()) {
@@ -326,6 +344,33 @@ public final class MainActivity extends Activity {
             else if (g != null && g.unavailable) empty.setText("This server is temporarily unavailable.");
             else empty.setText(g == null ? "No direct messages yet." : "No text channels you can see.");
         }
+    }
+
+    /**
+     * "Hide muted channels" and opt-in channels (Browse channels with "Show all channels" off):
+     * drop those rows, but never one with a mention for me, and drop categories left empty.
+     */
+    private List<Channel> filterHidden(Guild g, List<Channel> rows) {
+        com.fivecord.model.NotifySettings ns = store.notifySettings(g.id);
+        boolean optIn = ServerActivity.optInOn(ns);
+        if (!ns.hideMutedChannels && !optIn) return rows;
+        List<Channel> out = new ArrayList<>();
+        Channel cat = null;
+        for (Channel c : rows) {
+            if (c.type == Channel.GUILD_CATEGORY) { cat = c; continue; }
+            boolean keep = c.mentionCount > 0;
+            if (!keep) {
+                boolean hiddenMuted = ns.hideMutedChannels && c.muted;
+                boolean notFollowed = optIn && !c.isThread() && !ServerActivity.following(ns, c)
+                        && !(c.parentId != null && ServerActivity.following(ns, store.channel(c.parentId) != null ? store.channel(c.parentId) : c));
+                keep = !hiddenMuted && !notFollowed;
+                if (c.isThread()) keep = !hiddenMuted;
+            }
+            if (!keep) continue;
+            if (cat != null && (c.parentId != null && c.parentId.equals(cat.id))) { out.add(cat); cat = null; }
+            out.add(c);
+        }
+        return out;
     }
 
     /** Row type for someone sitting in a voice channel (shown under the channel). */

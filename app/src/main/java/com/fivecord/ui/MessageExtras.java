@@ -65,11 +65,61 @@ final class MessageExtras {
 
     private int dp(float v) { return (int) (v * density); }
 
+    /** An AutoMod alert (message type 24): what was caught, by which rule, and in which channel. */
+    private View autoMod(Message m, Embed e) {
+        float d = act.getResources().getDisplayMetrics().density;
+        com.fivecord.util.Palette p = com.fivecord.util.Palette.get();
+        String rule = null, channel = null, keyword = null, outcome = null;
+        for (Embed.Field f : e.fields) {
+            if ("rule_name".equals(f.name)) rule = f.value;
+            else if ("channel_id".equals(f.name)) channel = f.value;
+            else if ("keyword".equals(f.name)) keyword = f.value;
+            else if ("decision_outcome".equals(f.name)) outcome = f.value;
+        }
+        android.widget.LinearLayout box = new android.widget.LinearLayout(act);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setTag("automod_card");
+        android.graphics.drawable.GradientDrawable bg = com.fivecord.util.Palette.round(com.fivecord.util.Palette.alpha(p.danger, 0x22), 6 * d);
+        bg.setStroke((int) d, com.fivecord.util.Palette.alpha(p.danger, 0x88));
+        box.setBackground(bg);
+        box.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (10 * d));
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = (int) (4 * d);
+        box.setLayoutParams(lp);
+        TextView head = new TextView(act);
+        head.setTextColor(p.textMuted);
+        head.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        com.fivecord.model.Channel ch = channel != null ? App.get(act).store.channel(channel) : null;
+        head.setText(("flagged".equals(outcome) ? "AutoMod flagged a message" : "AutoMod blocked a message")
+                + (ch != null ? " in #" + ch.name : ""));
+        com.fivecord.util.Icons.left(head, R.drawable.mi_security, p.danger, 16);
+        head.setCompoundDrawablePadding((int) (6 * d));
+        box.addView(head);
+        if (e.description != null && !e.description.isEmpty()) {
+            TextView body = new TextView(act);
+            body.setTag("automod_text");
+            body.setText(e.description);
+            body.setTextColor(p.text);
+            body.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            body.setPadding(0, (int) (4 * d), 0, (int) (4 * d));
+            box.addView(body);
+        }
+        TextView foot = new TextView(act);
+        foot.setTextColor(p.textMuted);
+        foot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        foot.setText((rule != null ? "Rule: " + rule : "") + (keyword != null && !keyword.isEmpty() ? (rule != null ? " · " : "") + "Keyword: " + keyword : ""));
+        if (foot.length() > 0) box.addView(foot);
+        return box;
+    }
+
     void bind(Message m, LinearLayout atts, FlowLayout reactRow) {
         atts.removeAllViews();
         boolean loadImages = Net.autoLoadImages(act);
         for (Attachment a : m.attachments) atts.addView(attachment(a, loadImages, maxW, maxH));
-        for (Embed e : m.embeds) atts.addView(embed(e, loadImages));
+        for (Embed e : m.embeds) {
+            if ("auto_moderation_message".equals(e.type)) { atts.addView(autoMod(m, e)); continue; }
+            atts.addView(embed(e, loadImages));
+        }
         for (Sticker s : m.stickers) atts.addView(sticker(s));
         if (m.poll != null) atts.addView(Polls.card(act, m, onChanged));
         components.guildId = guildId;

@@ -1149,7 +1149,8 @@ public final class ChatActivity extends Activity {
                         refreshAttachBar();
                         if (replyFor != null && replyTo == null) setMode(replyFor, null);
                     }
-                    Toast.makeText(ChatActivity.this, "Not sent: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                    if (e.code == 200000 || e.code == 200001) autoModNotice(text);
+                    else Toast.makeText(ChatActivity.this, "Not sent: " + Moderation.message(e), Toast.LENGTH_LONG).show();
                 }
             };
             if (!parts.isEmpty()) app.api.upload("/channels/" + channelId + "/messages", body, parts, cb);
@@ -2183,6 +2184,28 @@ public final class ChatActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
+    /**
+     * AutoMod refused a message: say so in the chat (only I see it, as on Discord). The text
+     * stays in the box so it can be changed and sent again.
+     */
+    private void autoModNotice(String text) {
+        Message n = new Message();
+        n.id = Snowflake.now();
+        n.channelId = channelId;
+        n.guildId = guildId;
+        n.flags = Message.FLAG_EPHEMERAL;
+        User bot = new User();
+        bot.id = "1008776202191634432";
+        bot.username = "AutoMod";
+        bot.bot = true;
+        n.author = bot;
+        n.content = "Your message was blocked by this server's AutoMod. It contains something the server doesn't allow, "
+                + "so it wasn't sent. Your text is still in the box if you want to change it.";
+        messages.add(n);
+        adapter.notifyDataSetChanged();
+        list.setSelection(adapter.getCount() + list.getHeaderViewsCount() - 1);
+    }
+
     private static final int REQ_CALL_MIC = 77;
 
     /** "Join" on a call card. */
@@ -2218,6 +2241,8 @@ public final class ChatActivity extends Activity {
                 case 7: t = who + " joined the server."; break;
                 case 8: case 9: case 10: case 11: t = who + " boosted the server!"; break;
                 case 18: t = who + " started a thread: " + m.content; break;
+                case 24: t = ""; break;                 // AutoMod alert: drawn as a card (MessageExtras.autoMod)
+                case 12: t = who + " added a channel to follow: " + m.content; break;
                 default: t = m.content != null && m.content.length() > 0 ? m.content : "(" + who + ": unsupported message type " + m.type + ")";
             }
             SpannableStringBuilder sb = new SpannableStringBuilder(t);

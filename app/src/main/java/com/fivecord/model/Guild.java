@@ -16,6 +16,14 @@ public final class Guild {
     public boolean unavailable;
     public boolean muted;
     public int memberCount = -1;
+    /** Server default for message notifications: 0 all messages, 1 only mentions. */
+    public int defaultNotifications = 1;
+    /** Boosts: level 0..3 and how many boosts. */
+    public int premiumTier, boostCount;
+    public String description, banner, splash, vanityCode, rulesChannelId, systemChannelId;
+    public int verificationLevel, explicitFilter, mfaLevel;
+    public final List<String> features = new ArrayList<>();
+    public boolean hasFeature(String f) { return features.contains(f); }
     public final Map<String, Role> roles = new HashMap<>();
     public final List<Channel> channels = new ArrayList<>();
     /** Active threads (READY / GUILD_CREATE / THREAD_* events); kept apart from channels. */
@@ -71,6 +79,20 @@ public final class Guild {
         g.ownerId = User.str(src, "owner_id");
         g.memberCount = o.optInt("member_count", src.optInt("member_count", -1));
         if (g.ownerId == null) g.ownerId = User.str(o, "owner_id");
+        g.defaultNotifications = src.optInt("default_message_notifications", 1);
+        g.premiumTier = src.optInt("premium_tier", 0);
+        g.boostCount = src.optInt("premium_subscription_count", o.optInt("premium_subscription_count", 0));
+        g.description = User.str(src, "description");
+        g.banner = User.str(src, "banner");
+        g.splash = User.str(src, "splash");
+        g.vanityCode = User.str(src, "vanity_url_code");
+        g.rulesChannelId = User.str(src, "rules_channel_id");
+        g.systemChannelId = User.str(src, "system_channel_id");
+        g.verificationLevel = src.optInt("verification_level", 0);
+        g.explicitFilter = src.optInt("explicit_content_filter", 0);
+        g.mfaLevel = src.optInt("mfa_level", 0);
+        JSONArray feats = src.optJSONArray("features");
+        if (feats != null) for (int i = 0; i < feats.length(); i++) g.features.add(feats.optString(i));
         JSONArray roles = o.optJSONArray("roles");
         if (roles != null) for (int i = 0; i < roles.length(); i++) {
             JSONObject r = roles.optJSONObject(i);
@@ -112,6 +134,29 @@ public final class Guild {
             Sticker s = Sticker.parse(a.optJSONObject(i), g.id);
             if (s != null) g.stickers.add(s);
         }
+    }
+
+    /** Copy the server-level fields of a GUILD_UPDATE (channels, roles and members stay). */
+    public void copyInfo(Guild p) {
+        defaultNotifications = p.defaultNotifications;
+        premiumTier = p.premiumTier;
+        boostCount = p.boostCount;
+        description = p.description;
+        banner = p.banner;
+        splash = p.splash;
+        vanityCode = p.vanityCode;
+        rulesChannelId = p.rulesChannelId;
+        systemChannelId = p.systemChannelId;
+        verificationLevel = p.verificationLevel;
+        explicitFilter = p.explicitFilter;
+        mfaLevel = p.mfaLevel;
+        features.clear();
+        features.addAll(p.features);
+    }
+
+    public String bannerUrl(int width) {
+        if (banner == null) return null;
+        return "https://cdn.discordapp.com/banners/" + id + "/" + banner + ".png?size=" + width;
     }
 
     public String iconUrl(int size) {

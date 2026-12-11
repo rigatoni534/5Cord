@@ -723,6 +723,7 @@ public final class Gateway {
             case "USER_GUILD_SETTINGS_UPDATE": {
                 final String gid = User.str(d, "guild_id");
                 final boolean gm = isMuted(d);
+                final com.fivecord.model.NotifySettings ns = com.fivecord.model.NotifySettings.parse(d);
                 final List<String[]> ov = new ArrayList<>();
                 JSONArray co = d.optJSONArray("channel_overrides");
                 if (co != null) for (int i = 0; i < co.length(); i++) {
@@ -732,6 +733,7 @@ public final class Gateway {
                 main.post(new Runnable() { @Override public void run() {
                     if (gid != null) store.setMuted(gid, null, gm);
                     for (String[] o : ov) store.setMuted(gid, o[0], !o[1].isEmpty());
+                    if (gid != null) store.setNotifySettings(ns);
                 }});
                 break;
             }
@@ -1100,6 +1102,7 @@ public final class Gateway {
             if (e == null) continue;
             String gid = User.str(e, "guild_id");
             if (gid != null && isMuted(e)) r.mutedGuilds.put(gid, true);
+            if (gid != null) r.notify.put(gid, com.fivecord.model.NotifySettings.parse(e));
             JSONArray ov = e.optJSONArray("channel_overrides");
             if (ov != null) for (int j = 0; j < ov.length(); j++) {
                 JSONObject c = ov.optJSONObject(j);

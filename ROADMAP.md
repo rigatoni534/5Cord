@@ -54,15 +54,15 @@
 - [x] Nicknames
 - [x] Mute servers and channels, mark as read
 - [x] Member list with roles and online status
-- [~] Notification settings per server/channel (mute only)
-- [ ] Server boosts and boost perks shown
-- [ ] Server events (view and RSVP)
-- [ ] Onboarding and channel browser
-- [ ] Server discovery
-- [ ] Server settings for admins (roles, channels, bans)
-- [ ] Moderation: timeout, kick, ban from a profile
-- [ ] Audit log
-- [ ] AutoMod notices
+- [x] Notification settings per server/channel (level, @everyone/role suppression, push, overrides)
+- [x] Server boosts and boost perks shown
+- [x] Server events (view and RSVP)
+- [x] Onboarding and channel browser
+- [x] Server discovery
+- [x] Server settings for admins (roles, channels, bans)
+- [x] Moderation: timeout, kick, ban from a profile
+- [x] Audit log
+- [x] AutoMod notices
 
 ## DMs and friends
 - [x] DMs and group DMs

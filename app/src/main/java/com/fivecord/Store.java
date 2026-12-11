@@ -113,6 +113,7 @@ public final class Store {
         public final Map<String, String[]> readStates = new HashMap<>(); // channel -> {lastId, mentions}
         public final Map<String, Boolean> mutedGuilds = new HashMap<>();
         public final Map<String, Boolean> mutedChannels = new HashMap<>();
+        public final Map<String, com.fivecord.model.NotifySettings> notify = new HashMap<>();
         public final List<String> guildOrder = new ArrayList<>();
         public final List<Folder> folders = new ArrayList<>();
         public final List<Relationship> relationships = new ArrayList<>();
@@ -137,6 +138,7 @@ public final class Store {
     private final Map<String, String[]> pendingReadStates = new HashMap<>();
     private final Map<String, Boolean> mutedChannels = new HashMap<>();
     private final Map<String, Boolean> mutedGuilds = new HashMap<>();
+    private final Map<String, com.fivecord.model.NotifySettings> notify = new HashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final Map<String, MemberList> memberLists = new HashMap<>();
     /** Last known presence status by user id (online/idle/dnd/offline). */
@@ -221,6 +223,7 @@ public final class Store {
         pendingReadStates.clear();
         mutedChannels.clear();
         mutedGuilds.clear();
+        notify.clear();
         relationships.clear();
         folders.clear();
         presences.clear();
@@ -253,6 +256,8 @@ public final class Store {
         mutedGuilds.putAll(r.mutedGuilds);
         mutedChannels.clear();
         mutedChannels.putAll(r.mutedChannels);
+        notify.clear();
+        notify.putAll(r.notify);
         for (Guild g : r.guilds) addGuildInternal(g);
         orderGuilds(r.guildOrder);
         folders.clear();
@@ -428,6 +433,7 @@ public final class Store {
         g.name = partial.name;
         g.icon = partial.icon;
         if (partial.ownerId != null) g.ownerId = partial.ownerId;
+        g.copyInfo(partial);
         if (!partial.roles.isEmpty()) { g.roles.clear(); g.roles.putAll(partial.roles); }
         if (!partial.emojis.isEmpty()) { g.emojis.clear(); g.emojis.addAll(partial.emojis); }
         if (!partial.stickers.isEmpty()) { g.stickers.clear(); g.stickers.addAll(partial.stickers); }
@@ -774,6 +780,41 @@ public final class Store {
         for (Listener l : listeners) { l.onGuildsChanged(); l.onUnreadChanged(); }
     }
 
+    /** My notification settings for a server (never null: defaults when Discord sent none). */
+    public com.fivecord.model.NotifySettings notifySettings(String guildId) {
+        com.fivecord.model.NotifySettings s = guildId != null ? notify.get(guildId) : null;
+        if (s == null) {
+            s = new com.fivecord.model.NotifySettings();
+            s.guildId = guildId;
+            if (guildId != null) notify.put(guildId, s);
+        }
+        return s;
+    }
+
+    /** USER_GUILD_SETTINGS_UPDATE, or our own change: the whole settings object for one server. */
+    public void setNotifySettings(com.fivecord.model.NotifySettings s) {
+        if (s.guildId == null) return;
+        notify.put(s.guildId, s);
+        for (Listener l : listeners) { l.onGuildsChanged(); l.onChannelsChanged(s.guildId); }
+    }
+
+    /** What notifies in a channel: ALL, MENTIONS or NOTHING. */
+    public int notifyLevel(Channel c) {
+        if (c == null || c.guildId == null) return com.fivecord.model.NotifySettings.ALL;
+        Guild g = guildMap.get(c.guildId);
+        String parent = c.parentId;
+        // a thread follows its channel, which follows its category
+        if (c.isThread() && parent != null) {
+            Channel pc = channelMap.get(parent);
+            if (pc != null) {
+                int own = notifySettings(c.guildId).channelLevels.containsKey(c.id) ? notifySettings(c.guildId).channelLevels.get(c.id) : 3;
+                if (own != 3) return own;
+                return notifyLevel(pc);
+            }
+        }
+        return notifySettings(c.guildId).effective(c.id, parent, g != null ? g.defaultNotifications : 1);
+    }
+
     /** Group DM members joined or left (CHANNEL_RECIPIENT_ADD / REMOVE). */
     public void recipient(String channelId, User u, boolean added) {
         Channel c = channelMap.get(channelId);
@@ -963,10 +1004,16 @@ public final class Store {
     }
 
     public boolean mentionsMe(Message m) {
+        com.fivecord.model.NotifySettings ns = m.guildId != null ? notify.get(m.guildId) : null;
+        return mentionsMe(m, ns != null && ns.suppressEveryone, ns != null && ns.suppressRoles);
+    }
+
+    /** With the server's "Suppress @everyone and @here" / "Suppress all role @mentions" switches. */
+    public boolean mentionsMe(Message m, boolean suppressEveryone, boolean suppressRoles) {
         if (me == null) return false;
         if (m.mentionIds.contains(me.id)) return true;
-        if (m.mentionEveryone) return true;
-        if (m.guildId != null && !m.mentionRoles.isEmpty()) {
+        if (m.mentionEveryone && !suppressEveryone) return true;
+        if (!suppressRoles && m.guildId != null && !m.mentionRoles.isEmpty()) {
             Guild g = guildMap.get(m.guildId);
             if (g != null && g.myRoles != null) for (String r : m.mentionRoles) if (g.myRoles.contains(r)) return true;
         }

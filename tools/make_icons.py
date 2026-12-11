@@ -34,6 +34,9 @@ ICONS = [
     # 3.8 voice
     "call", "call_end", "headset", "volume_off", "phone_in_talk",
     "videocam_off", "screen_share", "switch_camera",
+    # 3.11 servers
+    "event", "explore", "gavel", "shield", "rocket_launch", "person_remove", "checklist",
+    "admin_panel_settings", "list", "receipt_long", "hourglass_empty", "location_on", "add_task",
 ]
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "drawable")
@@ -77,6 +80,18 @@ def to_vector(svg):
         a = dict(re.findall(r'(\w+)="([^"]+)"', m.group(1)))
         cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
         paths.append(("M%s,%sm-%s,0a%s,%s 0 1,0 %s,0a%s,%s 0 1,0 -%s,0" % (cx, cy, r, r, r, 2 * r, r, r, 2 * r), None))
+    for m in re.finditer(r"<rect([^>]*)/?>", svg):
+        attrs = m.group(1)
+        if 'fill="none"' in attrs:
+            continue
+        a = dict(re.findall(r'([\w-]+)="([^"]+)"', attrs))
+        x, y, w, h = (float(a.get(k, 0)) for k in ("x", "y", "width", "height"))
+        t = re.search(r"matrix\(([^)]+)\)", a.get("transform", ""))
+        ma, mb, mc, md, me, mf = [float(v) for v in t.group(1).replace(",", " ").split()] if t else (1, 0, 0, 1, 0, 0)
+        pts = [(ma * px + mc * py + me, mb * px + md * py + mf) for px, py in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+        paths.append(("M%.2f,%.2fL%.2f,%.2fL%.2f,%.2fL%.2f,%.2fZ" % tuple(v for p in pts for v in p), None))
+    if not paths:
+        raise ValueError("icon has no shapes this script understands")
     body = ""
     for d, op in paths:
         alpha = ' android:fillAlpha="%s"' % op if op else ""

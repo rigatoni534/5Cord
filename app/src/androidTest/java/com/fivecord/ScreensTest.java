@@ -2830,6 +2830,361 @@ public class ScreensTest extends InstrumentationTestCase {
         }
     }
 
+    // ---- 3.11: servers and channels -------------------------------------------------------
+
+    static final String ROLE_ADMIN = "200000000000000098", LOUNGE = "300000000000000090";
+
+    private Activity page(Class<?> cls, String page, String id) {
+        return inst.startActivitySync(new Intent(app, cls).putExtra("page", page).putExtra("guild", GUILD).putExtra("id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private View waitTag(final Activity a, final String tag) throws InterruptedException {
+        final View[] v = new View[1];
+        waitFor(new Check() { @Override public boolean ok() {
+            inst.runOnMainSync(new Runnable() { @Override public void run() { v[0] = a.getWindow().getDecorView().findViewWithTag(tag); } });
+            return v[0] != null;
+        }}, 15000);
+        return v[0];
+    }
+
+    private void click(final Activity a, final String tag) throws InterruptedException {
+        final View v = waitTag(a, tag);
+        inst.runOnMainSync(new Runnable() { @Override public void run() { v.performClick(); } });
+        settle(500);
+    }
+
+    private String waitCall(final String needle) throws InterruptedException {
+        waitFor(new Check() { @Override public boolean ok() { return server.srvCall(needle) != null; } }, 15000);
+        return server.srvCall(needle);
+    }
+
+    /** Pick row i of the last page dialog's list. */
+    private void dialogItem(final int i) throws InterruptedException {
+        settle(400);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            ListView l = com.fivecord.ui.PageActivity.lastDialog.getListView();
+            l.performItemClick(l.getChildAt(i), i, i);
+        }});
+        settle(500);
+    }
+
+    /** Type into the last page dialog's text box and press its main button. */
+    private void dialogText(final String text) throws InterruptedException {
+        settle(400);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            android.app.AlertDialog d = com.fivecord.ui.PageActivity.lastDialog;
+            List<EditText> edits = new ArrayList<>();
+            collectEdits(d.getWindow().getDecorView(), edits);
+            if (text != null) edits.get(0).setText(text);
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        settle(500);
+    }
+
+    private String text(Activity a, String tag) throws InterruptedException {
+        View v = waitTag(a, tag);
+        if (v instanceof TextView) return ((TextView) v).getText().toString();
+        StringBuilder sb = new StringBuilder();
+        collectText(v, sb);
+        return sb.toString();
+    }
+
+    private static void collectText(View v, StringBuilder sb) {
+        if (v instanceof TextView) sb.append(((TextView) v).getText()).append('\n');
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collectText(((android.view.ViewGroup) v).getChildAt(i), sb);
+    }
+
+    /** 3.11: notification settings, server info and boosts, events, onboarding, channel browser, Discover,
+     *  server settings, moderation from a profile, audit log and AutoMod. */
+    public void testServers() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        server.adminMode = true;
+        trackActivities();
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            Store.ReadyData r = ready();
+            Guild g = r.guilds.get(0);
+            Role admin = new Role(); admin.id = ROLE_ADMIN; admin.name = "Admins"; admin.color = 0xE91E63; admin.position = 2;
+            admin.hoist = true; admin.permissions = Perms.ADMINISTRATOR;
+            g.roles.put(admin.id, admin);
+            g.myRoles.add(ROLE_ADMIN);
+            g.premiumTier = 1; g.boostCount = 5; g.description = "Everything about the Samsung Galaxy S4.";
+            g.features.add("COMMUNITY"); g.features.add("GUILD_ONBOARDING"); g.features.add("ANIMATED_ICON");
+            g.verificationLevel = 1;
+            g.channels.add(ch(LOUNGE, Channel.GUILD_VOICE, "Lounge", 4, CAT));
+            app.store.applyReady(r);
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        try {
+            // ---- notification settings
+            final Activity notify = page(com.fivecord.ui.ServerActivity.class, "notify", null);
+            settle(1000);
+            shot(notify, "49_server_notify");
+            click(notify, "notify_level_0");
+            String c = waitCall("\"message_notifications\":0");
+            assertTrue(c, c.startsWith("PATCH /users/@me/guilds/" + GUILD + "/settings"));
+            waitFor(new Check() { @Override public boolean ok() { return app.store.notifySettings(GUILD).level == 0; } }, 5000);
+            click(notify, "switch:Suppress @everyone and @here");
+            waitCall("\"suppress_everyone\":true");
+            // a channel override: #random → Nothing
+            click(notify, "override_add");
+            int idx = -1, k = 0;
+            for (Channel ch : app.store.channelRows(app.store.guild(GUILD))) { if (ch.id.equals(RANDOM)) idx = k; k++; }
+            dialogItem(idx);
+            dialogItem(3);
+            c = waitCall("\"channel_overrides\":{\"" + RANDOM + "\"");
+            assertTrue(c, c.contains("\"message_notifications\":2"));
+            waitFor(new Check() { @Override public boolean ok() {
+                return app.store.notifyLevel(app.store.channel(RANDOM)) == com.fivecord.model.NotifySettings.NOTHING; } }, 5000);
+            assertEquals(com.fivecord.model.NotifySettings.ALL, app.store.notifyLevel(app.store.channel(GENERAL)));
+            assertTrue(text(notify, "override_" + RANDOM).contains("Nothing"));
+            shot(notify, "49_server_notify_override");
+            notify.finish();
+
+            // ---- server info and boosts
+            final Activity info = page(com.fivecord.ui.ServerActivity.class, "info", null);
+            settle(1000);
+            String boost = text(info, "info_boost");
+            assertTrue(boost, boost.contains("Level 1") && boost.contains("5 boosts"));
+            assertNotNull(waitTag(info, "info_onboarding"));
+            assertNotNull(waitTag(info, "info_admin"));
+            shot(info, "50_server_info");
+            info.finish();
+
+            // ---- events: live first, my interest shown, RSVP
+            final Activity ev = page(com.fivecord.ui.ServerActivity.class, "events", null);
+            waitTag(ev, "event_900000000000000001");
+            settle(500);
+            assertEquals("Interested", text(ev, "event_rsvp_900000000000000002"));
+            assertEquals("Mark interested", text(ev, "event_rsvp_900000000000000001"));
+            assertNotNull("Join on the live voice event", waitTag(ev, "event_join_900000000000000002"));
+            shot(ev, "51_server_events");
+            click(ev, "event_rsvp_900000000000000001");
+            waitCall("PUT /guilds/" + GUILD + "/scheduled-events/900000000000000001/users/@me");
+            settle(300);
+            assertEquals("Interested", text(ev, "event_rsvp_900000000000000001"));
+            click(ev, "event_rsvp_900000000000000002");
+            waitCall("DELETE /guilds/" + GUILD + "/scheduled-events/900000000000000002/users/@me");
+            ev.finish();
+
+            // ---- onboarding: single-select replaces, multi-select toggles
+            final Activity ob = page(com.fivecord.ui.ServerActivity.class, "onboarding", null);
+            waitTag(ob, "option_920000000000000001");
+            click(ob, "option_920000000000000002");
+            click(ob, "option_920000000000000001");
+            click(ob, "option_920000000000000003");
+            click(ob, "option_920000000000000004");
+            click(ob, "option_920000000000000004");
+            shot(ob, "52_server_onboarding");
+            click(ob, "onboarding_save");
+            c = waitCall("POST /guilds/" + GUILD + "/onboarding-responses");
+            JSONObject ans = new JSONObject(c.substring(c.indexOf('{')));
+            String picked = ans.getJSONArray("onboarding_responses").toString();
+            assertTrue(picked, picked.contains("920000000000000001") && picked.contains("920000000000000003"));
+            assertFalse(picked, picked.contains("920000000000000002") || picked.contains("920000000000000004"));
+            assertEquals(2, ans.getJSONObject("onboarding_prompts_seen").length());
+
+            // ---- channel browser: switch to "only followed", follow #random
+            final Activity br = page(com.fivecord.ui.ServerActivity.class, "browse", null);
+            settle(800);
+            click(br, "switch:Show all channels");
+            waitCall("\"flags\":16384");
+            waitFor(new Check() { @Override public boolean ok() {
+                return com.fivecord.ui.ServerActivity.class != null && (app.store.notifySettings(GUILD).flags & (1 << 14)) != 0; } }, 5000);
+            settle(800);
+            click(br, "browse_" + RANDOM);
+            c = waitCall("\"flags\":4096");
+            assertTrue(c, c.contains(RANDOM));
+            waitFor(new Check() { @Override public boolean ok() {
+                Integer f = app.store.notifySettings(GUILD).channelFlags.get(RANDOM);
+                return f != null && (f & 4096) != 0; } }, 5000);
+            settle(600);
+            shot(br, "53_server_browse");
+            br.finish();
+
+            // ---- Discover: featured, more, search, join
+            final Activity disc = page(com.fivecord.ui.ServerActivity.class, "discover", null);
+            waitTag(disc, "discover_200000000000000060");
+            settle(800);
+            assertEquals("Show more", text(disc, "discover_more"));
+            final View row0 = waitTag(disc, "discover_200000000000000060");
+            android.util.Log.i("5Cord/Test", "discover row " + row0.getWidth() + "x" + row0.getHeight() + " shown=" + row0.isShown()
+                    + " y=" + row0.getTop() + " layout=" + row0.isLayoutRequested());
+            assertTrue("row laid out", row0.getHeight() > 0);
+            shot(disc, "54_discover");
+            click(disc, "discover_more");
+            waitTag(disc, "discover_200000000000000064");
+            final EditText q = (EditText) waitTag(disc, "discover_search");
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                q.setText("retro");
+                q.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            }});
+            waitCall("/discoverable-guilds/search?query=retro");
+            waitTag(disc, "discover_200000000000000005");
+            settle(800);
+            shot(disc, "54_discover_search");
+            click(disc, "discover_200000000000000005");
+            settle(300);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                com.fivecord.ui.PageActivity.lastDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            }});
+            waitCall("PUT /guilds/200000000000000005/members/@me?lurker=false");
+            waitFor(new Check() { @Override public boolean ok() { return topActivity() instanceof MainActivity; } }, 10000);
+            assertTrue("Discover closed after joining", disc.isFinishing());
+            topActivity().finish();
+            settle(1000);
+
+            // ---- server settings
+            final Activity home = page(com.fivecord.ui.AdminActivity.class, "home", null);
+            for (String t : new String[]{ "admin_overview", "admin_channels", "admin_roles", "admin_bans", "admin_audit" }) assertNotNull(t, waitTag(home, t));
+            shot(home, "55_admin_home");
+            home.finish();
+            final Activity ov = page(com.fivecord.ui.AdminActivity.class, "overview", null);
+            click(ov, "overview_name");
+            dialogText("Galaxy S4 Fans");
+            c = waitCall("PATCH /guilds/" + GUILD + " ");
+            assertTrue(c, c.contains("\"name\":\"Galaxy S4 Fans\""));
+            shot(ov, "56_admin_overview");
+            ov.finish();
+            // channels: create a text channel
+            final Activity chs = page(com.fivecord.ui.AdminActivity.class, "channels", null);
+            assertNotNull(waitTag(chs, "channel_" + SECRET));   // hidden channels are listed too
+            click(chs, "channels_create");
+            dialogItem(0);
+            dialogText("Off Topic");
+            c = waitCall("POST /guilds/" + GUILD + "/channels");
+            assertTrue(c, c.contains("\"name\":\"off-topic\"") && c.contains("\"type\":0"));
+            shot(chs, "57_admin_channels");
+            chs.finish();
+            // channel: slowmode
+            final Activity one = page(com.fivecord.ui.AdminActivity.class, "channel", GENERAL);
+            click(one, "switch:Age-restricted channel");
+            c = waitCall("PATCH /channels/" + GENERAL);
+            assertTrue(c, c.contains("\"nsfw\":true"));
+            one.finish();
+            // roles: hierarchy decides what I can edit
+            final Activity roles = page(com.fivecord.ui.AdminActivity.class, "roles", null);
+            assertEquals(1f, waitTag(roles, "role_" + ROLE_MOD).getAlpha());
+            assertTrue(waitTag(roles, "role_" + ROLE_ADMIN).getAlpha() < 1f);
+            shot(roles, "58_admin_roles");
+            roles.finish();
+            final Activity role = page(com.fivecord.ui.AdminActivity.class, "role", ROLE_MOD);
+            click(role, "switch:Kick members");
+            c = waitCall("PATCH /guilds/" + GUILD + "/roles/" + ROLE_MOD);
+            assertTrue(c, c.contains("\"permissions\":\"2\""));
+            shot(role, "59_admin_role");
+            role.finish();
+            // bans: lift one
+            final Activity bans = page(com.fivecord.ui.AdminActivity.class, "bans", null);
+            click(bans, "ban_" + DAVE);
+            dialogText(null);
+            waitCall("DELETE /guilds/" + GUILD + "/bans/" + DAVE);
+            bans.finish();
+            // audit log
+            final Activity audit = page(com.fivecord.ui.AdminActivity.class, "audit", null);
+            String ban = text(audit, "audit_930000000000000005");
+            assertTrue(ban, ban.contains("Alice banned dave") && ban.contains("Reason: spam links"));
+            String to = text(audit, "audit_930000000000000004");
+            assertTrue(to, to.toLowerCase().contains("time"));
+            assertNotNull(waitTag(audit, "audit_930000000000000001"));
+            shot(audit, "60_audit_log");
+            click(audit, "audit_filter");
+            dialogItem(2);   // Bans
+            waitCall("action_type=22");
+            audit.finish();
+
+            // ---- moderation from a profile (Bob is below my Admins role; Alice owns the server)
+            final Activity host = page(com.fivecord.ui.ServerActivity.class, "info", null);
+            settle(800);
+            final User bob = new User(); bob.id = BOB; bob.username = "bob";
+            com.fivecord.ui.ProfileSheet.lastDialog = null;
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.show(host, bob, GUILD); } });
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.ProfileSheet.lastDialog != null; } }, 10000);
+            settle(2000);
+            final View prof = com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+            settle(800);
+            final View more = com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView();
+            assertNotNull(findText(more, "Timeout"));
+            assertNotNull(findText(more, "Kick"));
+            assertNotNull(findText(more, "Ban"));
+            shotView(more, "61_profile_moderation");
+            clickText(more, "Kick");
+            settle(500);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                ((EditText) com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView().findViewWithTag("mod_reason")).setText("being rude");
+                com.fivecord.ui.PageActivity.lastDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            }});
+            c = waitCall("DELETE /guilds/" + GUILD + "/members/" + BOB);
+            assertTrue(c, c.endsWith("reason=being rude"));
+            // timeout for 5 minutes
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+            settle(800);
+            clickText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Timeout");
+            dialogItem(1);
+            dialogText(null);
+            c = waitCall("PATCH /guilds/" + GUILD + "/members/" + BOB);
+            assertTrue(c, c.contains("communication_disabled_until") && !c.contains("null"));
+            // ban, deleting a day of messages
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+            settle(800);
+            clickText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Ban");
+            settle(500);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                List<View> boxes = new ArrayList<>();
+                collectSwitches(com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView(), boxes);
+                ((android.widget.CompoundButton) boxes.get(0)).setChecked(true);
+                com.fivecord.ui.PageActivity.lastDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            }});
+            c = waitCall("PUT /guilds/" + GUILD + "/bans/" + BOB);
+            assertTrue(c, c.contains("\"delete_message_seconds\":86400"));
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
+            // the owner can't be moderated
+            final User alice = new User(); alice.id = ALICE; alice.username = "alice";
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.show(host, alice, GUILD); } });
+            settle(2000);
+            final View prof2 = com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof2.findViewWithTag("profile_more").performClick(); } });
+            settle(800);
+            assertNull(findText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Kick"));
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                com.fivecord.ui.BottomSheet.lastShown.dismiss();
+                com.fivecord.ui.ProfileSheet.lastDialog.dismiss();
+            }});
+            host.finish();
+
+            // ---- AutoMod: an alert card in the log channel, and a blocked message of my own
+            server.autoModPage = true;
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, GENERAL, GUILD, "general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View card = waitTag(chat, "automod_card");
+            settle(1000);
+            String cardText = text(chat, "automod_card");
+            assertTrue(cardText, cardText.contains("No spam links") && cardText.contains("spam.example"));
+            final EditText input = (EditText) chat.findViewById(R.id.input);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                input.setText("this has a badword in it");
+                chat.findViewById(R.id.send).performClick();
+            }});
+            waitCall("POST /channels/" + GENERAL + "/messages");
+            waitFor(new Check() { @Override public boolean ok() {
+                final View[] v = new View[1];
+                inst.runOnMainSync(new Runnable() { @Override public void run() {
+                    v[0] = findTextContaining(chat.getWindow().getDecorView(), "blocked by this server's AutoMod"); } });
+                return v[0] != null;
+            }}, 10000);
+            assertEquals("this has a badword in it", input.getText().toString());
+            shot(chat, "62_automod");
+            chat.finish();
+        } finally {
+            server.adminMode = false;
+            server.autoModPage = false;
+        }
+    }
+
     private void voiceTestSetup() {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");
@@ -3388,6 +3743,13 @@ public class ScreensTest extends InstrumentationTestCase {
         volatile boolean page37;
         /** 3.10: DM page ends with three call messages (ended, missed, ongoing). */
         volatile boolean callPage;
+        /** 3.11: server pages (settings, events, onboarding, Discover, admin, moderation, audit log, AutoMod). */
+        final List<String> srvCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.Map<String, JSONObject> guildSettings = new java.util.concurrent.ConcurrentHashMap<>();
+        final ThreadLocal<String> auditReason = new ThreadLocal<>();
+        final ThreadLocal<Integer> srvCode = new ThreadLocal<>();
+        volatile boolean adminMode, autoModPage;
+        String srvCall(String needle) { for (String x : srvCalls) if (x.contains(needle)) return x; return null; }
         volatile String voiceSlot, voicePost;
         volatile byte[] voiceFile;
         final List<String> v3Calls = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -3440,10 +3802,12 @@ public class ScreensTest extends InstrumentationTestCase {
                     String h, ctype = "";
                     curSock.set(s);
                     curAuth.set(null);
+                    auditReason.set(null);
                     while ((h = readLine(in)) != null && h.length() > 0) {
                         if (h.toLowerCase().startsWith("authorization:")) curAuth.set(h.substring(14).trim());
                         if (h.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(h.substring(15).trim());
                         if (h.toLowerCase().startsWith("content-type:")) ctype = h.substring(13).trim();
+                        if (h.toLowerCase().startsWith("x-audit-log-reason:")) auditReason.set(java.net.URLDecoder.decode(h.substring(19).trim(), "UTF-8"));
                     }
                     byte[] body = new byte[len];
                     int got = 0;
@@ -3502,6 +3866,149 @@ public class ScreensTest extends InstrumentationTestCase {
             return sb.length() == 0 ? null : sb.toString();
         }
 
+        /** 3.11 server endpoints; null when the path isn't one of them. */
+        private byte[] servers(String method, String path, String body) throws Exception {
+            srvCode.set(200);
+            String p = path.startsWith("/api/v9") ? path.substring(7) : path;
+            String q = p.contains("?") ? p.substring(p.indexOf('?')) : "";
+            p = p.contains("?") ? p.substring(0, p.indexOf('?')) : p;
+            String rec = method + " " + p + q + " " + body + (auditReason.get() != null ? " reason=" + auditReason.get() : "");
+            String[] seg = p.split("/");   // "", "guilds", id, ...
+            if (p.matches("/users/@me/guilds/\\d+/settings")) {
+                srvCalls.add(rec);
+                v3Calls.add(method + " " + path + " " + body);
+                String gid = seg[4];
+                JSONObject st = guildSettings.get(gid);
+                if (st == null) {
+                    st = new JSONObject().put("guild_id", gid).put("message_notifications", 3).put("suppress_everyone", false)
+                            .put("suppress_roles", false).put("mobile_push", true).put("hide_muted_channels", false).put("muted", false)
+                            .put("flags", 0).put("channel_overrides", new JSONObject());
+                    guildSettings.put(gid, st);
+                }
+                JSONObject b = new JSONObject(body.isEmpty() ? "{}" : body);
+                java.util.Iterator<String> it = b.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    if (!k.equals("channel_overrides")) { st.put(k, b.get(k)); continue; }
+                    JSONObject ov = b.getJSONObject(k), mine = st.getJSONObject("channel_overrides");
+                    java.util.Iterator<String> ci = ov.keys();
+                    while (ci.hasNext()) {
+                        String cid = ci.next();
+                        JSONObject cur = mine.optJSONObject(cid);
+                        if (cur == null) { cur = new JSONObject().put("channel_id", cid).put("message_notifications", 3).put("muted", false).put("flags", 0); mine.put(cid, cur); }
+                        JSONObject ch = ov.getJSONObject(cid);
+                        java.util.Iterator<String> fi = ch.keys();
+                        while (fi.hasNext()) { String f = fi.next(); cur.put(f, ch.get(f)); }
+                    }
+                }
+                JSONObject outj = new JSONObject(st.toString());
+                JSONArray arr = new JSONArray();
+                JSONObject mine = st.getJSONObject("channel_overrides");
+                java.util.Iterator<String> ci = mine.keys();
+                while (ci.hasNext()) arr.put(mine.get(ci.next()));
+                outj.put("channel_overrides", arr);
+                return outj.toString().getBytes("UTF-8");
+            }
+            if (p.equals("/users/@me/scheduled-events")) {
+                srvCalls.add(rec);
+                return new JSONArray().put(new JSONObject().put("guild_scheduled_event_id", "900000000000000002").put("user_id", ME).put("response", 1))
+                        .toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/scheduled-events/\\d+/users/@me")) { srvCalls.add(rec); srvCode.set(204); return new byte[0]; }
+            if (p.matches("/guilds/\\d+/scheduled-events")) {
+                srvCalls.add(rec);
+                java.text.SimpleDateFormat iso = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'+00:00'", java.util.Locale.US);
+                iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                long now = System.currentTimeMillis();
+                return new JSONArray()
+                        .put(new JSONObject().put("id", "900000000000000001").put("guild_id", GUILD).put("name", "S4 repair meetup")
+                                .put("description", "Bring your phone, we bring the spudgers.").put("status", 1).put("entity_type", 3)
+                                .put("entity_metadata", new JSONObject().put("location", "Main Street Library"))
+                                .put("scheduled_start_time", iso.format(new java.util.Date(now + 26 * 3600000L)))
+                                .put("scheduled_end_time", iso.format(new java.util.Date(now + 29 * 3600000L)))
+                                .put("creator_id", ALICE).put("user_count", 12))
+                        .put(new JSONObject().put("id", "900000000000000002").put("guild_id", GUILD).put("name", "Ask a modder")
+                                .put("status", 2).put("entity_type", 2).put("channel_id", "300000000000000090")
+                                .put("scheduled_start_time", iso.format(new java.util.Date(now - 600000L)))
+                                .put("creator_id", BOB).put("user_count", 5))
+                        .toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/onboarding")) {
+                srvCalls.add(rec);
+                JSONObject emoji = new JSONObject().put("id", JSONObject.NULL).put("name", "\uD83D\uDCF1");
+                return new JSONObject().put("guild_id", GUILD).put("enabled", true).put("mode", 0).put("responses", new JSONArray())
+                        .put("default_channel_ids", new JSONArray().put(GENERAL))
+                        .put("prompts", new JSONArray()
+                                .put(new JSONObject().put("id", "910000000000000001").put("title", "Which phone do you use?").put("single_select", true)
+                                        .put("required", true).put("in_onboarding", true).put("options", new JSONArray()
+                                                .put(new JSONObject().put("id", "920000000000000001").put("title", "Galaxy S4").put("emoji", emoji)
+                                                        .put("description", "The best one").put("channel_ids", new JSONArray().put(RANDOM)).put("role_ids", new JSONArray()))
+                                                .put(new JSONObject().put("id", "920000000000000002").put("title", "Something newer")
+                                                        .put("channel_ids", new JSONArray()).put("role_ids", new JSONArray()))))
+                                .put(new JSONObject().put("id", "910000000000000002").put("title", "Interests").put("single_select", false)
+                                        .put("required", false).put("in_onboarding", true).put("options", new JSONArray()
+                                                .put(new JSONObject().put("id", "920000000000000003").put("title", "Custom ROMs"))
+                                                .put(new JSONObject().put("id", "920000000000000004").put("title", "Repairs")))))
+                        .toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/onboarding-responses")) { srvCalls.add(rec); return "{}".getBytes("UTF-8"); }
+            if (p.startsWith("/discoverable-guilds")) {
+                srvCalls.add(rec);
+                int off = q.contains("offset=") ? Integer.parseInt(q.substring(q.indexOf("offset=") + 7).split("&")[0]) : 0;
+                JSONArray gs = new JSONArray();
+                if (p.endsWith("/search")) {
+                    gs.put(new JSONObject().put("id", "200000000000000005").put("name", "Retro Phones Hub").put("description", "Old phones, new tricks")
+                            .put("approximate_member_count", 1234).put("approximate_presence_count", 321).put("features", new JSONArray().put("COMMUNITY")));
+                    return new JSONObject().put("guilds", gs).put("total", 1).put("offset", off).put("limit", 24).toString().getBytes("UTF-8");
+                }
+                String[] names = { "Android Classics", "Pixel Art", "Retro Gaming", "Linux Phones", "Photography" };
+                for (int i = off; i < Math.min(names.length, off + 3); i++)
+                    gs.put(new JSONObject().put("id", "20000000000000006" + i).put("name", names[i]).put("description", "A community about " + names[i].toLowerCase())
+                            .put("approximate_member_count", 50000 + i * 1000).put("approximate_presence_count", 9000 + i * 100)
+                            .put("features", new JSONArray().put("COMMUNITY").put(i == 0 ? "VERIFIED" : "DISCOVERABLE")));
+                return new JSONObject().put("guilds", gs).put("total", names.length).put("offset", off).put("limit", 24).toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/members/@me") && method.equals("PUT")) {
+                srvCalls.add(rec);
+                return new JSONObject().put("id", seg[2]).put("name", "Retro Phones Hub").toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/bans")) {
+                srvCalls.add(rec);
+                return new JSONArray().put(new JSONObject().put("reason", "spam links").put("user", user(DAVE, "dave", null)))
+                        .toString().getBytes("UTF-8");
+            }
+            if (p.matches("/guilds/\\d+/(bans|members)/\\d+")) { srvCalls.add(rec); srvCode.set(204); return new byte[0]; }
+            if (p.matches("/guilds/\\d+/audit-logs")) {
+                srvCalls.add(rec);
+                JSONArray es = new JSONArray()
+                        .put(new JSONObject().put("id", "930000000000000005").put("action_type", 22).put("user_id", ALICE).put("target_id", DAVE).put("reason", "spam links"))
+                        .put(new JSONObject().put("id", "930000000000000004").put("action_type", 24).put("user_id", ALICE).put("target_id", BOB)
+                                .put("changes", new JSONArray().put(new JSONObject().put("key", "communication_disabled_until").put("new_value", "2030-01-01T00:00:00+00:00"))))
+                        .put(new JSONObject().put("id", "930000000000000003").put("action_type", 31).put("user_id", ALICE).put("target_id", ROLE_MOD)
+                                .put("changes", new JSONArray().put(new JSONObject().put("key", "color").put("old_value", 0).put("new_value", 0x2ECC71))))
+                        .put(new JSONObject().put("id", "930000000000000002").put("action_type", 10).put("user_id", ALICE).put("target_id", RANDOM)
+                                .put("changes", new JSONArray().put(new JSONObject().put("key", "name").put("new_value", "random"))))
+                        .put(new JSONObject().put("id", "930000000000000001").put("action_type", 72).put("user_id", ALICE).put("target_id", BOB)
+                                .put("options", new JSONObject().put("channel_id", GENERAL).put("count", "3")));
+                if (q.contains("action_type=22")) { JSONArray f = new JSONArray(); f.put(es.get(0)); es = f; }
+                return new JSONObject().put("audit_log_entries", es)
+                        .put("users", new JSONArray().put(user(ALICE, "alice", "Alice")).put(user(BOB, "bob", null)).put(user(DAVE, "dave", null)))
+                        .toString().getBytes("UTF-8");
+            }
+            if (adminMode && (p.matches("/guilds/\\d+") && method.equals("PATCH") || p.matches("/guilds/\\d+/(roles|channels)(/\\d+)?")
+                    || p.matches("/channels/\\d+") && !method.equals("GET"))) {
+                srvCalls.add(rec);
+                if (method.equals("DELETE")) { srvCode.set(204); return new byte[0]; }
+                return new JSONObject(body.isEmpty() ? "{}" : body).put("id", "940000000000000001").toString().getBytes("UTF-8");
+            }
+            if (method.equals("POST") && p.matches("/channels/\\d+/messages") && body.contains("badword")) {
+                srvCalls.add(rec);
+                srvCode.set(400);
+                return "{\"code\":200000,\"message\":\"Message was blocked by automod\"}".getBytes("UTF-8");
+            }
+            return null;
+        }
+
         private void respond(OutputStream out, String method, String path, String body) throws Exception {
             android.util.Log.i("5Cord/Mock", method + " " + path);
             byte[] data;
@@ -3536,6 +4043,7 @@ public class ScreensTest extends InstrumentationTestCase {
                 callCalls.add(path.substring(path.indexOf("/call/")) + " " + body);
                 code = 204; data = new byte[0];
             }
+            else if ((data = servers(method, path, body)) != null) code = srvCode.get();
             else if (path.endsWith("/interactions")) { interactions.add(uploadPayload); code = 204; data = new byte[0]; }
             else if (path.contains("/application-command-index")) {
                 if (path.contains("/guilds/")) {
@@ -3790,6 +4298,16 @@ public class ScreensTest extends InstrumentationTestCase {
                                         .put("ended_timestamp", iso.format(new java.util.Date(t2 + 30000L))))));
                         l.add(msg(sf(t3), ALICE, "", new JSONObject().put("type", 3).put("channel_id", DM).put("guild_id", JSONObject.NULL)
                                 .put("call", new JSONObject().put("participants", new JSONArray().put(ALICE)).put("ended_timestamp", JSONObject.NULL))));
+                    }
+                    if (autoModPage) {
+                        l.remove(l.size() - 1);
+                        JSONObject em = new JSONObject().put("type", "auto_moderation_message").put("description", "buy cheap phones at spam.example")
+                                .put("fields", new JSONArray()
+                                        .put(new JSONObject().put("name", "rule_name").put("value", "No spam links"))
+                                        .put(new JSONObject().put("name", "channel_id").put("value", GENERAL))
+                                        .put(new JSONObject().put("name", "keyword").put("value", "spam.example"))
+                                        .put(new JSONObject().put("name", "decision_outcome").put("value", "blocked")));
+                        l.add(msg("400000000000000060", BOB, "", new JSONObject().put("type", 24).put("embeds", new JSONArray().put(em))));
                     }
                     if (v3Page) {
                         for (int k = 0; k < 3; k++) l.remove(l.size() - 1);

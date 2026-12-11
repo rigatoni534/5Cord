@@ -23,7 +23,25 @@ public final class Perms {
     public static final long CHANGE_NICKNAME = 1L << 26;
     public static final long MENTION_EVERYONE = 1L << 17;
     public static final long PIN_MESSAGES = 1L << 51;
+    public static final long KICK_MEMBERS = 1L << 1;
+    public static final long BAN_MEMBERS = 1L << 2;
+    public static final long MANAGE_GUILD = 1L << 5;
+    public static final long VIEW_AUDIT_LOG = 1L << 7;
+    public static final long MANAGE_ROLES = 1L << 28;
+    public static final long MANAGE_EVENTS = 1L << 33;
+    public static final long MODERATE_MEMBERS = 1L << 40;
+    public static final long CREATE_EVENTS = 1L << 44;
     public static final long ALL = -1L;
+
+    /** Position of the highest role among these (0 = only @everyone). */
+    public static int topPosition(Guild g, List<String> roles) {
+        int top = 0;
+        if (roles != null) for (String rid : roles) {
+            com.fivecord.model.Role r = g.roles.get(rid);
+            if (r != null && r.position > top) top = r.position;
+        }
+        return top;
+    }
 
     private Perms() {}
 

@@ -11,6 +11,8 @@ public final class Role {
     public int position;
     public long permissions;
     public boolean mentionable;
+    /** Shown apart in the member list; managed = belongs to a bot or integration (can't be edited). */
+    public boolean hoist, managed;
 
     public static Role parse(JSONObject o) {
         Role r = new Role();
@@ -20,6 +22,8 @@ public final class Role {
         r.position = o.optInt("position", 0);
         r.permissions = Perms.parse(o.optString("permissions", "0"));
         r.mentionable = o.optBoolean("mentionable", false);
+        r.hoist = o.optBoolean("hoist", false);
+        r.managed = o.optBoolean("managed", false);
         return r;
     }
 }

@@ -81,7 +81,12 @@ public final class Notifier {
         String keyword = null;
         if (!dm) {
             if (g != null && g.muted && !m.mentionIds.contains(store.me.id)) return;
-            if (!store.mentionsMe(m)) {
+            com.fivecord.model.NotifySettings ns = store.notifySettings(m.guildId);
+            if (!ns.mobilePush) return;                    // "Mobile push notifications" off for this server
+            int level = c != null ? store.notifyLevel(c) : ns.effective(m.channelId, null, g != null ? g.defaultNotifications : 1);
+            if (level == com.fivecord.model.NotifySettings.NOTHING) return;
+            boolean mentioned = store.mentionsMe(m, ns.suppressEveryone, ns.suppressRoles);
+            if (level == com.fivecord.model.NotifySettings.MENTIONS && !mentioned) {
                 // 5Cord keyword alerts: a word from the list, in a server that isn't muted
                 keyword = g != null && g.muted ? null : matchKeyword(app.prefs.keywords(), m.content);
                 if (keyword == null) return;

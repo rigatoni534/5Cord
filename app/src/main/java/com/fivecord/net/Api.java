@@ -77,10 +77,17 @@ public final class Api {
     public void put(String path, JSONObject body, Callback cb) { enqueue("PUT", path, body, cb); }
 
     public void enqueue(final String method, final String path, final JSONObject body, final Callback cb) {
+        enqueue(method, path, body, null, cb);
+    }
+
+    /** With an audit-log reason (moderation and server settings): shown to the server's admins. */
+    public void enqueue(final String method, final String path, final JSONObject body, final String reason, final Callback cb) {
         pool.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    final String r = execute(method, path, body == null ? null : body.toString());
+                    RequestBody rb = body != null ? RequestBody.create(JSON, body.toString())
+                            : method.equals("POST") || method.equals("PATCH") || method.equals("PUT") ? RequestBody.create(JSON, "{}") : null;
+                    final String r = execute(method, path, rb, token, false, reason);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
@@ -99,7 +106,7 @@ public final class Api {
         RequestBody rbody = null;
         if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
         else if (method.equals("POST") || method.equals("PATCH") || method.equals("PUT")) rbody = RequestBody.create(JSON, "{}");
-        return execute(method, path, rbody, tok, false);
+        return execute(method, path, rbody, tok, false, null);
     }
 
     /**
@@ -165,7 +172,7 @@ public final class Api {
                         String ascii = p.fileName.replaceAll("[^\\x20-\\x7e]", "_").replace('"', '_');
                         mb.addFormDataPart("files[" + i + "]", ascii, rb);
                     }
-                    final String r = execute("POST", path, mb.build(), token, true);
+                    final String r = execute("POST", path, mb.build(), token, true, null);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
@@ -174,7 +181,7 @@ public final class Api {
         });
     }
 
-    private String execute(String method, String path, RequestBody rbody, String tok, boolean slow) throws ApiException {
+    private String execute(String method, String path, RequestBody rbody, String tok, boolean slow, String reason) throws ApiException {
         OkHttpClient client = Http.client(ctx);
         if (slow) {
             // uploads over a slow 3G link: allow long stalls between chunks
@@ -185,6 +192,10 @@ public final class Api {
             waitForBucket(route);
             Request.Builder rb = new Request.Builder().url((testBaseUrl != null ? testBaseUrl : BASE) + path);
             if (tok != null) rb.header("Authorization", tok);
+            if (reason != null && reason.trim().length() > 0) {
+                try { rb.header("X-Audit-Log-Reason", java.net.URLEncoder.encode(reason.trim(), "UTF-8").replace("+", "%20")); }
+                catch (java.io.UnsupportedEncodingException ignored) {}
+            }
             rb.method(method, rbody);
             Response resp;
             String text;

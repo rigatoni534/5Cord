@@ -445,8 +445,13 @@ public final class ProfileSheet {
         if (rt == Store.Relationship.BLOCKED) sh.add(R.drawable.mi_block, "Unblock");
         else sh.add(R.drawable.mi_block, "Block");
         sh.add(R.drawable.mi_content_copy, "Copy username");
+        final Guild mg = guildId != null ? store.guild(guildId) : null;
+        final List<String> mod = new ArrayList<>();
+        if (mg != null && Moderation.above(store, mg, user.id, theirRoles)) Moderation.addActions(store, mg, user.id, mod);
+        for (String m : mod) sh.add(m.equals("Timeout") ? R.drawable.mi_hourglass_empty : m.equals("Kick") ? R.drawable.mi_person_remove : R.drawable.mi_gavel, m);
         sh.show(new BottomSheet.OnPick() {
             @Override public void onPick(String a) {
+                if (mod.contains(a)) { Moderation.run(act, mg, user, a); return; }
                 switch (a) {
                     case "Add friend": case "Accept friend request":
                         FriendsActivity.addById(act, user, new Runnable() { @Override public void run() {
@@ -489,7 +494,11 @@ public final class ProfileSheet {
         return v;
     }
 
+    /** Their roles in this server (for "can I moderate them"). */
+    private List<String> theirRoles;
+
     private void showRoles(List<String> roleIds) {
+        if (roleIds != null) theirRoles = roleIds;
         rolesBox.removeAllViews();
         Guild g = store.guild(guildId);
         if (g == null || roleIds == null || roleIds.isEmpty()) return;

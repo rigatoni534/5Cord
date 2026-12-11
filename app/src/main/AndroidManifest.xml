@@ -107,6 +107,8 @@
         <activity android:name=".ui.SavedActivity" />
         <activity android:name=".ui.BookmarksActivity" />
         <activity android:name=".ui.MembersActivity" />
+        <activity android:name=".ui.ServerActivity" />
+        <activity android:name=".ui.AdminActivity" />
         <activity android:name=".ui.ThreadsActivity" />
         <activity android:name=".ui.FriendsActivity" />
         <activity

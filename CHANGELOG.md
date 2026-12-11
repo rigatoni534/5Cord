@@ -3,6 +3,18 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 3.11.0
+*December 10, 2026*
+- **Notification settings for each server.** Long-press a server and pick **Notification settings**: all messages, only @mentions or nothing; suppress @everyone/@here and role mentions; turn off push for that server; hide muted channels. Each channel or category can have its own level too: long-press a channel → **Notification settings**, or use **Add a channel or category** on that page. These are the same settings as on Discord, so changes show up on your other devices.
+- **Server info and boosts.** **Server info** shows the server's banner, description, member counts, features and its boost level, with a bar to the next level and the perks it unlocks.
+- **Events.** See what's scheduled (live events first), where and when, and how many people are interested. Tap **Mark interested** to RSVP, or **Join** on a live voice event.
+- **Channels & Roles and the channel browser.** Answer a server's onboarding questions to get its roles and channels, and change your answers any time. **Browse channels** lets you show every channel or only the ones you follow, and tick channels to follow them.
+- **Discover.** **Add a server → Explore Discover** lists featured communities, with search. Tap one to join it (if Discord asks for a captcha, use an invite link instead).
+- **Server settings for admins.** If you have the permissions, **Server settings** lets you rename the server and change its description, default notifications, system channel, verification level and media filter; create, edit and delete channels (name, topic, slowmode, age restriction); create roles and change their name, colour, permissions and whether they're shown apart; and lift bans.
+- **Moderation from a profile.** Open someone's profile in a server → **More** to **Timeout** (60 seconds to a week, or remove it), **Kick** or **Ban** them, with an optional reason for the audit log. Bans can also delete their last day of messages. You only see these for people below your highest role.
+- **Audit log.** See who did what and why (bans, kicks, timeouts, role and channel changes, deleted messages…), with a filter by action.
+- **AutoMod notices.** AutoMod alerts in a server's log channel show as cards with the rule, keyword and what was caught. If AutoMod blocks a message you send, 5Cord says so in the chat and keeps your text in the box so you can fix it.
+
 ## 3.10.0
 *December 9, 2026*
 - **Smoother video when things move.** Fast motion makes bigger frames, and those reach the phone in bunches. 5Cord used to show each frame as soon as it was decoded, so the picture jerked. Now frames go on screen at the times the sender gave them, behind a small buffer that grows only when frames run late and shrinks again when they don't. The decoder no longer stalls waiting for room, either.

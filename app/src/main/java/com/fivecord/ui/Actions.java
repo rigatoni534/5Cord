@@ -215,9 +215,11 @@ public final class Actions {
         new BottomSheet(act).title("Add a server")
                 .add(com.fivecord.R.drawable.mi_add_circle, "Create my own")
                 .add(com.fivecord.R.drawable.mi_add_link, "Join with an invite link")
+                .add(com.fivecord.R.drawable.mi_explore, "Explore Discover")
                 .show(new BottomSheet.OnPick() {
                     @Override public void onPick(String a) {
                         if (a.startsWith("Create")) createGuild(act);
+                        else if (a.startsWith("Explore")) ServerActivity.open(act, ServerActivity.DISCOVER, null);
                         else prompt(act, "Join a server", "Enter an invite, like https://discord.gg/hTKzmak or hTKzmak", null,
                                 "discord.gg/…", "Next", new Text() {
                             @Override public void got(String s) {

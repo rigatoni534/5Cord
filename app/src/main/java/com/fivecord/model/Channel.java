@@ -60,6 +60,7 @@ public final class Channel {
     public boolean isVoice() { return type == GUILD_VOICE || type == GUILD_STAGE; }
     /** Slowmode in seconds (0 = off). */
     public int slowmode;
+    public boolean nsfw;
     /** DMs from people you don't share a friendship with wait in Message requests (or Spam). */
     public boolean messageRequest, spam;
     public long requestedAt;
@@ -78,6 +79,7 @@ public final class Channel {
         c.icon = User.str(o, "icon");
         c.ownerId = User.str(o, "owner_id");
         c.slowmode = o.optInt("rate_limit_per_user", 0);
+        c.nsfw = o.optBoolean("nsfw", false);
         c.messageRequest = o.optBoolean("is_message_request", false);
         c.spam = o.optBoolean("is_spam", false) || (o.optInt("flags", 0) & (1 << 5)) != 0;
         c.requestedAt = com.fivecord.util.TimeFmt.parseIso(o.optString("is_message_request_timestamp", null));
