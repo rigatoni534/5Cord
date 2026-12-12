@@ -70,8 +70,8 @@
 - [x] Friends: add, accept, ignore, remove, block
 - [x] Notes on users
 - [x] Profile picture and status in the DM top bar
-- [ ] Friend nicknames
-- [~] Mutual servers and friends on profiles
+- [x] Friend nicknames
+- [x] Mutual servers and friends on profiles
 - [x] Friend actions on profiles (add, remove, block)
 
 ## Profiles and status
@@ -79,9 +79,9 @@
 - [x] Edit your profile
 - [x] Online / Idle / Do Not Disturb / Invisible and custom status
 - [x] What people are playing or listening to
-- [~] Server profiles (nickname and avatar shown, not editable)
+- [x] Server profiles (shown, and editable: nickname, picture, pronouns, About me)
 - [x] Profile themes (Nitro gradients)
-- [ ] Profile effects and avatar decorations
+- [x] Profile effects and avatar decorations (shown as still pictures)
 - [x] Badges (plus 5Cord's own)
 
 ## Bots and apps
@@ -89,14 +89,14 @@
 - [x] Components V2 layouts
 - [x] Slash commands
 - [x] "Only you can see this" messages
-- [ ] Slash command option autocomplete from the bot
-- [ ] Context-menu commands (Apps → on a message or user)
-- [ ] Sending files with slash commands
+- [x] Slash command option autocomplete from the bot
+- [x] Context-menu commands (Apps → on a message or user)
+- [x] Sending files with slash commands
 
 ## Voice and video
 - [x] See who's in voice channels
 - [x] Text chat in voice channels
-- [ ] Join voice channels (listen and talk)
+- [x] Join voice channels (listen and talk)
 - [x] DM voice calls (one-on-one: call, ring, answer, mute, deafen, speaker, end-to-end encrypted)
 - [x] Group DM calls
 - [x] Video calls (camera on and off, see others' cameras)
@@ -104,15 +104,15 @@
 - [x] Stay in a call while using the rest of the app (call bar on every screen)
 - [x] Noise suppression (RNNoise, on the phone; Discord's Krisp is licensed and not available to other apps)
 - [x] Call messages in DMs (length, missed calls, who was in it, Join)
-- [ ] Stage channels
-- [ ] Soundboard
+- [x] Stage channels (listen, raise your hand, speak; moderators can bring people up)
+- [x] Soundboard
 
 ## Notifications
 - [x] DM and mention notifications (background connection)
 - [x] Keyword alerts and quiet hours (5Cord extras)
 - [x] Do Not Disturb silences notifications
-- [ ] Reply from the notification
-- [ ] Per-server notification levels (all / mentions / nothing)
+- [x] Reply from the notification
+- [x] Per-server notification levels (all / mentions / nothing)
 
 ## Account and settings
 - [x] Email and password login with 2FA, or token
@@ -120,11 +120,11 @@
 - [x] Privacy & Safety basics (who can DM you or send requests)
 - [x] Themes, custom colors, app icon styles, text size, compact mode
 - [x] Developer mode (copy IDs)
-- [ ] QR code login
-- [ ] Change email, password or 2FA settings
-- [~] Connections (shown on profiles; managing them isn't in 5Cord yet)
-- [ ] Authorized apps and devices
-- [ ] Data and privacy requests
+- [x] QR code login
+- [x] Change email, password or 2FA settings (authenticator app; security keys aren't supported)
+- [x] Connections (show, hide, remove; adding a new one needs discord.com)
+- [x] Authorized apps and devices
+- [x] Data and privacy requests
 
 ## Not planned
 - [-] Nitro, Shop and anything you buy

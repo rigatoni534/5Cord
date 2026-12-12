@@ -85,6 +85,8 @@ dependencies {
     implementation 'org.conscrypt:conscrypt-android:2.5.3'
     // Opus encoder in pure Java (BSD): Android 5 has no Opus encoder, and Discord voice messages are Ogg Opus
     implementation 'io.github.jaredmdobson:concentus:1.0.2'
+    // QR codes (MIT): QR login, and the two-factor setup key for authenticator apps
+    implementation 'io.nayuki:qrcodegen:1.8.0'
 }
 
 dependencies {

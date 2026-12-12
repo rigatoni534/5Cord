@@ -185,7 +185,9 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         pills = new LinearLayout(this);
         pills.setGravity(Gravity.CENTER);
         pills.setPadding(0, dp(10), 0, 0);
-        pillScroll.addView(pills, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL));
+        // fillViewport centres a short row; a long one (a stage's pills) scrolls from its start, not clipped
+        pillScroll.setFillViewport(true);
+        pillScroll.addView(pills, new FrameLayout.LayoutParams(-2, -2));
         callBox.addView(pillScroll, new LinearLayout.LayoutParams(-1, -2));
 
         buttons = new LinearLayout(this);
@@ -400,9 +402,33 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         // Rebuild only when the list changes: refresh() runs on every call event.
         StringBuilder sig = new StringBuilder(String.valueOf(calls.watching()));
         for (String u : calls.streamers()) sig.append(',').append(u).append('=').append(calls.nameOf(u));
+        boolean stage = calls.isStage(), live = calls.state() == Calls.State.CONNECTED || calls.state() == Calls.State.OUTGOING;
+        sig.append('|').append(live).append(stage).append(calls.suppressed()).append(calls.handRaised()).append(calls.audience().size());
         if (sig.toString().equals(pillsShown)) return;
         pillsShown = sig.toString();
         pills.removeAllViews();
+        int glass = Palette.alpha(0xFFFFFFFF, 0x33);
+        if (stage) {
+            if (calls.suppressed()) {
+                if (calls.stageModerator()) pills.addView(pill(R.drawable.mi_mic, "Speak", "stage_speak", GREEN,
+                        new View.OnClickListener() { @Override public void onClick(View v) { calls.setStageSpeaker(null, true); } }));
+                else pills.addView(pill(R.drawable.mi_campaign, calls.handRaised() ? "Lower hand" : "Raise hand", "stage_hand",
+                        calls.handRaised() ? GREEN : glass,
+                        new View.OnClickListener() { @Override public void onClick(View v) { calls.raiseHand(!calls.handRaised()); } }));
+            } else {
+                pills.addView(pill(R.drawable.mi_mic_off, "Move to audience", "stage_audience", glass,
+                        new View.OnClickListener() { @Override public void onClick(View v) { calls.setStageSpeaker(null, false); } }));
+            }
+            pills.addView(pill(R.drawable.mi_people, calls.audience().size() + " listening", "stage_listeners", glass,
+                    new View.OnClickListener() { @Override public void onClick(View v) { showAudience(); } }));
+        }
+        if (live) pills.addView(pill(R.drawable.mi_campaign, "Soundboard", "call_soundboard", glass,
+                new View.OnClickListener() { @Override public void onClick(View v) { Soundboard.open(CallActivity.this); } }));
+        if (calls.guildId() != null) pills.addView(pill(R.drawable.mi_chat, "Chat", "call_chat", glass,
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    com.fivecord.model.Channel ch = com.fivecord.App.get(CallActivity.this).store.channel(calls.channelId());
+                    if (ch != null) ChatActivity.open(CallActivity.this, ch);
+                } }));
         for (final String u : calls.streamers()) {
             if (u.equals(calls.watching())) continue;
             pills.addView(pill(R.drawable.mi_screen_share, "Watch " + calls.nameOf(u) + "'s screen", "call_watch_" + u,
@@ -413,6 +439,24 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
                     new View.OnClickListener() { @Override public void onClick(View v) { calls.stopWatching(); } }));
         }
         pillScroll.setVisibility(pills.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** Stage listeners; moderators can invite one to speak. */
+    private void showAudience() {
+        final List<String> aud = calls.audience();
+        if (aud.isEmpty()) { Toast.makeText(this, "No one else is listening", Toast.LENGTH_SHORT).show(); return; }
+        final boolean mod = calls.stageModerator();
+        BottomSheet sh = new BottomSheet(this).title(mod ? "Listening · tap to invite to speak" : "Listening");
+        final List<String> labels = new ArrayList<>();
+        for (String u : aud) {
+            String l = calls.nameOf(u) + (calls.handUp(u) ? "  ·  hand raised" : "");
+            labels.add(l);
+            sh.add(calls.handUp(u) ? R.drawable.mi_campaign : R.drawable.mi_person, l);
+        }
+        sh.show(new BottomSheet.OnPick() { @Override public void onPick(String label) {
+            int i = labels.indexOf(label);
+            if (i >= 0 && mod) calls.setStageSpeaker(aud.get(i), true);
+        }});
     }
 
     private TextView pill(int icon, String label, String tag, int bg, View.OnClickListener l) {

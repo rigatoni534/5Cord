@@ -103,6 +103,9 @@ public final class LoginActivity extends Activity {
         });
         login.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { tokenLogin(); } });
         loginPassword.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { passwordLogin(); } });
+        findViewById(R.id.login_qr).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            startActivity(new android.content.Intent(LoginActivity.this, QrLoginActivity.class));
+        }});
         mfaVerify.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { submitMfa(); } });
         mfaSms.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendSms(); } });
         mfaSwitch.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {

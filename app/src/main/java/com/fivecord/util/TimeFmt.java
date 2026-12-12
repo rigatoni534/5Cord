@@ -45,12 +45,12 @@ public final class TimeFmt {
                 long diff = (ms - System.currentTimeMillis()) / 1000;
                 long a = Math.abs(diff);
                 String v;
-                if (a < 60) v = a + " seconds";
-                else if (a < 3600) v = (a / 60) + " minutes";
-                else if (a < 86400) v = (a / 3600) + " hours";
-                else if (a < 86400L * 30) v = (a / 86400) + " days";
-                else if (a < 86400L * 365) v = (a / (86400L * 30)) + " months";
-                else v = (a / (86400L * 365)) + " years";
+                if (a < 60) v = count(a, "second");
+                else if (a < 3600) v = count(a / 60, "minute");
+                else if (a < 86400) v = count(a / 3600, "hour");
+                else if (a < 86400L * 30) v = count(a / 86400, "day");
+                else if (a < 86400L * 365) v = count(a / (86400L * 30), "month");
+                else v = count(a / (86400L * 365), "year");
                 return diff >= 0 ? "in " + v : v + " ago";
             }
             default: return DateFormat.getLongDateFormat(ctx).format(d) + " " + DateFormat.getTimeFormat(ctx).format(d);
@@ -91,4 +91,6 @@ public final class TimeFmt {
     private static boolean sameDay(Calendar a, Calendar b) {
         return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }
+
+    private static String count(long n, String unit) { return n + " " + unit + (n == 1 ? "" : "s"); }
 }

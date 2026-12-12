@@ -35,10 +35,15 @@ public final class Guild {
     public String myNick;
     /** Who is in which voice channel, by user id (read-only: 5Cord has no voice). */
     public final Map<String, Voice> voice = new java.util.LinkedHashMap<>();
+    /** Live stages: channel id -> topic. */
+    public final Map<String, String> stageTopics = new java.util.HashMap<>();
 
     public static final class Voice {
         public String userId, channelId;
         public boolean mute, deaf, video, stream;
+        /** Stage channels: in the audience (suppress), and when they raised their hand (or null). */
+        public boolean suppress;
+        public String requestToSpeak;
         public User user;   // when the event carries the member
         public String nick;
 
@@ -51,6 +56,8 @@ public final class Guild {
             v.deaf = o.optBoolean("self_deaf", false) || o.optBoolean("deaf", false);
             v.video = o.optBoolean("self_video", false);
             v.stream = o.optBoolean("self_stream", false);
+            v.suppress = o.optBoolean("suppress", false);
+            v.requestToSpeak = User.str(o, "request_to_speak_timestamp");
             JSONObject m = o.optJSONObject("member");
             if (m != null) {
                 v.user = User.parse(m.optJSONObject("user"));
@@ -114,6 +121,11 @@ public final class Guild {
         if (vs != null) for (int i = 0; i < vs.length(); i++) {
             Voice v = Voice.parse(vs.optJSONObject(i));
             if (v != null && v.channelId != null) g.voice.put(v.userId, v);
+        }
+        JSONArray si = o.optJSONArray("stage_instances");
+        if (si != null) for (int i = 0; i < si.length(); i++) {
+            JSONObject x = si.optJSONObject(i);
+            if (x != null && User.str(x, "channel_id") != null) g.stageTopics.put(x.optString("channel_id"), x.optString("topic"));
         }
         return g;
     }

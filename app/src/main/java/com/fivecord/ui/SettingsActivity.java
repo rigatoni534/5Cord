@@ -127,9 +127,12 @@ public final class SettingsActivity extends Activity {
         button(R.drawable.mi_group, "Switch or add account", null, new View.OnClickListener() {
             @Override public void onClick(View v) { StatusSheet.accounts(SettingsActivity.this); }
         });
+        button(R.drawable.mi_lock, "Email, password & two-factor", "Connections, authorized apps, devices, your data", new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(AccountActivity.page(SettingsActivity.this, AccountActivity.HOME)); }
+        }).setTag("account_security");
         header("SECURITY");
         note("Your token is stored privately on this phone. Anyone with it can use your account: never share it. "
-                + "Changing your Discord password logs out every session, this one included.");
+                + "Changing your password here keeps 5Cord logged in and logs out your other devices.");
         View out = button(R.drawable.mi_logout, "Log out of this account", null, new View.OnClickListener() {
             @Override public void onClick(View v) { confirmLogout(); }
         });

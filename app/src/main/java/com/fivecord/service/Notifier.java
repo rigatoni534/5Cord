@@ -112,7 +112,9 @@ public final class Notifier {
         PendingIntent pi = PendingIntent.getActivity(ctx, m.channelId.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.InboxStyle style = new Notification.InboxStyle();
         for (String s : l) style.addLine(s);
-        Notification n = builder(CH_MESSAGES)
+        Notification.Builder nb = builder(CH_MESSAGES);
+        addActions(nb, m.channelId, m.guildId, c != null ? c.title() : title, c == null || c.canSendFromNotification());
+        Notification n = nb
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(l.get(l.size() - 1))
@@ -128,6 +130,38 @@ public final class Notifier {
                 .setContentIntent(pi)
                 .build();
         nm.notify(m.channelId, 2, n);
+    }
+
+    /** The last lines shown for a channel's notification (for the quick-reply popup). */
+    public List<String> lines(String channelId) {
+        List<String> l = lines.get(channelId);
+        return l == null ? new ArrayList<String>() : new ArrayList<>(l);
+    }
+
+    /**
+     * Reply and Mark as read. Android 7+ types the reply inside the notification (RemoteInput);
+     * Android 5 and 6 can't, so Reply opens a small popup instead.
+     */
+    @SuppressWarnings("deprecation")
+    private void addActions(Notification.Builder nb, String channelId, String guildId, String title, boolean canReply) {
+        int rc = channelId.hashCode();
+        if (canReply) {
+            if (Build.VERSION.SDK_INT >= 24) {
+                Intent ri = new Intent(ctx, NotifyActions.class).setAction(NotifyActions.ACTION_REPLY)
+                        .putExtra(NotifyActions.EXTRA_CHANNEL, channelId);
+                PendingIntent rp = PendingIntent.getBroadcast(ctx, rc, ri, PendingIntent.FLAG_UPDATE_CURRENT);
+                android.app.RemoteInput in = new android.app.RemoteInput.Builder(NotifyActions.KEY_TEXT).setLabel("Reply to " + title).build();
+                nb.addAction(new Notification.Action.Builder(R.drawable.mi_reply, "Reply", rp).addRemoteInput(in).build());
+            } else {
+                Intent qi = new Intent(ctx, com.fivecord.ui.QuickReplyActivity.class)
+                        .putExtra(NotifyActions.EXTRA_CHANNEL, channelId).putExtra("guild_id", guildId)
+                        .putExtra(com.fivecord.ui.QuickReplyActivity.EXTRA_TITLE, title)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY);
+                nb.addAction(R.drawable.mi_reply, "Reply", PendingIntent.getActivity(ctx, rc, qi, PendingIntent.FLAG_UPDATE_CURRENT));
+            }
+        }
+        Intent mi = new Intent(ctx, NotifyActions.class).setAction(NotifyActions.ACTION_READ).putExtra(NotifyActions.EXTRA_CHANNEL, channelId);
+        nb.addAction(R.drawable.mi_mark_chat_read, "Mark as read", PendingIntent.getBroadcast(ctx, rc + 1, mi, PendingIntent.FLAG_UPDATE_CURRENT));
     }
 
     /** A message reminder ("Remind me") is due. Opens the message when tapped. */

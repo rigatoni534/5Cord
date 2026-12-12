@@ -78,7 +78,7 @@ public final class Actions {
                     @Override public void onClick(DialogInterface di, int w) { t.got(e.getText().toString().trim()); }
                 });
         if (message != null) b.setMessage(message);
-        b.show();
+        PageActivity.track(b.show());
     }
 
     static String jumpLink(String guildId, String channelId, String messageId) {

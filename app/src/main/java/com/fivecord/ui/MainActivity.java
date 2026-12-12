@@ -697,7 +697,7 @@ public final class MainActivity extends Activity {
             name.setTextColor(com.fivecord.util.Palette.c(unread || c.mentionCount > 0 ? R.color.text_bright : R.color.text_muted));
             name.setAlpha(c.muted ? 0.5f : 1f);
             if (c.isPrivate()) {
-                name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).displayName() : c.title());
+                name.setText(c.type == Channel.DM && !c.recipients.isEmpty() ? c.recipients.get(0).shownName() : c.title());
                 if (app.prefs.dmAvatars()) {
                     avatarFrame.setVisibility(View.VISIBLE);
                     if (c.type == Channel.DM && !c.recipients.isEmpty()) {

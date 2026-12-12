@@ -31,6 +31,11 @@ public final class Perms {
     public static final long MANAGE_EVENTS = 1L << 33;
     public static final long MODERATE_MEMBERS = 1L << 40;
     public static final long CREATE_EVENTS = 1L << 44;
+    public static final long CONNECT = 1L << 20;
+    public static final long SPEAK = 1L << 21;
+    public static final long MUTE_MEMBERS = 1L << 22;
+    public static final long REQUEST_TO_SPEAK = 1L << 32;
+    public static final long USE_SOUNDBOARD = 1L << 42;
     public static final long ALL = -1L;
 
     /** Position of the highest role among these (0 = only @everyone). */

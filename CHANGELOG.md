@@ -3,6 +3,24 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 4.0.0
+*December 12, 2026*
+Everything on the roadmap is done: 5Cord now does what Discord's own apps do, apart from the few things marked "not planned".
+- **Join voice channels.** Tap a voice channel → **Join Voice** to talk in a server, with the same call screen as DM calls (mute, deafen, speaker, noise suppression, cameras and screen shares). If you can't speak in a channel, you join muted.
+- **Stage channels.** Join a stage to listen. **Raise hand** asks to speak and **Move to audience** steps down; moderators get **Speak** and can bring listeners up from the **listening** list. The stage's topic shows under its name.
+- **Soundboard.** In a call, **Soundboard** plays your server's sounds and Discord's default ones for everyone, and you hear the sounds other people play.
+- **Reply from the notification.** Message notifications have **Reply** and **Mark as read**. On Android 7 and later you type in the notification; on Android 5 and 6 a small reply box opens on top of whatever you're doing.
+- **Friend nicknames.** Give a friend a nickname only you see (their profile → **More** → **Friend nickname**, or long-press them in Friends). It shows in your DMs and friends list.
+- **Mutual friends and servers** on profiles: tap them to see who and which, and jump to the server or friend.
+- **Avatar decorations and profile effects** show on profiles (as still pictures, to keep things light).
+- **Server profiles.** Edit profile from inside a server to set a picture, pronouns and About me that only that server sees, as well as your nickname. (Discord asks for Nitro for some of these.)
+- **Bot commands, all of them.** Options suggest values from the bot as you type. **Apps** on a message or on someone's profile runs that bot's message or user commands. Commands that want a file get a **Choose file** button.
+- **QR code login.** On the login screen, **Log in with QR code** shows a code to scan with Discord on a phone where you're already logged in. No password typed on the S4.
+- **Account settings.** **Settings → Account → Email, password & two-factor**: change your email or password; turn the authenticator app on or off (with a QR code and the key to type in) and view your backup codes; manage **Connections** (show or hide them, remove them), **Authorized apps** and **Devices** (log out any of them, or all); and **Data & privacy** (Discord's data-use settings, and request a copy of your data). You can also disable or delete your account there. When Discord asks to check it's you, 5Cord asks for your authenticator code, a backup code or your password.
+- Fixed: Discord's "check it's you" answer could log 5Cord out.
+- Fixed: on stages, the buttons under the call could be cut off on small screens.
+- Fixed: "1 minutes ago" and the like now read "1 minute ago".
+
 ## 3.11.0
 *December 10, 2026*
 - **Notification settings for each server.** Long-press a server and pick **Notification settings**: all messages, only @mentions or nothing; suppress @everyone/@here and role mentions; turn off push for that server; hide muted channels. Each channel or category can have its own level too: long-press a channel → **Notification settings**, or use **Add a channel or category** on that page. These are the same settings as on Discord, so changes show up on your other devices.

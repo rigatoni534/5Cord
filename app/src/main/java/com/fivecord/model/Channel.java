@@ -57,6 +57,12 @@ public final class Channel {
         return null;
     }
     public boolean isPrivate() { return type == DM || type == GROUP_DM; }
+    /** Whether a reply can go straight from a notification (you can send here, it's not a pending request). */
+    public boolean canSendFromNotification() {
+        if (isRequest()) return false;
+        return isPrivate() || myPerms == -1 || com.fivecord.util.Perms.has(myPerms, com.fivecord.util.Perms.SEND_MESSAGES);
+    }
+
     public boolean isVoice() { return type == GUILD_VOICE || type == GUILD_STAGE; }
     /** Slowmode in seconds (0 = off). */
     public int slowmode;
@@ -128,14 +134,14 @@ public final class Channel {
     public String title() {
         if (type == DM) {
             // their display name, as Discord shows it (no "@")
-            return recipients.isEmpty() ? "Direct message" : recipients.get(0).displayName();
+            return recipients.isEmpty() ? "Direct message" : recipients.get(0).shownName();
         }
         if (type == GROUP_DM) {
             if (name != null) return name;
             StringBuilder sb = new StringBuilder();
             for (User u : recipients) {
                 if (sb.length() > 0) sb.append(", ");
-                sb.append(u.displayName());
+                sb.append(u.shownName());
             }
             return sb.length() == 0 ? "Group DM" : sb.toString();
         }

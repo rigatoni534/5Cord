@@ -82,12 +82,18 @@ public final class Api {
 
     /** With an audit-log reason (moderation and server settings): shown to the server's admins. */
     public void enqueue(final String method, final String path, final JSONObject body, final String reason, final Callback cb) {
+        enqueue(method, path, body, reason, null, cb);
+    }
+
+    /** With extra headers (X-Discord-MFA-Authorization after a two-factor check). */
+    public void enqueue(final String method, final String path, final JSONObject body, final String reason,
+                        final Map<String, String> headers, final Callback cb) {
         pool.execute(new Runnable() {
             @Override public void run() {
                 try {
                     RequestBody rb = body != null ? RequestBody.create(JSON, body.toString())
                             : method.equals("POST") || method.equals("PATCH") || method.equals("PUT") ? RequestBody.create(JSON, "{}") : null;
-                    final String r = execute(method, path, rb, token, false, reason);
+                    final String r = execute(method, path, rb, token, false, reason, headers);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
@@ -106,7 +112,7 @@ public final class Api {
         RequestBody rbody = null;
         if (jsonBody != null) rbody = RequestBody.create(JSON, jsonBody);
         else if (method.equals("POST") || method.equals("PATCH") || method.equals("PUT")) rbody = RequestBody.create(JSON, "{}");
-        return execute(method, path, rbody, tok, false, null);
+        return execute(method, path, rbody, tok, false, null, null);
     }
 
     /**
@@ -172,7 +178,7 @@ public final class Api {
                         String ascii = p.fileName.replaceAll("[^\\x20-\\x7e]", "_").replace('"', '_');
                         mb.addFormDataPart("files[" + i + "]", ascii, rb);
                     }
-                    final String r = execute("POST", path, mb.build(), token, true, null);
+                    final String r = execute("POST", path, mb.build(), token, true, null, null);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
@@ -181,7 +187,8 @@ public final class Api {
         });
     }
 
-    private String execute(String method, String path, RequestBody rbody, String tok, boolean slow, String reason) throws ApiException {
+    private String execute(String method, String path, RequestBody rbody, String tok, boolean slow, String reason,
+                           Map<String, String> headers) throws ApiException {
         OkHttpClient client = Http.client(ctx);
         if (slow) {
             // uploads over a slow 3G link: allow long stalls between chunks
@@ -196,6 +203,7 @@ public final class Api {
                 try { rb.header("X-Audit-Log-Reason", java.net.URLEncoder.encode(reason.trim(), "UTF-8").replace("+", "%20")); }
                 catch (java.io.UnsupportedEncodingException ignored) {}
             }
+            if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) rb.header(h.getKey(), h.getValue());
             rb.method(method, rbody);
             Response resp;
             String text;
@@ -229,7 +237,8 @@ public final class Api {
                 SystemClock.sleep(waitMs);
                 continue;
             }
-            if (code == 401) {
+            if (code == 401 && !needsVerification(text)) {
+                // a dead token; not "verify it's you" (60003), which is also a 401
                 UnauthorizedListener l = unauthorizedListener;
                 if (l != null && tok != null && tok.equals(token)) l.onUnauthorized();
             }
@@ -246,6 +255,15 @@ public final class Api {
             ex.body = text;
             throw ex;
         }
+    }
+
+    /** A 401 that asks to verify the account (two-factor / password check), not an invalid token. */
+    static boolean needsVerification(String body) {
+        if (body == null) return false;
+        try {
+            JSONObject o = new JSONObject(body);
+            return o.optInt("code", 0) != 0 || o.has("mfa");
+        } catch (Exception e) { return false; }
     }
 
     private void waitForBucket(String route) {

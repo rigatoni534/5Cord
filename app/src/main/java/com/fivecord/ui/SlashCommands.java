@@ -41,8 +41,12 @@ import java.util.Map;
 final class SlashCommands {
     static final class Cmd {
         String id, appId, version, name, description, appName;
+        /** 1 slash command, 2 user command (Apps on a profile), 3 message command (Apps on a message). */
+        int type = 1;
         JSONObject raw;
     }
+
+    static final int CHAT_INPUT = 1, USER_CMD = 2, MESSAGE_CMD = 3;
 
     static final int SUB = 1, GROUP = 2, STRING = 3, INTEGER = 4, BOOLEAN = 5, USER = 6, CHANNEL = 7, ROLE = 8,
             MENTIONABLE = 9, NUMBER = 10, ATTACHMENT = 11;
@@ -102,8 +106,10 @@ final class SlashCommands {
             JSONArray cc = o.optJSONArray("application_commands");
             if (cc != null) for (int i = 0; i < cc.length(); i++) {
                 JSONObject c = cc.optJSONObject(i);
-                if (c == null || c.optInt("type", 1) != 1 || have.contains(c.optString("id"))) continue;
+                int type = c != null ? c.optInt("type", 1) : 0;
+                if (c == null || type < 1 || type > 3 || have.contains(c.optString("id"))) continue;
                 Cmd x = new Cmd();
+                x.type = type;
                 x.raw = c;
                 x.id = c.optString("id");
                 x.appId = c.optString("application_id");
@@ -119,10 +125,74 @@ final class SlashCommands {
     static List<Cmd> match(List<Cmd> all, String q, int max) {
         q = q.toLowerCase(Locale.ROOT);
         List<Cmd> out = new ArrayList<>();
-        for (Cmd c : all) if (c.name.startsWith(q)) { out.add(c); if (out.size() >= max) return out; }
-        for (Cmd c : all) if (!c.name.startsWith(q) && c.name.contains(q) && q.length() > 0) { out.add(c); if (out.size() >= max) break; }
+        for (Cmd c : all) if (c.type == CHAT_INPUT && c.name.startsWith(q)) { out.add(c); if (out.size() >= max) return out; }
+        for (Cmd c : all) if (c.type == CHAT_INPUT && !c.name.startsWith(q) && c.name.contains(q) && q.length() > 0) { out.add(c); if (out.size() >= max) break; }
         return out;
     }
+
+    // ---- context-menu commands (Apps) ---------------------------------------------------------
+
+    /**
+     * "Apps" on a message (type 3) or a user (type 2): list this place's commands of that type and
+     * run the one picked on the target. Loads the command list first if needed.
+     */
+    static void apps(final Activity act, final int type, final String guildId, final String channelId, final String targetId) {
+        if (channelId == null) { Toast.makeText(act, "Open a chat first", Toast.LENGTH_SHORT).show(); return; }
+        List<Cmd> all = get(act, guildId, channelId, new Runnable() {
+            @Override public void run() { if (!act.isFinishing()) apps(act, type, guildId, channelId, targetId); }
+        });
+        if (all == null) { Toast.makeText(act, "Loading apps…", Toast.LENGTH_SHORT).show(); return; }
+        final List<Cmd> cmds = new ArrayList<>();
+        for (Cmd c : all) if (c.type == type) cmds.add(c);
+        if (cmds.isEmpty()) {
+            Toast.makeText(act, type == MESSAGE_CMD ? "No apps here work on messages" : "No apps here work on users", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BottomSheet sh = new BottomSheet(act).title("Apps");
+        final List<String> labels = new ArrayList<>();
+        for (Cmd c : cmds) {
+            String l = c.name + (c.appName != null ? "  ·  " + c.appName : "");
+            labels.add(l);
+            sh.add(com.fivecord.R.drawable.mi_smart_button, l);
+        }
+        sh.show(new BottomSheet.OnPick() { @Override public void onPick(String label) {
+            int i = labels.indexOf(label);
+            if (i >= 0) runContext(act, cmds.get(i), guildId, channelId, targetId);
+        }});
+    }
+
+    static void runContext(Activity act, Cmd cmd, String guildId, String channelId, String targetId) {
+        try {
+            JSONObject data = new JSONObject();
+            data.put("version", cmd.version);
+            data.put("id", cmd.id);
+            data.put("name", cmd.name);
+            data.put("type", cmd.type);
+            data.put("target_id", targetId);
+            data.put("application_command", cmd.raw);
+            data.put("options", new JSONArray());
+            data.put("attachments", new JSONArray());
+            Components.send(act, new JSONObject().put("type", 2).put("data", data), cmd.appId, channelId, null);
+        } catch (Exception e) {
+            Toast.makeText(act, "Couldn't run the app", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ---- option autocomplete (the bot suggests values as you type) ------------------------------
+
+    interface Choices { void got(JSONArray choices); }
+
+    /** Waiting autocomplete requests by nonce. */
+    private static final Map<String, Choices> waiting = new HashMap<>();
+
+    /** Gateway APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE, main thread. */
+    static void onAutocomplete(JSONObject d) {
+        Choices c = waiting.remove(User.str(d, "nonce"));
+        if (c != null) c.got(d.optJSONArray("choices"));
+    }
+
+    /** Test hook: the payload of the last autocomplete request. */
+    static volatile JSONObject lastAutocomplete;
 
     // ---- the form ------------------------------------------------------------------------
 
@@ -163,6 +233,67 @@ final class SlashCommands {
 
     private interface Field { Object value(); }
 
+    /** A file picked for an attachment option, waiting for Send. */
+    static final class PickedFile {
+        String name, mime;
+        byte[] data;
+    }
+
+    /** Where the next picked file goes (ChatActivity hands the result back here). */
+    private static TextView pickLabel;
+    private static PickedFile[] pickSlot;
+    static final int REQ_COMMAND_FILE = 44;
+
+    /** ChatActivity.onActivityResult: a file for an attachment option. */
+    static void onFilePicked(final Activity act, final android.net.Uri uri) {
+        final TextView label = pickLabel;
+        final PickedFile[] slot = pickSlot;
+        if (label == null || slot == null || uri == null) return;
+        label.setText("Reading…");
+        new Thread(new Runnable() { @Override public void run() {
+            final PickedFile f = new PickedFile();
+            String err = null;
+            try {
+                android.content.ContentResolver cr = act.getContentResolver();
+                f.mime = cr.getType(uri);
+                // file:// links (some file managers) have no provider: use the path's name and extension
+                String last = uri.getLastPathSegment();
+                f.name = last != null && last.length() > 0 ? last : "file";
+                if (f.mime == null) {
+                    String ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(android.net.Uri.encode(f.name));
+                    if (ext != null) f.mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
+                }
+                android.database.Cursor cur = cr.query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE}, null, null, null);
+                long size = -1;
+                if (cur != null) {
+                    if (cur.moveToFirst()) {
+                        if (!cur.isNull(0)) f.name = cur.getString(0);
+                        if (!cur.isNull(1)) size = cur.getLong(1);
+                    }
+                    cur.close();
+                }
+                if (size > 10L * 1024 * 1024) throw new Exception("Files over 10 MB can't be sent here");
+                java.io.InputStream in = cr.openInputStream(uri);
+                if (in == null) throw new Exception("Couldn't open the file");
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 10L * 1024 * 1024) { in.close(); throw new Exception("Files over 10 MB can't be sent here"); }
+                }
+                in.close();
+                f.data = out.toByteArray();
+            } catch (Throwable t) { err = t.getMessage() != null ? t.getMessage() : "Couldn't read the file"; }
+            final String fe = err;
+            act.runOnUiThread(new Runnable() { @Override public void run() {
+                if (fe != null) { label.setText("No file chosen"); Toast.makeText(act, fe, Toast.LENGTH_LONG).show(); return; }
+                slot[0] = f;
+                label.setText(f.name + "  ·  " + android.text.format.Formatter.formatShortFileSize(act, f.data.length));
+            }});
+        }}, "command-file").start();
+    }
+
     private static void form(final Activity act, final Cmd cmd, final String group, final String sub, JSONArray opts,
                              final String guildId, final String channelId) {
         final float dn = act.getResources().getDisplayMetrics().density;
@@ -184,6 +315,7 @@ final class SlashCommands {
             col.addView(d);
         }
         final List<Field> fields = new ArrayList<>();
+        final List<Field>[] fieldsRef = new List[]{fields};
         for (final JSONObject o : defs) {
             final int type = o.optInt("type");
             TextView l = new TextView(act);
@@ -227,11 +359,27 @@ final class SlashCommands {
                 col.addView(sp);
                 fields.add(new Field() { @Override public Object value() { return ids.get(sp.getSelectedItemPosition()); } });
             } else if (type == ATTACHMENT) {
-                TextView t = new TextView(act);
-                t.setText("Files can't be sent with commands in 5Cord yet");
-                t.setTextColor(Palette.get().textMuted);
-                col.addView(t);
-                fields.add(new Field() { @Override public Object value() { return null; } });
+                LinearLayout row = new LinearLayout(act);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                final TextView t = new TextView(act);
+                t.setText("No file chosen");
+                t.setTextColor(Palette.get().text);
+                row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                android.widget.Button pick = new android.widget.Button(act);
+                pick.setText("Choose file");
+                pick.setTag("opt_" + o.optString("name"));
+                final PickedFile[] slot = new PickedFile[1];
+                pick.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    pickLabel = t;
+                    pickSlot = slot;
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+                            .setType("*/*").addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    try { act.startActivityForResult(android.content.Intent.createChooser(i, "Choose a file"), REQ_COMMAND_FILE); }
+                    catch (Exception e) { Toast.makeText(act, "No file app found", Toast.LENGTH_SHORT).show(); }
+                }});
+                row.addView(pick);
+                col.addView(row);
+                fields.add(new Field() { @Override public Object value() { return slot[0]; } });
             } else {
                 final EditText e = new EditText(act);
                 e.setSingleLine(type != STRING);
@@ -240,8 +388,33 @@ final class SlashCommands {
                         : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                 e.setTag("opt_" + o.optString("name"));
                 col.addView(e);
+                // bot-suggested values: the chosen suggestion's value is sent, its name is shown
+                final Object[] chosen = new Object[2];   // {shown name, value}
+                if (o.optBoolean("autocomplete")) {
+                    final LinearLayout sugg = new LinearLayout(act);
+                    sugg.setOrientation(LinearLayout.VERTICAL);
+                    sugg.setTag("suggest_" + o.optString("name"));
+                    col.addView(sugg);
+                    e.addTextChangedListener(new android.text.TextWatcher() {
+                        final android.os.Handler h = new android.os.Handler();
+                        final Runnable ask = new Runnable() { @Override public void run() {
+                            if (!act.isFinishing() && e.isShown()) autocomplete(act, cmd, group, sub, defs, fieldsRef[0], o, e.getText().toString(), sugg, e, chosen, guildId, channelId);
+                        }};
+                        @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
+                        @Override public void onTextChanged(CharSequence x, int a, int b, int c) {}
+                        @Override public void afterTextChanged(android.text.Editable x) {
+                            if (chosen[0] != null && chosen[0].equals(x.toString())) return;   // set by picking
+                            chosen[0] = null;
+                            chosen[1] = null;
+                            // wait for a pause in typing: one request per pause, not per key
+                            h.removeCallbacks(ask);
+                            h.postDelayed(ask, 450);
+                        }
+                    });
+                }
                 fields.add(new Field() {
                     @Override public Object value() {
+                        if (chosen[1] != null) return chosen[1];
                         String s = e.getText().toString().trim();
                         if (s.isEmpty()) return null;
                         try {
@@ -324,18 +497,51 @@ final class SlashCommands {
         }
     }
 
-    private static void sendCommand(Activity act, Cmd cmd, String group, String sub, List<JSONObject> defs, List<Object> vals,
-                                    String guildId, String channelId) {
+    /** The options array for these values (attachment options point at their file's index). */
+    private static JSONArray optionsJson(List<JSONObject> defs, List<Object> vals, JSONArray attachments, List<Api.Part> parts,
+                                         JSONObject focused) throws Exception {
+        JSONArray options = new JSONArray();
+        for (int i = 0; i < defs.size(); i++) {
+            Object v = vals.get(i);
+            JSONObject d = defs.get(i);
+            if (v instanceof PickedFile) {
+                PickedFile f = (PickedFile) v;
+                String idx = String.valueOf(parts.size());
+                parts.add(new Api.Part(f.name, f.mime, f.data, null));
+                attachments.put(new JSONObject().put("id", idx).put("filename", f.name));
+                v = idx;
+            }
+            JSONObject opt = new JSONObject().put("type", d.optInt("type")).put("name", d.optString("name")).put("value", v);
+            if (d == focused) opt.put("focused", true);
+            options.put(opt);
+        }
+        return options;
+    }
+
+    private static JSONArray wrapSub(JSONArray options, String group, String sub) throws Exception {
+        if (sub != null) {
+            JSONObject s = new JSONObject().put("type", SUB).put("name", sub).put("options", options);
+            options = new JSONArray().put(s);
+            if (group != null) options = new JSONArray().put(new JSONObject().put("type", GROUP).put("name", group).put("options", options));
+        }
+        return options;
+    }
+
+    /** Ask the bot for suggestions for one option, given what's typed so far (interaction type 4). */
+    private static void autocomplete(final Activity act, Cmd cmd, String group, String sub, List<JSONObject> defs, List<Field> fields,
+                                     JSONObject focused, String typed, final LinearLayout sugg, final EditText e, final Object[] chosen,
+                                     String guildId, String channelId) {
         try {
-            JSONArray options = new JSONArray();
+            List<JSONObject> used = new ArrayList<>();
+            List<Object> vals = new ArrayList<>();
             for (int i = 0; i < defs.size(); i++) {
-                options.put(new JSONObject().put("type", defs.get(i).optInt("type")).put("name", defs.get(i).optString("name")).put("value", vals.get(i)));
+                JSONObject d = defs.get(i);
+                Object v = d == focused ? typed : fields.get(i).value();
+                if (v == null || v instanceof NumberFormatException || v instanceof PickedFile) continue;
+                used.add(d);
+                vals.add(v);
             }
-            if (sub != null) {
-                JSONObject s = new JSONObject().put("type", SUB).put("name", sub).put("options", options);
-                options = new JSONArray().put(s);
-                if (group != null) options = new JSONArray().put(new JSONObject().put("type", GROUP).put("name", group).put("options", options));
-            }
+            JSONArray options = wrapSub(optionsJson(used, vals, new JSONArray(), new ArrayList<Api.Part>(), focused), group, sub);
             JSONObject data = new JSONObject();
             data.put("version", cmd.version);
             data.put("id", cmd.id);
@@ -344,10 +550,58 @@ final class SlashCommands {
             data.put("options", options);
             data.put("application_command", cmd.raw);
             data.put("attachments", new JSONArray());
+            JSONObject p = new JSONObject().put("type", 4).put("data", data);
+            lastAutocomplete = p;
+            String nonce = Components.send(act, p, cmd.appId, channelId, null);
+            if (nonce == null) return;
+            waiting.clear();   // only the newest request's answer matters
+            waiting.put(nonce, new Choices() { @Override public void got(JSONArray choices) {
+                sugg.removeAllViews();
+                if (choices == null) return;
+                float dn = act.getResources().getDisplayMetrics().density;
+                for (int i = 0; i < choices.length() && i < 25; i++) {
+                    final JSONObject ch = choices.optJSONObject(i);
+                    if (ch == null) continue;
+                    TextView t = new TextView(act);
+                    t.setText(ch.optString("name"));
+                    t.setTextColor(Palette.get().textBright);
+                    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    t.setPadding((int) (8 * dn), (int) (10 * dn), (int) (8 * dn), (int) (10 * dn));
+                    t.setBackground(Palette.drawable(com.fivecord.R.drawable.embed_bg));
+                    t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                        chosen[0] = ch.optString("name");
+                        chosen[1] = ch.opt("value");
+                        e.setText(ch.optString("name"));
+                        e.setSelection(e.length());
+                        sugg.removeAllViews();
+                    }});
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = (int) (2 * dn);
+                    sugg.addView(t, lp);
+                }
+            }});
+        } catch (Exception ignored) {}
+    }
+
+    private static void sendCommand(Activity act, Cmd cmd, String group, String sub, List<JSONObject> defs, List<Object> vals,
+                                    String guildId, String channelId) {
+        try {
+            JSONArray attachments = new JSONArray();
+            List<Api.Part> parts = new ArrayList<>();
+            JSONArray options = optionsJson(defs, vals, attachments, parts, null);
+            options = wrapSub(options, group, sub);
+            JSONObject data = new JSONObject();
+            data.put("version", cmd.version);
+            data.put("id", cmd.id);
+            data.put("name", cmd.name);
+            data.put("type", 1);
+            data.put("options", options);
+            data.put("application_command", cmd.raw);
+            data.put("attachments", attachments);
             JSONObject p = new JSONObject();
             p.put("type", 2);
             p.put("data", data);
-            Components.send(act, p, cmd.appId, channelId, null);
+            Components.send(act, p, cmd.appId, channelId, null, parts);
         } catch (Exception e) {
             Toast.makeText(act, "Couldn't send the command", Toast.LENGTH_SHORT).show();
         }

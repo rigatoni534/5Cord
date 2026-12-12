@@ -256,6 +256,27 @@ public final class FriendsActivity extends Activity {
         });
     }
 
+    /** Friend nickname: only you see it (friends list, DMs). Empty clears it. */
+    static void editNickname(final Activity act, final User u) {
+        final App app = App.get(act);
+        Relationship r = app.store.relationship(u.id);
+        Actions.prompt(act, "Friend nickname", "Only you can see this. It shows in your friends list and DMs. Leave empty to remove it.",
+                r != null ? r.nickname : null, u.displayName(), "Save", new Actions.Text() {
+            @Override public void got(String s) {
+                final String n = s.trim();
+                try {
+                    app.api.patch("/users/@me/relationships/" + u.id, new JSONObject().put("nickname", n.isEmpty() ? JSONObject.NULL : n), new Api.Callback() {
+                        @Override public void onResult(String body) {
+                            app.store.relationshipUpdate(u.id, 0, n.isEmpty() ? null : n);
+                            Toast.makeText(act, n.isEmpty() ? "Nickname removed" : "Nickname saved", Toast.LENGTH_SHORT).show();
+                        }
+                        @Override public void onError(ApiException e) { Toast.makeText(act, friendError(e), Toast.LENGTH_LONG).show(); }
+                    });
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
     static void blockUser(final Activity act, final User u) {
         final App app = App.get(act);
         try {
@@ -313,6 +334,7 @@ public final class FriendsActivity extends Activity {
         BottomSheet sheet = new BottomSheet(this).title(r.name());
         if (r.user != null && r.type != Relationship.BLOCKED) sheet.add(R.drawable.mi_chat, "Message");
         if (r.user != null) sheet.add(R.drawable.mi_account_circle, "View profile");
+        if (r.type == Relationship.FRIEND && r.user != null) sheet.add(R.drawable.mi_badge, "Friend nickname");
         if (r.type == Relationship.FRIEND) sheet.add(R.drawable.mi_close, "Remove friend");
         if (r.type == Relationship.INCOMING) { sheet.add(R.drawable.mi_check, "Accept"); sheet.add(R.drawable.mi_close, "Ignore"); }
         if (r.type == Relationship.OUTGOING) sheet.add(R.drawable.mi_close, "Cancel request");
@@ -323,6 +345,7 @@ public final class FriendsActivity extends Activity {
                 switch (label) {
                     case "Message": ProfileSheet.openDm(FriendsActivity.this, r.user, null); break;
                     case "View profile": ProfileSheet.show(FriendsActivity.this, r.user, null); break;
+                    case "Friend nickname": editNickname(FriendsActivity.this, r.user); break;
                     case "Remove friend":
                         confirm("Remove '" + r.name() + "'", "Are you sure you want to remove " + r.name() + " from your friends?", "Remove friend",
                                 new Runnable() { @Override public void run() { remove(r, "Removed " + r.name()); } });

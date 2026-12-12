@@ -516,20 +516,20 @@ public final class AudioPlayer {
             }
         }
 
-        private static ByteBuffer nanos(long v) {
+        static ByteBuffer nanos(long v) {
             ByteBuffer b = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder());
             b.putLong(v);
             b.flip();
             return b;
         }
 
-        private static boolean startsWith(byte[] b, String s) {
+        static boolean startsWith(byte[] b, String s) {
             if (b.length < s.length()) return false;
             for (int i = 0; i < s.length(); i++) if (b[i] != s.charAt(i)) return false;
             return true;
         }
 
-        private static byte[] readAll(File f) throws java.io.IOException {
+        static byte[] readAll(File f) throws java.io.IOException {
             byte[] b = new byte[(int) f.length()];
             java.io.FileInputStream in = new java.io.FileInputStream(f);
             try {
@@ -541,6 +541,88 @@ public final class AudioPlayer {
                 }
             } finally { in.close(); }
             return b;
+        }
+    }
+
+    /** Whether a file is Ogg (MediaPlayer on Android 5-9 can't open Ogg Opus; this class can). */
+    public static boolean isOgg(File f) {
+        try {
+            byte[] b = new byte[4];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            try { return in.read(b) == 4 && b[0] == 'O' && b[1] == 'g' && b[2] == 'g' && b[3] == 'S'; } finally { in.close(); }
+        } catch (Exception e) { return false; }
+    }
+
+    /**
+     * Play a short Ogg Opus clip once (soundboard sounds) on the given stream; blocks until it ends.
+     * Decoded with the platform Opus decoder, as voice messages are.
+     */
+    public static void playClip(File f, int stream, float volume) throws Exception {
+        byte[] data = Player.readAll(f);
+        List<byte[]> packets = OggDemux.packets(data);
+        if (packets.size() < 3 || !Player.startsWith(packets.get(0), "OpusHead")) throw new java.io.IOException("not opus");
+        byte[] head = packets.get(0);
+        int channels = Math.max(1, Math.min(2, head[9] & 0xFF));
+        int preSkip = (head[10] & 0xFF) | ((head[11] & 0xFF) << 8);
+        MediaFormat fmt = MediaFormat.createAudioFormat("audio/opus", 48000, channels);
+        fmt.setByteBuffer("csd-0", ByteBuffer.wrap(head));
+        fmt.setByteBuffer("csd-1", Player.nanos(preSkip * 1000000000L / 48000));
+        fmt.setByteBuffer("csd-2", Player.nanos(80000000L));
+        MediaCodec codec = MediaCodec.createDecoderByType("audio/opus");
+        AudioTrack track = null;
+        try {
+            codec.configure(fmt, null, null, 0);
+            codec.start();
+            int chMask = channels == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
+            int min = AudioTrack.getMinBufferSize(48000, chMask, AudioFormat.ENCODING_PCM_16BIT);
+            track = new AudioTrack(stream, 48000, chMask, AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(min, 48000 * 2 * channels / 4), AudioTrack.MODE_STREAM);
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new NoSound();
+            //noinspection deprecation
+            track.setStereoVolume(volume, volume);
+            track.play();
+            int next = 2;
+            long ptsUs = 0, written = 0;
+            boolean inputDone = false;
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            byte[] pcm = new byte[0];
+            long deadline = android.os.SystemClock.uptimeMillis() + 30000;   // soundboard clips are a few seconds
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                if (!inputDone) {
+                    int ii = codec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        ByteBuffer in = codec.getInputBuffer(ii);
+                        if (next < packets.size()) {
+                            byte[] pk = packets.get(next++);
+                            in.clear();
+                            in.put(pk);
+                            codec.queueInputBuffer(ii, 0, pk.length, ptsUs, 0);
+                            ptsUs += 20000;
+                        } else {
+                            codec.queueInputBuffer(ii, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        }
+                    }
+                }
+                int oi = codec.dequeueOutputBuffer(info, 5000);
+                if (oi < 0) continue;
+                ByteBuffer out = codec.getOutputBuffer(oi);
+                if (info.size > 0 && out != null) {
+                    if (pcm.length < info.size) pcm = new byte[info.size];
+                    out.position(info.offset);
+                    out.get(pcm, 0, info.size);
+                    track.write(pcm, 0, info.size);
+                    written += info.size / (2 * channels);
+                }
+                codec.releaseOutputBuffer(oi, false);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+            }
+            long wait = 0;
+            while (wait < 3000 && (track.getPlaybackHeadPosition() & 0xFFFFFFFFL) < written - 960) { Thread.sleep(50); wait += 50; }
+        } finally {
+            try { codec.stop(); } catch (Exception ignored) {}
+            codec.release();
+            if (track != null) { try { track.stop(); } catch (Exception ignored) {} track.release(); }
         }
     }
 

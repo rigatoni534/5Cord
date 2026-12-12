@@ -175,6 +175,11 @@ public final class Store {
     }
 
     /** VOICE_STATE_UPDATE: someone joined, moved, muted or left (channelId null). */
+    /** Something about a server's channels changed (e.g. a stage went live): redraw them. */
+    public void channelsChanged(String guildId) {
+        for (Listener l : listeners) l.onChannelsChanged(guildId);
+    }
+
     public void voiceState(String guildId, Guild.Voice v) {
         Guild g = guildMap.get(guildId);
         if (g == null) return;
@@ -266,6 +271,7 @@ public final class Store {
         sortPrivates();
         relationships.clear();
         for (Relationship x : r.relationships) relationships.put(x.id, x);
+        syncNicks();
         presences.putAll(r.presences);
         activities.putAll(r.activities);
         if (r.status != null) { myStatus = r.status; myCustomText = r.customText; myCustomEmoji = r.customEmoji; }
@@ -295,11 +301,18 @@ public final class Store {
         if (old != null && r.user == null) r.user = old.user;
         if (r.user == null) for (Channel c : privates) for (User u : c.recipients) if (u.id.equals(r.id)) r.user = u;
         relationships.put(r.id, r);
+        syncNicks();
         for (Listener l : listeners) l.onRelationships();
     }
 
     public void relationshipRemove(String id) {
-        if (relationships.remove(id) != null) for (Listener l : listeners) l.onRelationships();
+        if (relationships.remove(id) != null) { syncNicks(); for (Listener l : listeners) l.onRelationships(); }
+    }
+
+    /** User.friendNicks mirrors the relationships' nicknames. */
+    private void syncNicks() {
+        User.friendNicks.clear();
+        for (Relationship r : relationships.values()) if (r.nickname != null && r.nickname.length() > 0) User.friendNicks.put(r.id, r.nickname);
     }
 
     /** RELATIONSHIP_UPDATE: only the nickname (or type) changes. */
@@ -308,6 +321,7 @@ public final class Store {
         if (r == null) return;
         if (type > 0) r.type = type;
         r.nickname = nickname;
+        syncNicks();
         for (Listener l : listeners) l.onRelationships();
     }
 
@@ -980,6 +994,7 @@ public final class Store {
     public String displayName(String guildId, User u, String msgNick) {
         if (u == null) return "unknown";
         if (msgNick != null) return msgNick;
+        if (guildId == null) return u.shownName();
         Member mem = member(guildId, u.id);
         if (mem != null && mem.nick != null) return mem.nick;
         return u.displayName();

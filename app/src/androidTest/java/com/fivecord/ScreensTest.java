@@ -2830,6 +2830,486 @@ public class ScreensTest extends InstrumentationTestCase {
         }
     }
 
+    // ---- 4.0: the finishing features ------------------------------------------------------
+
+    static final String STAGE = "300000000000000091";
+
+    private static EditText editByHint(View v, String hint) {
+        if (v instanceof EditText && ((EditText) v).getHint() != null && hint.equals(((EditText) v).getHint().toString())) return (EditText) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { EditText r = editByHint(g.getChildAt(i), hint); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    private void tapText(final View root, final String text) throws InterruptedException {
+        final View t = findTextContaining(root, text);
+        assertNotNull("no \"" + text + "\"", t);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            View v = t;
+            while (v != null && !v.isClickable()) v = v.getParent() instanceof View ? (View) v.getParent() : null;
+            (v != null ? v : t).performClick();
+        }});
+        settle(800);
+    }
+
+    private void dialogOk() throws InterruptedException {
+        settle(400);
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            com.fivecord.ui.PageActivity.lastDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        }});
+        settle(600);
+    }
+
+    private String waitFin(final String needle) throws InterruptedException {
+        waitFor(new Check() { @Override public boolean ok() { return server.finCall(needle) != null; } }, 20000);
+        return server.finCall(needle);
+    }
+
+    /** The gateway voice state (op 4) sent that contains this, waiting for the gateway thread. */
+    private String waitOp4(final String needle) throws InterruptedException {
+        final String[] got = new String[1];
+        waitFor(new Check() { @Override public boolean ok() {
+            for (String l : com.fivecord.net.Gateway.testLog) if (l.startsWith("4 ") && l.contains(needle)) { got[0] = l; return true; }
+            return false; } }, 10000);
+        return got[0];
+    }
+
+    private void gw(final String event, final JSONObject d) {
+        app.gateway.dispatchForTests(event, d);
+        inst.waitForIdleSync();
+    }
+
+    /** A chooser that answers at once with this file, as if picked. */
+    private Instrumentation.ActivityMonitor pickFile(File f) {
+        android.content.IntentFilter filter = new android.content.IntentFilter(Intent.ACTION_CHOOSER);
+        return inst.addMonitor(filter, new Instrumentation.ActivityResult(Activity.RESULT_OK,
+                new Intent().setData(android.net.Uri.fromFile(f))), true);
+    }
+
+    /**
+     * 4.0: friend nicknames, mutual friends and servers, avatar decorations and profile effects,
+     * server profiles, option autocomplete, user commands, attachment options, server voice, stages,
+     * soundboard, quick reply, account pages with the "verify it's you" step, and QR login.
+     */
+    public void testFinish() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        server.finaleMode = true;
+        server.mfaOn = false;
+        server.harvested = false;
+        trackActivities();
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            Store.ReadyData r = ready();
+            Guild g = r.guilds.get(0);
+            g.roles.get(GUILD).permissions |= Perms.CONNECT | Perms.SPEAK | Perms.USE_SOUNDBOARD | Perms.REQUEST_TO_SPEAK | Perms.CHANGE_NICKNAME;
+            g.channels.add(ch(LOUNGE, Channel.GUILD_VOICE, "Lounge", 4, CAT));
+            g.channels.add(ch(STAGE, Channel.GUILD_STAGE, "Town Hall", 5, CAT));
+            g.stageTopics.put(STAGE, "Friday Q&A");
+            app.store.applyReady(r);
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        File cache = app.getCacheDir();
+        File[] old = cache.listFiles();
+        for (int i = 0; old != null && i < old.length; i++) if (old[i].getName().startsWith("sound_")) //noinspection ResultOfMethodCallIgnored
+            old[i].delete();
+        File spec = new File(cache, "specs.txt");
+        FileOutputStream fo = new FileOutputStream(spec);
+        fo.write("Galaxy S4: 5in 1080p, Snapdragon 600, 2 GB".getBytes("UTF-8"));
+        fo.close();
+        File pic = new File(cache, "server-pic.png");
+        fo = new FileOutputStream(pic);
+        fo.write(server.png);
+        fo.close();
+        MockVoice voice = null;
+        try {
+            // ---- profile: decoration, effect, mutual friends and servers
+            final ChatActivity chat = (ChatActivity) inst.startActivitySync(
+                    ChatActivity.intent(app, GENERAL, GUILD, "#general").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            final User alice = app.store.relationship(ALICE).user;
+            com.fivecord.ui.ProfileSheet.lastDialog = null;
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.show(chat, alice, GUILD); } });
+            waitFin("GET alice profile");
+            waitFin("deco /avatar-decoration-presets/a_5cdeco.png");
+            waitFin("guild avatar /guilds/" + GUILD + "/users/" + ALICE + "/avatars/gav1.png");
+            final View prof = com.fivecord.ui.ProfileSheet.lastDialog.getWindow().getDecorView();
+            waitFor(new Check() { @Override public boolean ok() {
+                View d = prof.findViewWithTag("avatar_decoration"), e = prof.findViewWithTag("profile_effect");
+                return d != null && d.getVisibility() == View.VISIBLE && ((android.widget.ImageView) d).getDrawable() != null
+                        && e != null && e.getVisibility() == View.VISIBLE && ((android.widget.ImageView) e).getDrawable() != null; } }, 20000);
+            final StringBuilder mut = new StringBuilder();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { collectText(prof.findViewWithTag("profile_mutuals"), mut); } });
+            assertTrue(mut.toString(), mut.toString().contains("1 mutual server") && mut.toString().contains("Galaxy S4 Club"));
+            assertTrue(mut.toString(), mut.toString().contains("1 mutual friend") && mut.toString().contains("bob"));
+            settle(800);
+            shotView(prof, "63_profile_extras");
+
+            // ---- friend nickname (shows in DMs)
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+            settle(1000);
+            tapText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Friend nickname");
+            dialogText("Ally");
+            waitFor(new Check() { @Override public boolean ok() {
+                for (String c : server.relCalls) if (c.startsWith("PATCH") && c.contains(ALICE) && c.contains("\"nickname\":\"Ally\"")) return true;
+                return false; } }, 15000);
+            waitFor(new Check() { @Override public boolean ok() { return "Ally".equals(app.store.channel(DM).title()); } }, 5000);
+
+            // ---- user command from the profile ("Apps")
+            inst.runOnMainSync(new Runnable() { @Override public void run() { prof.findViewWithTag("profile_more").performClick(); } });
+            settle(1000);
+            tapText(com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView(), "Apps");
+            settle(1500);
+            View appsSheet = com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView();
+            shotView(appsSheet, "64_user_apps");
+            tapText(appsSheet, "High five");
+            waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"target_id\":\"" + ALICE + "\"") != null; } }, 20000);
+            String uc = server.interaction("\"target_id\":\"" + ALICE + "\"");
+            assertTrue(uc, uc.contains("\"name\":\"High five\"") && uc.contains("\"type\":2") && uc.contains("\"id\":\"710000000000000004\""));
+            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
+
+            // ---- slash option autocomplete
+            final EditText input = (EditText) chat.findViewById(R.id.input);
+            final ListView ac = (ListView) chat.findViewById(R.id.autocomplete);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { input.requestFocus(); input.setText("/pi"); input.setSelection(3); } });
+            waitFor(new Check() { @Override public boolean ok() { return ac.getVisibility() == View.VISIBLE && findText(ac, "pick") != null; } }, 20000);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { ac.performItemClick(ac.getChildAt(0), 0, 0); } });
+            settle(1000);
+            final android.app.AlertDialog pick = com.fivecord.ui.Components.lastDialog;
+            final View pickRoot = pick.getWindow().getDecorView();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { ((EditText) pickRoot.findViewWithTag("opt_phone")).setText("gal"); } });
+            waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"focused\":true") != null; } }, 15000);
+            String auto = server.interaction("\"focused\":true");
+            JSONObject ap = new JSONObject(auto);
+            assertEquals(4, ap.getInt("type"));
+            assertTrue(auto, auto.contains("\"value\":\"gal\""));
+            gw("APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE", new JSONObject().put("nonce", ap.getString("nonce"))
+                    .put("choices", new JSONArray().put(new JSONObject().put("name", "Galaxy S4").put("value", "s4"))
+                            .put(new JSONObject().put("name", "Galaxy S3").put("value", "s3"))));
+            waitFor(new Check() { @Override public boolean ok() {
+                return ((android.view.ViewGroup) pickRoot.findViewWithTag("suggest_phone")).getChildCount() == 2; } }, 10000);
+            settle(500);
+            shotView(pickRoot, "65_option_autocomplete");
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                ((android.view.ViewGroup) pickRoot.findViewWithTag("suggest_phone")).getChildAt(0).performClick(); } });
+            settle(800);
+            assertEquals("Galaxy S4", ((EditText) pickRoot.findViewWithTag("opt_phone")).getText().toString());
+            inst.runOnMainSync(new Runnable() { @Override public void run() { pick.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"value\":\"s4\"") != null; } }, 15000);
+            String sent = server.interaction("\"value\":\"s4\"");
+            assertEquals(2, new JSONObject(sent).getInt("type"));
+
+            // ---- attachment option
+            inst.runOnMainSync(new Runnable() { @Override public void run() { input.setText("/up"); input.setSelection(3); } });
+            waitFor(new Check() { @Override public boolean ok() { return ac.getVisibility() == View.VISIBLE && findText(ac, "upload") != null; } }, 20000);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { ac.performItemClick(ac.getChildAt(0), 0, 0); } });
+            settle(1000);
+            final android.app.AlertDialog up = com.fivecord.ui.Components.lastDialog;
+            final View upRoot = up.getWindow().getDecorView();
+            Instrumentation.ActivityMonitor chooser = pickFile(spec);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { upRoot.findViewWithTag("opt_file").performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return findTextContaining(upRoot, "specs.txt") != null; } }, 15000);
+            inst.removeMonitor(chooser);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { ((EditText) upRoot.findViewWithTag("opt_note")).setText("for the wiki"); } });
+            settle(400);
+            shotView(upRoot, "66_attachment_option");
+            inst.runOnMainSync(new Runnable() { @Override public void run() { up.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+            waitFor(new Check() { @Override public boolean ok() { return server.interaction("\"type\":11") != null; } }, 15000);
+            JSONObject upd = new JSONObject(server.interaction("\"type\":11")).getJSONObject("data");
+            assertEquals("specs.txt", upd.getJSONArray("attachments").getJSONObject(0).getString("filename"));
+            assertEquals("specs.txt", server.uploadName);
+            assertTrue(new String(server.uploadedFile, "UTF-8").startsWith("Galaxy S4"));
+            inst.runOnMainSync(new Runnable() { @Override public void run() { input.setText(""); } });
+
+            // ---- server profile
+            final Activity ep = inst.startActivitySync(new Intent(app, com.fivecord.ui.EditProfileActivity.class)
+                    .putExtra("guild_id", GUILD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final View epRoot = ep.getWindow().getDecorView();
+            waitFor(new Check() { @Override public boolean ok() {
+                final boolean[] ok = new boolean[1];
+                inst.runOnMainSync(new Runnable() { @Override public void run() {
+                    EditText p = editByHint(epRoot, "e.g. they/them");
+                    ok[0] = p != null && p.getText().toString().equals("they/them"); } });
+                return ok[0]; } }, 15000);
+            chooser = pickFile(pic);
+            click(ep, "server_avatar_change");
+            settle(2500);
+            inst.removeMonitor(chooser);
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                editByHint(epRoot, "Leave empty to use your display name").setText("S4 Fan");
+                editByHint(epRoot, "Leave empty to use your main pronouns").setText("he/him");
+                editByHint(epRoot, "Leave empty to use your main About me").setText("Server-only bio");
+            }});
+            settle(500);
+            shot(ep, "67_server_profile");
+            assertTrue(inst.invokeMenuActionSync(ep, 1, 0));
+            String mem = waitFin("PATCH /guilds/" + GUILD + "/members/@me");
+            assertTrue(mem, mem.contains("\"nick\":\"S4 Fan\"") && mem.contains("\"bio\":\"Server-only bio\"") && mem.contains("\"avatar\":\"data:image\\/jpeg;base64,"));
+            String gp = waitFin("PATCH /guilds/" + GUILD + "/profile/@me");
+            assertTrue(gp, gp.contains("\"pronouns\":\"he\\/him\""));
+            assertNull("main profile untouched", server.finCall("PATCH /users/@me "));
+
+            // ---- server voice channel
+            assertTrue(com.fivecord.voice.VoiceNative.load());
+            com.fivecord.voice.VoiceConnection.urlOverride = "ws://";
+            com.fivecord.voice.AudioIO.testToneHz = 440;
+            com.fivecord.net.Gateway.testLog = new java.util.concurrent.CopyOnWriteArrayList<>();
+            voice = new MockVoice();
+            voice.start();
+            final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+            final boolean[] joined = new boolean[1];
+            inst.runOnMainSync(new Runnable() { @Override public void run() { joined[0] = calls.joinChannel(app.store.channel(LOUNGE)); } });
+            assertTrue(joined[0]);
+            String op4 = waitOp4("\"channel_id\":\"" + LOUNGE + "\"");
+            assertTrue(op4, op4.startsWith("4 ") && op4.contains("\"guild_id\":\"" + GUILD + "\""));
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", ME).put("channel_id", LOUNGE).put("session_id", "vsess"));
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", ALICE).put("channel_id", LOUNGE).put("session_id", "a"));
+            gw("VOICE_SERVER_UPDATE", new JSONObject().put("guild_id", GUILD).put("token", "vtoken").put("endpoint", "127.0.0.1:" + voice.wsPort));
+            final MockVoice v1 = voice;
+            waitFor(new Check() { @Override public boolean ok() { return v1.identify != null && calls.state() == com.fivecord.voice.Calls.State.CONNECTED; } }, 30000);
+            assertEquals(GUILD, voice.identify.getString("server_id"));
+            assertTrue(calls.isGroup());
+            assertEquals(Arrays.asList(ALICE), calls.participants());
+            assertTrue(calls.bannerText(), calls.bannerText().startsWith("In voice in Lounge"));
+            final Activity screen = inst.startActivitySync(new Intent(app, CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitTag(screen, "call_soundboard");
+            waitTag(screen, "tile_" + ALICE);
+            settle(1000);
+            shot(screen, "68_server_voice");
+
+            // ---- soundboard: play one, hear someone else's
+            com.fivecord.ui.BottomSheet.lastShown = null;
+            com.fivecord.voice.Calls.soundsPlayed = 0;
+            click(screen, "call_soundboard");
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.BottomSheet.lastShown != null; } }, 15000);
+            settle(800);
+            View sb = com.fivecord.ui.BottomSheet.lastShown.getWindow().getDecorView();
+            assertNotNull(findTextContaining(sb, "quack"));
+            shotView(sb, "69_soundboard");
+            tapText(sb, "Ding");
+            String snd = waitFin("POST /channels/" + LOUNGE + "/send-soundboard-sound");
+            assertTrue(snd, snd.contains("\"sound_id\":\"810000000000000001\"") && snd.contains("\"source_guild_id\":\"" + GUILD + "\""));
+            waitFin("sound file /soundboard-sounds/810000000000000001");
+            gw("VOICE_CHANNEL_EFFECT_SEND", new JSONObject().put("guild_id", GUILD).put("channel_id", LOUNGE).put("user_id", ALICE)
+                    .put("sound_id", "1").put("sound_volume", 0.5));
+            waitFin("sound file /soundboard-sounds/1");
+            assertEquals("1", com.fivecord.voice.Calls.lastSoundPlayed);
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.voice.Calls.soundsPlayed >= 2; } }, 15000);
+
+            // ---- stage: join as a listener, raise a hand, become a speaker
+            inst.runOnMainSync(new Runnable() { @Override public void run() { joined[0] = calls.joinChannel(app.store.channel(STAGE)); } });
+            assertTrue(joined[0]);
+            waitOp4("\"channel_id\":\"" + STAGE + "\"");
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", ME).put("channel_id", STAGE).put("session_id", "vsess").put("suppress", true));
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", ALICE).put("channel_id", STAGE).put("session_id", "a").put("suppress", false));
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", BOB).put("channel_id", STAGE).put("session_id", "b").put("suppress", true)
+                    .put("request_to_speak_timestamp", "2026-12-12T10:00:00.000Z"));
+            gw("VOICE_SERVER_UPDATE", new JSONObject().put("guild_id", GUILD).put("token", "vtoken2").put("endpoint", "127.0.0.1:" + voice.wsPort));
+            waitFor(new Check() { @Override public boolean ok() { return calls.state() == com.fivecord.voice.Calls.State.CONNECTED && STAGE.equals(calls.channelId()); } }, 30000);
+            assertTrue(calls.isStage());
+            assertTrue(calls.suppressed());
+            assertTrue("listeners can't talk", calls.muted() || calls.suppressed());
+            assertEquals(Arrays.asList(ALICE), calls.participants());
+            assertEquals(Arrays.asList(BOB), calls.audience());
+            assertTrue(calls.bannerText(), calls.bannerText().startsWith("On stage in Town Hall"));
+            final Activity stageScreen = topActivity() instanceof CallActivity ? topActivity() : screen;
+            click(stageScreen, "stage_hand");
+            String hand = waitFin("PATCH /guilds/" + GUILD + "/voice-states/@me");
+            assertTrue(hand, hand.contains("\"request_to_speak_timestamp\":\"20"));
+            assertTrue(calls.handRaised());
+            waitFor(new Check() { @Override public boolean ok() {
+                View h = stageScreen.getWindow().getDecorView().findViewWithTag("stage_hand");
+                return h instanceof TextView && ((TextView) h).getText().toString().equals("Lower hand"); } }, 5000);
+            settle(800);
+            shot(stageScreen, "70_stage");
+            gw("VOICE_STATE_UPDATE", new JSONObject().put("guild_id", GUILD).put("user_id", ME).put("channel_id", STAGE).put("session_id", "vsess").put("suppress", false));
+            assertFalse(calls.suppressed());
+            assertFalse(calls.handRaised());
+            waitTag(stageScreen, "stage_audience");
+            gw("STAGE_INSTANCE_UPDATE", new JSONObject().put("guild_id", GUILD).put("channel_id", STAGE).put("topic", "Galaxy S4 at 13"));
+            waitFor(new Check() { @Override public boolean ok() { return "Galaxy S4 at 13".equals(app.store.guild(GUILD).stageTopics.get(STAGE)); } }, 5000);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { calls.hangUp(); } });
+            String leave = waitOp4("\"channel_id\":null");
+            assertTrue(leave, leave.contains("\"guild_id\":\"" + GUILD + "\""));
+            settle(1000);
+
+            // ---- reply from a notification (Android 5/6 popup, and the Android 7+ inline reply)
+            server.posted = null;
+            final Activity qr = inst.startActivitySync(new Intent(app, com.fivecord.ui.QuickReplyActivity.class)
+                    .putExtra(com.fivecord.service.NotifyActions.EXTRA_CHANNEL, DM)
+                    .putExtra(com.fivecord.ui.QuickReplyActivity.EXTRA_TITLE, "Ally").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                ((EditText) qr.getWindow().getDecorView().findViewWithTag("quick_reply_input")).setText("on my way");
+            }});
+            settle(500);
+            shot(qr, "71_quick_reply");
+            click(qr, "quick_reply_send");
+            waitFor(new Check() { @Override public boolean ok() { return server.posted != null && server.posted.contains("on my way"); } }, 15000);
+            waitFor(new Check() { @Override public boolean ok() { return qr.isFinishing() || qr.isDestroyed(); } }, 10000);
+            server.posted = null;
+            Intent ri = new Intent(app, com.fivecord.service.NotifyActions.class).setAction(com.fivecord.service.NotifyActions.ACTION_REPLY)
+                    .putExtra(com.fivecord.service.NotifyActions.EXTRA_CHANNEL, DM);
+            android.os.Bundle res = new android.os.Bundle();
+            res.putCharSequence(com.fivecord.service.NotifyActions.KEY_TEXT, "typed in the shade");
+            android.app.RemoteInput.addResultsToIntent(new android.app.RemoteInput[]{
+                    new android.app.RemoteInput.Builder(com.fivecord.service.NotifyActions.KEY_TEXT).build()}, ri, res);
+            app.sendBroadcast(ri);
+            waitFor(new Check() { @Override public boolean ok() { return server.posted != null && server.posted.contains("typed in the shade"); } }, 15000);
+
+            // ---- account: password change with "verify it's you"; the token Discord sends back replaces ours
+            final Activity acct = page(com.fivecord.ui.AccountActivity.class, "home", null);
+            assertTrue(text(acct, "acct_email"), text(acct, "acct_email").contains("m•••••@example.com"));
+            waitTag(acct, "acct_mfa_on");
+            settle(500);
+            shot(acct, "72_account");
+            click(acct, "acct_password");
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                View d = com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView();
+                ((EditText) d.findViewWithTag("pw_current")).setText("hunter22");
+                ((EditText) d.findViewWithTag("pw_new")).setText("correct horse battery");
+                ((EditText) d.findViewWithTag("pw_again")).setText("correct horse battery");
+            }});
+            final android.app.AlertDialog pwDialog = com.fivecord.ui.PageActivity.lastDialog;
+            dialogOk();
+            waitFin("PATCH /users/@me mfa=null");
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.PageActivity.lastDialog != pwDialog; } }, 10000);
+            settle(500);
+            shotView(com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView(), "73_verify_methods");
+            dialogItem(1);      // authenticator, password, backup code
+            dialogText("hunter22");
+            String fin = waitFin("POST /mfa/finish");
+            assertTrue(fin, fin.contains("\"mfa_type\":\"password\"") && fin.contains("\"ticket\":\"sudo-ticket\""));
+            String retried = waitFin("PATCH /users/@me mfa=sudo-token-1");
+            assertTrue(retried, retried.contains("\"new_password\":\"correct horse battery\""));
+            waitFor(new Check() { @Override public boolean ok() { return "token-after-password".equals(app.prefs.token()); } }, 10000);
+            assertTrue("still logged in after the 401 asking to verify", app.prefs.token() != null);
+
+            // ---- two-factor on: key + QR, code and password; backup codes shown
+            click(acct, "acct_mfa_on");
+            final View mfa = com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView();
+            assertNotNull(((android.widget.ImageView) mfa.findViewWithTag("mfa_qr")).getDrawable());
+            final String key = ((TextView) mfa.findViewWithTag("mfa_key")).getText().toString().replace(" ", "");
+            assertEquals(16, key.length());
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                ((EditText) mfa.findViewWithTag("mfa_code")).setText("123 456");
+                ((EditText) mfa.findViewWithTag("mfa_password")).setText("correct horse battery");
+            }});
+            settle(400);
+            shotView(mfa, "74_mfa_setup");
+            final android.app.AlertDialog mfaDialog = com.fivecord.ui.PageActivity.lastDialog;
+            dialogOk();
+            String en = waitFin("POST totp/enable");
+            assertTrue(en, en.contains("\"secret\":\"" + key + "\"") && en.contains("\"code\":\"123456\""));
+            waitFor(new Check() { @Override public boolean ok() { return "token-after-mfa".equals(app.prefs.token()); } }, 10000);
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.PageActivity.lastDialog != mfaDialog; } }, 10000);
+            settle(800);
+            final StringBuilder codes = new StringBuilder();
+            inst.runOnMainSync(new Runnable() { @Override public void run() { collectText(com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView(), codes); } });
+            assertTrue(codes.toString(), codes.toString().contains("abcd-1234") && codes.toString().contains("(used) efgh-5678"));
+            shotView(com.fivecord.ui.PageActivity.lastDialog.getWindow().getDecorView(), "75_backup_codes");
+            dialogOk();
+            waitTag(acct, "acct_mfa_off");
+            acct.finish();
+
+            // ---- connections
+            final Activity conn = page(com.fivecord.ui.AccountActivity.class, "connections", null);
+            waitTag(conn, "conn_visible_spotify");
+            settle(500);
+            shot(conn, "76_connections");
+            click(conn, "conn_visible_github");
+            String cv = waitFin("PATCH /users/@me/connections/github/1");
+            assertTrue(cv, cv.contains("\"visibility\":0"));
+            click(conn, "conn_remove_spotify");
+            dialogOk();
+            waitFin("DELETE /users/@me/connections/spotify/sp1");
+            conn.finish();
+
+            // ---- authorized apps
+            final Activity apps = page(com.fivecord.ui.AccountActivity.class, "apps", null);
+            assertTrue(text(apps, "app_880000000000000001"), text(apps, "app_880000000000000001").contains("see your servers"));
+            click(apps, "app_880000000000000001");
+            dialogOk();
+            waitFin("DELETE /oauth2/tokens/880000000000000001");
+            apps.finish();
+
+            // ---- devices
+            final Activity dev = page(com.fivecord.ui.AccountActivity.class, "devices", null);
+            assertTrue(text(dev, "session_hashA"), text(dev, "session_hashA").contains("Chrome on Windows") && text(dev, "session_hashA").contains("Madrid"));
+            settle(500);
+            shot(dev, "77_devices");
+            click(dev, "sessions_logout_all");
+            dialogOk();
+            String lo = waitFin("POST /auth/sessions/logout");
+            assertTrue(lo, lo.contains("hashA") && lo.contains("hashB"));
+            dev.finish();
+
+            // ---- data & privacy
+            final Activity priv = page(com.fivecord.ui.AccountActivity.class, "privacy", null);
+            waitTag(priv, "consent_personalization");
+            waitFor(new Check() { @Override public boolean ok() {
+                try { return text(priv, "harvest_status").contains("haven't asked"); } catch (InterruptedException e) { return false; } } }, 10000);
+            click(priv, "consent_personalization");
+            String cs = waitFin("POST consent");
+            assertTrue(cs, cs.contains("\"grant\":[\"personalization\"]"));
+            click(priv, "harvest_request");
+            dialogOk();
+            waitFin("POST harvest");
+            waitFor(new Check() { @Override public boolean ok() {
+                try { return text(priv, "harvest_status").startsWith("You asked for your data"); } catch (InterruptedException e) { return false; } } }, 10000);
+            settle(500);
+            shot(priv, "78_privacy");
+            priv.finish();
+
+        } finally {
+            final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+            if (calls.active()) inst.runOnMainSync(new Runnable() { @Override public void run() { calls.hangUp(); } });
+            com.fivecord.voice.VoiceConnection.urlOverride = null;
+            com.fivecord.voice.AudioIO.testToneHz = 0;
+            com.fivecord.net.Gateway.testLog = null;
+            if (voice != null) voice.stop();
+            server.finaleMode = false;
+        }
+    }
+
+    /** 4.0: log in by scanning a QR code with a phone that's already logged in (remote auth). */
+    public void testQrLogin() throws Exception {
+        app.prefs.setToken(null);
+        app.api.setToken(null);
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        server.finaleMode = true;
+        MockRemoteAuth ra = null;
+        try {
+            // ---- QR login
+            ra = new MockRemoteAuth();
+            ra.start();
+            com.fivecord.ui.QrLoginActivity.testUrl = "ws://127.0.0.1:" + ra.port;
+            com.fivecord.ui.QrLoginActivity.lastLink = null;
+            final Activity qrl = inst.startActivitySync(new Intent(app, com.fivecord.ui.QrLoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final MockRemoteAuth fra = ra;
+            waitFor(new Check() { @Override public boolean ok() { return fra.proofOk && com.fivecord.ui.QrLoginActivity.lastLink != null; } }, 300000);
+            assertEquals("https://discord.com/ra/fp-test-123", com.fivecord.ui.QrLoginActivity.lastLink);
+            assertEquals("https://discord.com", ra.origin);
+            waitFor(new Check() { @Override public boolean ok() {
+                View q = qrl.getWindow().getDecorView().findViewWithTag("qr_code");
+                return q != null && ((android.widget.ImageView) q).getDrawable() != null; } }, 10000);
+            settle(500);
+            shot(qrl, "79_qr_login");
+            ra.approve();
+            String ticket = waitFin("POST remote-auth/login");
+            assertTrue(ticket, ticket.contains("qr-ticket-1"));
+            waitFor(new Check() { @Override public boolean ok() { return "qr-token-abc".equals(app.prefs.token()); } }, 20000);
+            settle(1500);
+        } finally {
+            com.fivecord.ui.QrLoginActivity.testUrl = null;
+            if (ra != null) ra.stop();
+            server.finaleMode = false;
+        }
+    }
+
     // ---- 3.11: servers and channels -------------------------------------------------------
 
     static final String ROLE_ADMIN = "200000000000000098", LOUNGE = "300000000000000090";
@@ -3443,6 +3923,122 @@ public class ScreensTest extends InstrumentationTestCase {
         });
     }
 
+    /** Discord's remote auth gateway (QR login) in miniature: hello, init, nonce proof, fingerprint, ticket. */
+    static final class MockRemoteAuth {
+        final java.net.ServerSocket ss;
+        final int port;
+        static volatile java.security.PublicKey lastKey;
+        volatile boolean proofOk;
+        volatile String origin;
+        private final byte[] nonce = new byte[32];
+        private OutputStream out;
+        private volatile boolean stopped;
+
+        MockRemoteAuth() throws Exception {
+            ss = new java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
+            port = ss.getLocalPort();
+            new java.security.SecureRandom().nextBytes(nonce);
+        }
+
+        void start() { new Thread(new Runnable() { @Override public void run() { serve(); } }, "mock-remote-auth").start(); }
+        void stop() { stopped = true; try { ss.close(); } catch (Exception ignored) {} }
+
+        static String enc(java.security.PublicKey k, byte[] data) throws Exception {
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/OAEPPadding");
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE, k, new javax.crypto.spec.OAEPParameterSpec("SHA-256", "MGF1",
+                    java.security.spec.MGF1ParameterSpec.SHA256, javax.crypto.spec.PSource.PSpecified.DEFAULT));
+            return android.util.Base64.encodeToString(c.doFinal(data), android.util.Base64.NO_WRAP);
+        }
+
+        private void serve() {
+            while (!stopped) {
+                java.net.Socket s;
+                try { s = ss.accept(); } catch (Exception e) { return; }
+                try {
+                    InputStream in = s.getInputStream();
+                    out = s.getOutputStream();
+                    String keyHdr = null;
+                    StringBuilder line = new StringBuilder();
+                    int c;
+                    while ((c = in.read()) >= 0) {
+                        if (c == '\n') {
+                            String l = line.toString().trim();
+                            if (l.isEmpty()) break;
+                            if (l.toLowerCase().startsWith("sec-websocket-key:")) keyHdr = l.substring(18).trim();
+                            if (l.toLowerCase().startsWith("origin:")) origin = l.substring(7).trim();
+                            line.setLength(0);
+                        } else line.append((char) c);
+                    }
+                    java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-1");
+                    String accept = android.util.Base64.encodeToString(
+                            sha.digest((keyHdr + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes("US-ASCII")), android.util.Base64.NO_WRAP);
+                    out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes("US-ASCII"));
+                    send(new JSONObject().put("op", "hello").put("heartbeat_interval", 41250).put("timeout_ms", 120000));
+                    while (true) {
+                        int b0 = in.read(), b1 = in.read();
+                        if (b0 < 0 || b1 < 0) break;
+                        int op = b0 & 0x0F;
+                        long len = b1 & 0x7F;
+                        if (len == 126) len = (in.read() << 8) | in.read();
+                        else if (len == 127) { len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | in.read(); }
+                        byte[] mask = new byte[4];
+                        if ((b1 & 0x80) != 0) for (int i = 0; i < 4; i++) mask[i] = (byte) in.read();
+                        byte[] data = new byte[(int) len];
+                        for (int i = 0; i < len; i++) data[i] = (byte) (in.read() ^ mask[i & 3]);
+                        android.util.Log.i("5Cord/MockRA", "frame op " + op + " " + (op == 1 ? new String(data, "UTF-8") : ""));
+                        if (op == 8) break;
+                        if (op == 9) frame(0x8A, data);
+                        if (op == 1) onJson(new JSONObject(new String(data, "UTF-8")));
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("5Cord/MockRA", "ws", e);
+                } finally {
+                    android.util.Log.i("5Cord/MockRA", "connection ended");
+                    try { s.close(); } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        private synchronized void frame(int b0, byte[] p) throws Exception {
+            ByteArrayOutputStream f = new ByteArrayOutputStream();
+            f.write(b0);
+            if (p.length < 126) f.write(p.length);
+            else { f.write(126); f.write(p.length >> 8); f.write(p.length & 0xFF); }
+            f.write(p);
+            out.write(f.toByteArray());
+            out.flush();
+        }
+
+        private void send(JSONObject o) throws Exception { frame(0x81, o.toString().getBytes("UTF-8")); }
+
+        private void onJson(JSONObject o) throws Exception {
+            switch (o.optString("op")) {
+                case "init":
+                    lastKey = java.security.KeyFactory.getInstance("RSA").generatePublic(new java.security.spec.X509EncodedKeySpec(
+                            android.util.Base64.decode(o.getString("encoded_public_key"), android.util.Base64.DEFAULT)));
+                    send(new JSONObject().put("op", "nonce_proof").put("encrypted_nonce", enc(lastKey, nonce)));
+                    break;
+                case "nonce_proof": {
+                    byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(nonce);
+                    String want = android.util.Base64.encodeToString(h, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+                    proofOk = want.equals(o.optString("proof"));
+                    if (proofOk) send(new JSONObject().put("op", "pending_remote_init").put("fingerprint", "fp-test-123"));
+                    break;
+                }
+                case "heartbeat": send(new JSONObject().put("op", "heartbeat_ack")); break;
+                default:
+            }
+        }
+
+        /** The other phone scanned the code and approved. */
+        void approve() throws Exception {
+            send(new JSONObject().put("op", "pending_ticket").put("encrypted_user_payload", enc(lastKey, (ME + ":0:a1b2c3:me").getBytes("UTF-8"))));
+            Thread.sleep(500);
+            send(new JSONObject().put("op", "pending_login").put("ticket", "qr-ticket-1"));
+        }
+    }
+
     /** Discord's voice gateway (just enough of RFC 6455) + media server (UDP) in miniature. */
     static final class MockVoice {
         final java.net.ServerSocket ws;
@@ -3803,10 +4399,12 @@ public class ScreensTest extends InstrumentationTestCase {
                     curSock.set(s);
                     curAuth.set(null);
                     auditReason.set(null);
+                    mfaAuth.set(null);
                     while ((h = readLine(in)) != null && h.length() > 0) {
                         if (h.toLowerCase().startsWith("authorization:")) curAuth.set(h.substring(14).trim());
                         if (h.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(h.substring(15).trim());
                         if (h.toLowerCase().startsWith("content-type:")) ctype = h.substring(13).trim();
+                        if (h.toLowerCase().startsWith("x-discord-mfa-authorization:")) mfaAuth.set(h.substring(28).trim());
                         if (h.toLowerCase().startsWith("x-audit-log-reason:")) auditReason.set(java.net.URLDecoder.decode(h.substring(19).trim(), "UTF-8"));
                     }
                     byte[] body = new byte[len];
@@ -4009,6 +4607,127 @@ public class ScreensTest extends InstrumentationTestCase {
             return null;
         }
 
+        /** 4.0: friend nicknames, mutuals, server profiles, soundboard, stages, account pages, QR login. */
+        volatile boolean finaleMode, mfaOn, harvested;
+        final List<String> finCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final ThreadLocal<String> mfaAuth = new ThreadLocal<>();
+        final ThreadLocal<Integer> finCode = new ThreadLocal<>();
+        String finCall(String needle) { for (String x : finCalls) if (x.contains(needle)) return x; return null; }
+
+        private byte[] finale(String method, String path, String body) throws Exception {
+            finCode.set(200);
+            if (!finaleMode) return null;
+            String p = path.startsWith("/api/v9") ? path.substring(7) : path;
+            String q = p.split("\\?")[0];
+            if (p.startsWith("/avatar-decoration-presets/")) { finCalls.add("deco " + p); return png; }
+            if (q.startsWith("/guilds/") && q.contains("/users/") && q.contains("/avatars/") && !path.startsWith("/api/")) { finCalls.add("guild avatar " + p); return png; }
+            if (p.startsWith("/soundboard-sounds/")) { finCalls.add("sound file " + p); return ogg; }
+            if (!path.startsWith("/api/")) return null;
+            if (q.equals("/user-profile-effects")) {
+                return new JSONObject().put("profile_effect_configs", new JSONArray().put(new JSONObject().put("id", "1139323098643333120")
+                        .put("title", "Sparkles").put("reducedMotionSrc", "http://127.0.0.1:" + port + "/img.png"))).toString().getBytes("UTF-8");
+            }
+            if (method.equals("GET") && q.equals("/users/" + ALICE + "/profile")) {
+                finCalls.add("GET alice profile " + p);
+                JSONObject pj = new JSONObject()
+                        .put("user", user(ALICE, "alice", "Alice").put("avatar_decoration_data", new JSONObject().put("asset", "a_5cdeco").put("sku_id", "1")))
+                        .put("user_profile", new JSONObject().put("bio", "Retro phone collector").put("pronouns", "she/her")
+                                .put("profile_effect", new JSONObject().put("id", "1139323098643333120")))
+                        .put("mutual_guilds", new JSONArray().put(new JSONObject().put("id", GUILD)))
+                        .put("mutual_friends", new JSONArray().put(user(BOB, "bob", null)))
+                        .put("badges", new JSONArray()).put("connected_accounts", new JSONArray());
+                if (p.contains("guild_id=")) pj.put("guild_member", new JSONObject().put("avatar", "gav1").put("roles", new JSONArray())
+                        .put("joined_at", "2025-01-01T00:00:00+00:00"));
+                return pj.toString().getBytes("UTF-8");
+            }
+            if (method.equals("GET") && q.equals("/users/" + ME + "/profile")) {
+                return new JSONObject().put("user", user(ME, "me", "Me"))
+                        .put("user_profile", new JSONObject().put("bio", "Main bio").put("pronouns", "they/them"))
+                        .put("guild_member", new JSONObject().put("avatar", JSONObject.NULL).put("roles", new JSONArray()))
+                        .put("guild_member_profile", new JSONObject().put("pronouns", "").put("bio", ""))
+                        .toString().getBytes("UTF-8");
+            }
+            if (method.equals("PATCH") && (q.equals("/guilds/" + GUILD + "/members/@me") || q.equals("/guilds/" + GUILD + "/profile/@me"))) {
+                finCalls.add("PATCH " + q + " " + body);
+                return "{}".getBytes("UTF-8");
+            }
+            if (method.equals("GET") && q.equals("/guilds/" + GUILD + "/soundboard-sounds")) {
+                return new JSONObject().put("items", new JSONArray().put(new JSONObject().put("sound_id", "810000000000000001").put("name", "Ding")
+                        .put("emoji_name", "🔔").put("guild_id", GUILD).put("volume", 0.8).put("available", true))).toString().getBytes("UTF-8");
+            }
+            if (method.equals("GET") && q.equals("/soundboard-default-sounds")) {
+                return new JSONArray().put(new JSONObject().put("sound_id", "1").put("name", "quack").put("emoji_name", "🦆")
+                        .put("volume", 1.0).put("available", true)).toString().getBytes("UTF-8");
+            }
+            if (method.equals("POST") && q.endsWith("/send-soundboard-sound")) { finCalls.add("POST " + q + " " + body); finCode.set(204); return new byte[0]; }
+            if (q.contains("/voice-states/")) { finCalls.add(method + " " + q + " " + body); finCode.set(204); return new byte[0]; }
+            // ---- account
+            if (q.equals("/users/@me") && method.equals("GET")) {
+                return user(ME, "me", "Me").put("email", "me@example.com").put("verified", true).put("mfa_enabled", mfaOn).toString().getBytes("UTF-8");
+            }
+            if (q.equals("/users/@me") && method.equals("PATCH")) {
+                String m = mfaAuth.get();
+                finCalls.add("PATCH /users/@me mfa=" + m + " " + body);
+                if (m == null) {
+                    finCode.set(401);
+                    return ("{\"message\":\"Two factor is required for this operation\",\"code\":60003,\"mfa\":{\"ticket\":\"sudo-ticket\","
+                            + "\"methods\":[{\"type\":\"totp\",\"backup_codes_allowed\":true},{\"type\":\"password\"}]}}").getBytes("UTF-8");
+                }
+                return user(ME, "me", "Me").put("token", "token-after-password").toString().getBytes("UTF-8");
+            }
+            if (q.equals("/mfa/finish")) {
+                finCalls.add("POST /mfa/finish " + body);
+                if (body.contains("\"data\":\"hunter22\"") && body.contains("sudo-ticket")) return "{\"token\":\"sudo-token-1\"}".getBytes("UTF-8");
+                finCode.set(400);
+                return "{\"code\":60008,\"message\":\"Invalid two-factor code\"}".getBytes("UTF-8");
+            }
+            if (q.equals("/users/@me/mfa/totp/enable")) {
+                finCalls.add("POST totp/enable " + body);
+                if (!body.contains("\"code\":\"123456\"")) { finCode.set(400); return "{\"code\":60008,\"message\":\"Invalid two-factor code\"}".getBytes("UTF-8"); }
+                mfaOn = true;
+                return ("{\"token\":\"token-after-mfa\",\"backup_codes\":[{\"user_id\":\"" + ME + "\",\"code\":\"abcd1234\",\"consumed\":false},"
+                        + "{\"user_id\":\"" + ME + "\",\"code\":\"efgh5678\",\"consumed\":true}]}").getBytes("UTF-8");
+            }
+            if (q.equals("/users/@me/mfa/totp/disable")) { finCalls.add("POST totp/disable " + body); mfaOn = false; return "{\"token\":\"token-after-mfa-off\"}".getBytes("UTF-8"); }
+            if (q.equals("/users/@me/connections")) {
+                return new JSONArray()
+                        .put(new JSONObject().put("type", "github").put("id", "1").put("name", "me-dev").put("visibility", 1).put("verified", true))
+                        .put(new JSONObject().put("type", "spotify").put("id", "sp1").put("name", "Me").put("visibility", 0).put("show_activity", true))
+                        .toString().getBytes("UTF-8");
+            }
+            if (q.startsWith("/users/@me/connections/")) { finCalls.add(method + " " + q + " " + body); if (method.equals("DELETE")) { finCode.set(204); return new byte[0]; } return "{}".getBytes("UTF-8"); }
+            if (q.equals("/oauth2/tokens")) {
+                return new JSONArray().put(new JSONObject().put("id", "880000000000000001").put("scopes", new JSONArray().put("identify").put("guilds"))
+                        .put("application", new JSONObject().put("id", "870000000000000001").put("name", "Statbot"))).toString().getBytes("UTF-8");
+            }
+            if (q.startsWith("/oauth2/tokens/")) { finCalls.add(method + " " + q); finCode.set(204); return new byte[0]; }
+            if (q.equals("/auth/sessions")) {
+                return new JSONObject().put("user_sessions", new JSONArray()
+                        .put(new JSONObject().put("id_hash", "hashA").put("approx_last_used_time", "2026-12-10T10:00:00.000000+00:00")
+                                .put("client_info", new JSONObject().put("os", "Windows").put("platform", "Chrome").put("location", "Madrid, Spain")))
+                        .put(new JSONObject().put("id_hash", "hashB").put("approx_last_used_time", "2026-12-11T10:00:00.000000+00:00")
+                                .put("client_info", new JSONObject().put("os", "Android").put("platform", "Discord Android").put("location", "Lisbon, Portugal"))))
+                        .toString().getBytes("UTF-8");
+            }
+            if (q.equals("/auth/sessions/logout")) { finCalls.add("POST /auth/sessions/logout " + body); finCode.set(204); return new byte[0]; }
+            if (q.equals("/users/@me/consent")) {
+                if (method.equals("POST")) { finCalls.add("POST consent " + body); return "{}".getBytes("UTF-8"); }
+                return "{\"usage_statistics\":{\"consented\":true},\"personalization\":{\"consented\":false}}".getBytes("UTF-8");
+            }
+            if (q.equals("/users/@me/harvest")) {
+                if (method.equals("POST")) { finCalls.add("POST harvest"); harvested = true; }
+                if (!harvested) return "null".getBytes("UTF-8");
+                return ("{\"harvest_id\":\"1\",\"user_id\":\"" + ME + "\",\"status\":1,\"created_at\":\"" + com.fivecord.Reminders.iso(System.currentTimeMillis() - 60000)
+                        + "\",\"completed_at\":null}").getBytes("UTF-8");
+            }
+            if (q.equals("/users/@me/remote-auth/login")) {
+                finCalls.add("POST remote-auth/login " + body);
+                return new JSONObject().put("encrypted_token", MockRemoteAuth.enc(MockRemoteAuth.lastKey, "qr-token-abc".getBytes("UTF-8")))
+                        .toString().getBytes("UTF-8");
+            }
+            return null;
+        }
+
         private void respond(OutputStream out, String method, String path, String body) throws Exception {
             android.util.Log.i("5Cord/Mock", method + " " + path);
             byte[] data;
@@ -4043,6 +4762,7 @@ public class ScreensTest extends InstrumentationTestCase {
                 callCalls.add(path.substring(path.indexOf("/call/")) + " " + body);
                 code = 204; data = new byte[0];
             }
+            else if ((data = finale(method, path, body)) != null) code = finCode.get();
             else if ((data = servers(method, path, body)) != null) code = srvCode.get();
             else if (path.endsWith("/interactions")) { interactions.add(uploadPayload); code = 204; data = new byte[0]; }
             else if (path.contains("/application-command-index")) {
@@ -4050,7 +4770,16 @@ public class ScreensTest extends InstrumentationTestCase {
                     data = ("{\"applications\":[{\"id\":\"700000000000000001\",\"name\":\"DiceBot\"}],\"application_commands\":["
                             + "{\"id\":\"710000000000000001\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000001\",\"type\":1,"
                             + "\"name\":\"roll\",\"description\":\"Roll a die\",\"options\":[{\"type\":4,\"name\":\"sides\",\"description\":\"How many sides\",\"required\":true},"
-                            + "{\"type\":5,\"name\":\"secret\",\"description\":\"Only you see it\"}]}]}").getBytes("UTF-8");
+                            + "{\"type\":5,\"name\":\"secret\",\"description\":\"Only you see it\"}]},"
+                            // 4.0: an autocomplete option, an attachment option, a user command and a message command
+                            + "{\"id\":\"710000000000000002\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000002\",\"type\":1,"
+                            + "\"name\":\"pick\",\"description\":\"Pick a phone\",\"options\":[{\"type\":3,\"name\":\"phone\",\"description\":\"Which phone\",\"required\":true,\"autocomplete\":true}]},"
+                            + "{\"id\":\"710000000000000003\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000003\",\"type\":1,"
+                            + "\"name\":\"upload\",\"description\":\"Share a spec sheet\",\"options\":[{\"type\":11,\"name\":\"file\",\"description\":\"The file\",\"required\":true},"
+                            + "{\"type\":3,\"name\":\"note\",\"description\":\"A note\"}]},"
+                            + "{\"id\":\"710000000000000004\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000004\",\"type\":2,\"name\":\"High five\",\"description\":\"\"},"
+                            + "{\"id\":\"710000000000000005\",\"application_id\":\"700000000000000001\",\"version\":\"720000000000000005\",\"type\":3,\"name\":\"Translate\",\"description\":\"\"}"
+                            + "]}").getBytes("UTF-8");
                 } else data = "{\"applications\":[],\"application_commands\":[]}".getBytes("UTF-8");
             }
             else if (path.startsWith("/api/v9/gifs/")) {

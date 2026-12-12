@@ -45,14 +45,17 @@ public final class EditProfileActivity extends Activity {
         super.attachBaseContext(com.fivecord.util.Look.wrap(base));
     }
 
-    private static final int REQ_AVATAR = 7;
+    private static final int REQ_AVATAR = 7, REQ_SERVER_AVATAR = 8;
     private App app;
     private Store store;
     private String guildId;
     private ImageView avatar;
-    private EditText displayName, pronouns, bio, nick;
-    private String origName = "", origPronouns = "", origBio = "", origNick = "";
+    private EditText displayName, pronouns, bio, nick, gPronouns, gBio;
+    private ImageView gAvatar;
+    private String origName = "", origPronouns = "", origBio = "", origNick = "", origGPronouns = "", origGBio = "";
     private String newAvatarData;   // data: URI once a new picture was picked
+    /** Server picture: a data: URI, "" to reset to the main picture, or null for no change. */
+    private String newGuildAvatar;
     private boolean saving;
     private float density;
 
@@ -107,9 +110,50 @@ public final class EditProfileActivity extends Activity {
                 canNick = perms == -1 || Perms.has(perms, Perms.CHANGE_NICKNAME);
             }
             if (!canNick) { nick.setEnabled(false); nick.setHint("You can't change your nickname here"); }
+            // server profile: picture, pronouns and bio only people in this server see (Discord asks for Nitro)
+            TextView sp = new TextView(this);
+            sp.setText("SERVER PROFILE");
+            sp.setTextColor(com.fivecord.util.Palette.get().subtle);
+            sp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            sp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            sp.setPadding(0, dp(18), 0, dp(6));
+            col.addView(sp);
+            LinearLayout gRow = new LinearLayout(this);
+            gRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            gAvatar = new ImageView(this);
+            gAvatar.setTag("server_avatar");
+            gRow.addView(gAvatar, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            Button gChange = new Button(this);
+            gChange.setText("Server picture");
+            gChange.setTag("server_avatar_change");
+            gChange.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                try { startActivityForResult(Intent.createChooser(i, "Server picture"), REQ_SERVER_AVATAR); }
+                catch (Exception e) { Toast.makeText(EditProfileActivity.this, "No gallery app found", Toast.LENGTH_SHORT).show(); }
+            }});
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, dp(48), 1);
+            glp.leftMargin = dp(12);
+            gRow.addView(gChange, glp);
+            Button gReset = new Button(this);
+            gReset.setText("Reset");
+            gReset.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                newGuildAvatar = "";
+                app.images.load(gAvatar, store.me.avatarOrDefault(128), dp(56), dp(56), true);
+            }});
+            gRow.addView(gReset, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+            col.addView(gRow);
+            app.images.load(gAvatar, store.me.avatarOrDefault(128), dp(56), dp(56), true);
+            gPronouns = field(col, "Pronouns in " + g.name, "Leave empty to use your main pronouns", 40, false);
+            gBio = field(col, "About me in " + g.name, "Leave empty to use your main About me", 190, true);
+            TextView nitro = new TextView(this);
+            nitro.setText("Discord only lets Nitro members set a server picture, pronouns or About me.");
+            nitro.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
+            nitro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            nitro.setPadding(0, dp(6), 0, 0);
+            col.addView(nitro);
         }
         TextView note = new TextView(this);
-        note.setText("Username and email changes need your password, so do those in the official app or website.");
+        note.setText("Email, password and two-factor settings are in Settings → Account.");
         note.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setPadding(0, dp(16), 0, 0);
@@ -143,7 +187,7 @@ public final class EditProfileActivity extends Activity {
     }
 
     private void loadProfile() {
-        app.api.get("/users/" + store.me.id + "/profile", new Api.Callback() {
+        app.api.get("/users/" + store.me.id + "/profile" + (guildId != null ? "?guild_id=" + guildId : ""), new Api.Callback() {
             @Override public void onResult(String body) {
                 try {
                     JSONObject o = new JSONObject(body);
@@ -155,6 +199,17 @@ public final class EditProfileActivity extends Activity {
                     origBio = bi != null ? bi : "";
                     pronouns.setText(origPronouns);
                     bio.setText(origBio);
+                    JSONObject gmp = o.optJSONObject("guild_member_profile");
+                    JSONObject gm = o.optJSONObject("guild_member");
+                    if (gPronouns != null && gmp != null) {
+                        origGPronouns = User.str(gmp, "pronouns") != null ? User.str(gmp, "pronouns") : "";
+                        origGBio = User.str(gmp, "bio") != null ? User.str(gmp, "bio") : "";
+                        gPronouns.setText(origGPronouns);
+                        gBio.setText(origGBio);
+                    }
+                    String ga = gm != null ? User.str(gm, "avatar") : null;
+                    if (gAvatar != null && ga != null && newGuildAvatar == null)
+                        app.images.load(gAvatar, User.cdn + "/guilds/" + guildId + "/users/" + store.me.id + "/avatars/" + ga + ".png?size=128", dp(56), dp(56), true);
                 } catch (Exception ignored) {}
             }
             @Override public void onError(ApiException e) {}
@@ -163,7 +218,8 @@ public final class EditProfileActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != REQ_AVATAR || res != RESULT_OK || data == null || data.getData() == null) return;
+        if (req != REQ_AVATAR && req != REQ_SERVER_AVATAR || res != RESULT_OK || data == null || data.getData() == null) return;
+        final boolean server = req == REQ_SERVER_AVATAR;
         final Uri uri = data.getData();
         new Thread(new Runnable() { @Override public void run() {
             String err = null;
@@ -186,8 +242,8 @@ public final class EditProfileActivity extends Activity {
             final Bitmap fs = square;
             runOnUiThread(new Runnable() { @Override public void run() {
                 if (fe != null) { Toast.makeText(EditProfileActivity.this, fe, Toast.LENGTH_LONG).show(); return; }
-                newAvatarData = fd;
-                avatar.setImageBitmap(fs);
+                if (server) { newGuildAvatar = fd; gAvatar.setImageBitmap(fs); }
+                else { newAvatarData = fd; avatar.setImageBitmap(fs); }
             }});
         }}, "avatar-prep").start();
     }
@@ -218,10 +274,16 @@ public final class EditProfileActivity extends Activity {
             if (!pr.equals(origPronouns)) prof.put("pronouns", pr);
             if (!bi.equals(origBio)) prof.put("bio", bi);
             if (prof.length() > 0) steps.add(new Object[]{"PATCH", "/users/@me/profile", prof});
+            JSONObject mem = new JSONObject();
             if (nick != null && nick.isEnabled() && !nick.getText().toString().trim().equals(origNick)) {
                 String n = nick.getText().toString().trim();
-                steps.add(new Object[]{"PATCH", "/guilds/" + guildId + "/members/@me", new JSONObject().put("nick", n.length() == 0 ? JSONObject.NULL : n)});
+                mem.put("nick", n.length() == 0 ? JSONObject.NULL : n);
             }
+            if (newGuildAvatar != null) mem.put("avatar", newGuildAvatar.isEmpty() ? JSONObject.NULL : newGuildAvatar);
+            if (gBio != null && !gBio.getText().toString().trim().equals(origGBio)) mem.put("bio", gBio.getText().toString().trim());
+            if (mem.length() > 0) steps.add(new Object[]{"PATCH", "/guilds/" + guildId + "/members/@me", mem});
+            if (gPronouns != null && !gPronouns.getText().toString().trim().equals(origGPronouns))
+                steps.add(new Object[]{"PATCH", "/guilds/" + guildId + "/profile/@me", new JSONObject().put("pronouns", gPronouns.getText().toString().trim())});
         } catch (Exception ignored) {}
         if (steps.isEmpty()) { finish(); return; }
         saving = true;

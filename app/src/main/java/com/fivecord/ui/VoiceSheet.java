@@ -29,7 +29,7 @@ import java.util.List;
 
 /**
  * Tapping a voice channel: a sheet like Discord's with who's in it and two big buttons,
- * Join Voice (locked: 5Cord has no voice yet) and Open Chat (the channel's text chat).
+ * Join Voice (or Join Stage) and Open Chat (the channel's text chat).
  */
 public final class VoiceSheet {
     private VoiceSheet() {}
@@ -83,14 +83,36 @@ public final class VoiceSheet {
             if (in.size() > 4) sb.append(" and ").append(in.size() - 4).append(" more");
             who.setText(sb + (in.size() == 1 ? " is in voice" : " are in voice"));
         }
+        String topic = g != null ? g.stageTopics.get(c.id) : null;
+        if (topic != null) {
+            TextView tp = new TextView(act);
+            tp.setText("Live: " + topic);
+            tp.setTag("stage_topic");
+            tp.setTextColor(Palette.get().success);
+            tp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            tp.setPadding(0, 0, 0, (int) (10 * d));
+            col.addView(tp, 2);
+        }
         col.addView(who);
 
-        View join = big(act, "Join Voice", R.drawable.mi_lock, Palette.get().success, 0xFFFFFFFF);
+        final com.fivecord.voice.Calls calls = com.fivecord.voice.Calls.get();
+        final boolean here = calls.active() && c.id.equals(calls.channelId());
+        boolean stage = c.type == Channel.GUILD_STAGE;
+        boolean allowed = c.myPerms == -1 || com.fivecord.util.Perms.has(c.myPerms, com.fivecord.util.Perms.CONNECT);
+        View join = big(act, here ? "Open call" : stage ? "Join Stage" : "Join Voice",
+                allowed ? R.drawable.mi_phone_in_talk : R.drawable.mi_lock, Palette.get().success, 0xFFFFFFFF);
         join.setTag("voice_join");
-        join.setAlpha(0.6f);
+        if (!allowed) join.setAlpha(0.6f);
         join.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Toast.makeText(act, "Voice isn't in 5Cord yet. It's on the roadmap.", Toast.LENGTH_SHORT).show();
+                if (here) { dlg.dismiss(); CallActivity.open(act); return; }
+                if (android.os.Build.VERSION.SDK_INT >= 23 && act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    // listen now; talking needs the mic permission (asked for here)
+                    act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 78);
+                    calls.setMuted(true);
+                }
+                if (calls.joinChannel(c)) { dlg.dismiss(); CallActivity.open(act); }
             }
         });
         col.addView(join);

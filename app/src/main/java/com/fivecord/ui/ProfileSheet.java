@@ -56,7 +56,11 @@ public final class ProfileSheet {
     public static volatile Dialog lastDialog;
     private View banner;
     private ImageView bannerImg;
-    private TextView pronouns, bio, since, mutual;
+    private TextView pronouns, bio, since;
+    private LinearLayout mutualBox;
+    private ImageView decoImg, effectImg;
+    private FrameLayout topFrame;
+    private ImageView avatarImg;
     private LinearLayout rolesBox, connections;
     private FlowLayout badges;
     private LinearLayout card;
@@ -80,9 +84,18 @@ public final class ProfileSheet {
     private void open() {
         dialog = new Dialog(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         ScrollView sv = new ScrollView(act);
+        // the card, with the profile effect (Nitro) drawn over it; touches go through the effect
+        FrameLayout frame = new FrameLayout(act);
+        sv.addView(frame);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(col);
+        frame.addView(col);
+        effectImg = new ImageView(act);
+        effectImg.setTag("profile_effect");
+        effectImg.setAdjustViewBounds(true);
+        effectImg.setScaleType(ImageView.ScaleType.FIT_START);
+        effectImg.setVisibility(View.GONE);
+        frame.addView(effectImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
         card = col;
 
         FrameLayout top = new FrameLayout(act);
@@ -93,7 +106,8 @@ public final class ProfileSheet {
         bannerImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         top.addView(bannerImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
         FrameLayout avWrap = new FrameLayout(act);
-        ImageView av = new ImageView(act);
+        final ImageView av = new ImageView(act);
+        avatarImg = av;
         av.setBackground(com.fivecord.util.Palette.drawable(R.drawable.guild_bg_selected));
         av.setPadding(dp(4), dp(4), dp(4), dp(4));
         avWrap.addView(av, new FrameLayout.LayoutParams(dp(88), dp(88)));
@@ -103,6 +117,16 @@ public final class ProfileSheet {
         alp.leftMargin = dp(16);
         alp.topMargin = dp(56);
         top.addView(avWrap, alp);
+        // avatar decoration: a frame 1.2x the picture (80dp -> 96dp), centred on it
+        decoImg = new ImageView(act);
+        decoImg.setTag("avatar_decoration");
+        decoImg.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(96), dp(96));
+        dlp.leftMargin = dp(12);
+        dlp.topMargin = dp(52);
+        top.addView(decoImg, dlp);
+        topFrame = top;
+        showDecoration(user.decoration);
         col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)));
         app.images.load(av, user.avatarOrDefault(256), dp(80), dp(80), true);
         boolean isMe = store.me != null && store.me.id.equals(user.id);
@@ -118,7 +142,8 @@ public final class ProfileSheet {
         if (mem != null) nick = mem.nick;
         body.addView(text(nick != null ? nick : user.displayName(), 22, com.fivecord.util.Palette.get().textBright, true));
         String handle = user.username + (user.discriminator != null && !"0".equals(user.discriminator) ? "#" + user.discriminator : "");
-        body.addView(text(handle + (user.bot ? "  [BOT]" : ""), 15, com.fivecord.util.Palette.get().subtle, false));
+        String fnick = User.friendNicks.get(user.id);
+        body.addView(text(handle + (user.bot ? "  [BOT]" : "") + (fnick != null && !isMe ? "  ·  you call them " + fnick : ""), 15, com.fivecord.util.Palette.get().subtle, false));
         // badges: 5Cord's own first, then Discord's once the profile loads
         badges = new FlowLayout(act);
         badges.setTag("profile_badges");
@@ -149,9 +174,10 @@ public final class ProfileSheet {
         rolesBox = new LinearLayout(act);
         rolesBox.setOrientation(LinearLayout.VERTICAL);
         body.addView(rolesBox);
-        mutual = text("", 14, com.fivecord.util.Palette.get().text, false);
-        mutual.setVisibility(View.GONE);
-        body.addView(mutual);
+        mutualBox = new LinearLayout(act);
+        mutualBox.setOrientation(LinearLayout.VERTICAL);
+        mutualBox.setTag("profile_mutuals");
+        body.addView(mutualBox);
         connections = new LinearLayout(act);
         connections.setOrientation(LinearLayout.VERTICAL);
         connections.setTag("profile_connections");
@@ -236,7 +262,7 @@ public final class ProfileSheet {
     }
 
     private void load() {
-        String path = "/users/" + user.id + "/profile?with_mutual_guilds=true&with_mutual_friends_count=false"
+        String path = "/users/" + user.id + "/profile?with_mutual_guilds=true&with_mutual_friends=true"
                 + (guildId != null ? "&guild_id=" + guildId : "");
         app.api.get(path, new Api.Callback() {
             @Override public void onResult(String body) {
@@ -257,6 +283,15 @@ public final class ProfileSheet {
                         app.images.load(bannerImg, User.cdn + "/banners/" + user.id + "/" + bannerHash + ".png?size=600", w, dp(100), false);
                     }
                     if (pr != null) { pronouns.setText(pr); pronouns.setVisibility(View.VISIBLE); }
+                    String gav = gm != null ? User.str(gm, "avatar") : null;
+                    if (gav != null && guildId != null)
+                        app.images.load(avatarImg, User.cdn + "/guilds/" + guildId + "/users/" + user.id + "/avatars/" + gav + ".png?size=256", dp(80), dp(80), true);
+                    String deco = User.decorationOf(gm);
+                    if (deco == null) deco = User.decorationOf(u);
+                    if (deco != null) showDecoration(deco);
+                    JSONObject eff = gmp != null && gmp.optJSONObject("profile_effect") != null ? gmp.optJSONObject("profile_effect")
+                            : up != null ? up.optJSONObject("profile_effect") : null;
+                    if (eff != null && User.str(eff, "id") != null) showEffect(eff.optString("id"));
                     showBadges(o.optJSONArray("badges"));
                     showBadges(o.optJSONArray("guild_badges"));
                     showConnections(o.optJSONArray("connected_accounts"));
@@ -277,22 +312,125 @@ public final class ProfileSheet {
                             showRoles(roles);
                         }
                     }
-                    JSONArray mg = o.optJSONArray("mutual_guilds");
-                    if (mg != null && mg.length() > 0 && !(store.me != null && store.me.id.equals(user.id))) {
-                        StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < mg.length(); i++) {
-                            Guild g = store.guild(mg.getJSONObject(i).optString("id"));
-                            if (g == null) continue;
-                            if (sb.length() > 0) sb.append(", ");
-                            sb.append(g.name);
-                        }
-                        mutual.setText(mg.length() + " mutual server" + (mg.length() == 1 ? "" : "s") + ": " + sb);
-                        mutual.setVisibility(View.VISIBLE);
-                    }
+                    if (!(store.me != null && store.me.id.equals(user.id))) showMutuals(o.optJSONArray("mutual_guilds"), o.optJSONArray("mutual_friends"));
                 } catch (Exception ignored) {}
             }
             @Override public void onError(ApiException e) {
                 if (dialog.isShowing()) bio.setText(e.status == 403 || e.status == 404 ? "Profile details are only visible if you share a server." : "Couldn't load profile (" + e.userMessage() + ")");
+            }
+        });
+    }
+
+    // ---- mutual servers and friends ------------------------------------------------------------
+
+    private void showMutuals(JSONArray mg, JSONArray mf) {
+        mutualBox.removeAllViews();
+        final List<Guild> guilds = new ArrayList<>();
+        if (mg != null) for (int i = 0; i < mg.length(); i++) {
+            JSONObject x = mg.optJSONObject(i);
+            Guild g = x != null ? store.guild(x.optString("id")) : null;
+            if (g != null) guilds.add(g);
+        }
+        final List<User> friends = new ArrayList<>();
+        if (mf != null) for (int i = 0; i < mf.length(); i++) {
+            User f = User.parse(mf.optJSONObject(i));
+            if (f != null) friends.add(f);
+        }
+        if (!guilds.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (Guild g : guilds) { if (names.length() > 0) names.append(", "); names.append(g.name); }
+            mutualRow(R.drawable.mi_group, guilds.size() + " mutual server" + (guilds.size() == 1 ? "" : "s"), names.toString(), "mutual_servers", new Runnable() {
+                @Override public void run() {
+                    BottomSheet sh = new BottomSheet(act).title("Mutual servers");
+                    for (Guild g : guilds) sh.add(R.drawable.mi_group, g.name);
+                    sh.show(new BottomSheet.OnPick() { @Override public void onPick(String label) {
+                        for (Guild g : guilds) if (g.name.equals(label)) {
+                            dialog.dismiss();
+                            act.startActivity(new Intent(act, MainActivity.class).putExtra(MainActivity.EXTRA_GUILD, g.id)
+                                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                            return;
+                        }
+                    }});
+                }
+            });
+        }
+        if (!friends.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (User f : friends) { if (names.length() > 0) names.append(", "); names.append(f.shownName()); }
+            mutualRow(R.drawable.mi_people, friends.size() + " mutual friend" + (friends.size() == 1 ? "" : "s"), names.toString(), "mutual_friends", new Runnable() {
+                @Override public void run() {
+                    BottomSheet sh = new BottomSheet(act).title("Mutual friends");
+                    for (User f : friends) sh.add(R.drawable.mi_account_circle, f.shownName());
+                    sh.show(new BottomSheet.OnPick() { @Override public void onPick(String label) {
+                        for (User f : friends) if (f.shownName().equals(label)) { dialog.dismiss(); show(act, f, null); return; }
+                    }});
+                }
+            });
+        }
+    }
+
+    private void mutualRow(int icon, String title, String names, String tag, final Runnable open) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(com.fivecord.util.Palette.drawable(R.drawable.embed_bg));
+        row.setTag(tag);
+        TextView t = text(title, 15, com.fivecord.util.Palette.get().textBright, true);
+        com.fivecord.util.Icons.left(t, icon, com.fivecord.util.Palette.get().textMuted, 18);
+        row.addView(t);
+        TextView n = text(names, 13, com.fivecord.util.Palette.get().textMuted, false);
+        n.setSingleLine(true);
+        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(n);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        mutualBox.addView(row, lp);
+    }
+
+    // ---- avatar decoration and profile effect (Nitro / Shop items, shown only) ----------------------
+
+    private void showDecoration(String asset) {
+        if (asset == null || !app.prefs.compactImages()) return;
+        decoImg.setVisibility(View.VISIBLE);
+        app.images.get(User.decorationUrl(asset, 240, false), dp(96), dp(96), bitmapInto(decoImg));
+    }
+
+    /** Profile effect configs (id -> still picture), fetched once per run. */
+    private static final java.util.Map<String, String> effectStills = new java.util.HashMap<>();
+    private static boolean effectsLoaded;
+
+    private void showEffect(final String id) {
+        if (!app.prefs.compactImages()) return;
+        if (effectsLoaded) { drawEffect(effectStills.get(id)); return; }
+        app.api.get("/user-profile-effects", new Api.Callback() {
+            @Override public void onResult(String body) {
+                try {
+                    JSONArray a = new JSONObject(body).optJSONArray("profile_effect_configs");
+                    for (int i = 0; a != null && i < a.length(); i++) {
+                        JSONObject c = a.getJSONObject(i);
+                        String still = User.str(c, "reducedMotionSrc");
+                        if (still == null) still = User.str(c, "staticFrameSrc");
+                        if (still == null) still = User.str(c, "thumbnailPreviewSrc");
+                        if (still != null) effectStills.put(c.optString("id"), still);
+                    }
+                    effectsLoaded = true;
+                } catch (Exception ignored) {}
+                if (dialog.isShowing()) drawEffect(effectStills.get(id));
+            }
+            @Override public void onError(ApiException e) {}
+        });
+    }
+
+    private void drawEffect(String url) {
+        if (url == null) return;
+        if (url.startsWith("/")) url = User.cdn + url;
+        final int w = act.getResources().getDisplayMetrics().widthPixels;
+        app.images.get(url, w, w * 2, new com.fivecord.util.ImageLoader.Got() {
+            @Override public void got(android.graphics.Bitmap b) {
+                if (b == null) return;
+                effectImg.setImageBitmap(b);
+                effectImg.setVisibility(View.VISIBLE);
             }
         });
     }
@@ -441,10 +579,12 @@ public final class ProfileSheet {
         if (rt == 0) sh.add(R.drawable.mi_person_add, "Add friend");
         if (rt == Store.Relationship.INCOMING) { sh.add(R.drawable.mi_check, "Accept friend request"); sh.add(R.drawable.mi_close, "Ignore friend request"); }
         if (rt == Store.Relationship.OUTGOING) sh.add(R.drawable.mi_close, "Cancel friend request");
+        if (rt == Store.Relationship.FRIEND) sh.add(R.drawable.mi_badge, "Friend nickname");
         if (rt == Store.Relationship.FRIEND) sh.add(R.drawable.mi_close, "Remove friend");
         if (rt == Store.Relationship.BLOCKED) sh.add(R.drawable.mi_block, "Unblock");
         else sh.add(R.drawable.mi_block, "Block");
         sh.add(R.drawable.mi_content_copy, "Copy username");
+        if (store.openChannelId != null) sh.add(R.drawable.mi_smart_button, "Apps");
         final Guild mg = guildId != null ? store.guild(guildId) : null;
         final List<String> mod = new ArrayList<>();
         if (mg != null && Moderation.above(store, mg, user.id, theirRoles)) Moderation.addActions(store, mg, user.id, mod);
@@ -458,6 +598,7 @@ public final class ProfileSheet {
                             Toast.makeText(act, rt == Store.Relationship.INCOMING ? "You're now friends" : "Friend request sent", Toast.LENGTH_SHORT).show();
                         }}, null);
                         break;
+                    case "Friend nickname": FriendsActivity.editNickname(act, user); break;
                     case "Ignore friend request": FriendsActivity.removeRel(act, user.id, "Request ignored"); break;
                     case "Cancel friend request": FriendsActivity.removeRel(act, user.id, "Request cancelled"); break;
                     case "Remove friend":
@@ -470,6 +611,11 @@ public final class ProfileSheet {
                         break;
                     case "Unblock": FriendsActivity.removeRel(act, user.id, "Unblocked"); break;
                     case "Copy username": Actions.copy(act, "Username", user.username); break;
+                    case "Apps": {
+                        Channel oc = store.channel(store.openChannelId);
+                        SlashCommands.apps(act, SlashCommands.USER_CMD, oc != null ? oc.guildId : guildId, store.openChannelId, user.id);
+                        break;
+                    }
                     default:
                 }
             }

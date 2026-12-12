@@ -190,6 +190,27 @@ public final class App extends Application {
 
     public void login(String token) { login(token, null); }
 
+    /**
+     * Discord handed out a new token for this account (after a password or two-factor change,
+     * the old one stops working): keep everything, just use and save the new one and reconnect.
+     */
+    public void replaceToken(String token) {
+        if (token == null || token.isEmpty() || token.equals(prefs.token())) return;
+        String old = prefs.token();
+        prefs.setToken(token);
+        api.setToken(token);
+        JSONArray out = new JSONArray();
+        for (JSONObject a : accounts()) {
+            if (old != null && old.equals(a.optString("token"))) {
+                try { a.put("token", token); } catch (Exception ignored) {}
+            }
+            out.put(a);
+        }
+        prefs.setAccounts(out);
+        gateway.disconnect();
+        connectIfLoggedIn();
+    }
+
     // ---- accounts -------------------------------------------------------------------
 
     /** Saved accounts, current one first is not guaranteed: order of adding. */

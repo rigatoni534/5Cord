@@ -1642,7 +1642,9 @@ public final class ChatActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_FIND && res == RESULT_OK && data != null && data.getStringExtra(SearchActivity.RESULT_MESSAGE) != null) {
+        if (req == SlashCommands.REQ_COMMAND_FILE) {
+            if (res == RESULT_OK && data != null) SlashCommands.onFilePicked(this, data.getData());
+        } else if (req == REQ_FIND && res == RESULT_OK && data != null && data.getStringExtra(SearchActivity.RESULT_MESSAGE) != null) {
             jumpTo(data.getStringExtra(SearchActivity.RESULT_MESSAGE));
         } else if (req == REQ_PICK && res == RESULT_OK && data != null) {
             List<Uri> uris = new ArrayList<>();
@@ -1924,6 +1926,7 @@ public final class ChatActivity extends Activity {
         if (m.editedTimestamp != null) sheet.add(R.drawable.mi_history, "Edit history");
         sheet.add(R.drawable.mi_screenshot, "Screenshot");
         if (app.prefs.copyIds()) sheet.add(R.drawable.mi_content_copy, "Copy message ID");
+        if (canSend && !m.isSystem()) sheet.add(R.drawable.mi_smart_button, "Apps");
         if (mine && !m.isSystem()) sheet.add(R.drawable.mi_edit, "Edit");
         if (mine || moderate) sheet.add(R.drawable.mi_delete, "Delete");
         sheet.show(new BottomSheet.OnPick() {
@@ -1962,6 +1965,7 @@ public final class ChatActivity extends Activity {
                 else if (a.equals("Remind me") || a.startsWith("Reminder: ")) remindMenu(m, reminder != null);
                 else if (a.equals("Translate")) Actions.translate(ChatActivity.this, m.content);
                 else if (a.equals("Edit history")) showEditHistory(m);
+                else if (a.equals("Apps")) SlashCommands.apps(ChatActivity.this, SlashCommands.MESSAGE_CMD, guildId, channelId, m.id);
             }
         });
     }
@@ -2054,6 +2058,13 @@ public final class ChatActivity extends Activity {
             MenuItem call = m.add(0, MENU_CALL, 0, here ? "Open call" : join ? "Join call" : "Start voice call");
             call.setIcon(com.fivecord.util.Icons.get(this, R.drawable.mi_call,
                     here || join ? 0xFF3BA55D : com.fivecord.util.Palette.get().appBarText, 24));
+            call.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        } else if (c != null && c.isVoice()) {
+            com.fivecord.voice.Calls k = com.fivecord.voice.Calls.get();
+            boolean here = k.active() && channelId.equals(k.channelId());
+            MenuItem call = m.add(0, MENU_CALL, 0, here ? "Open call" : c.type == Channel.GUILD_STAGE ? "Join stage" : "Join voice");
+            call.setIcon(com.fivecord.util.Icons.get(this, R.drawable.mi_phone_in_talk,
+                    here ? 0xFF3BA55D : com.fivecord.util.Palette.get().appBarText, 24));
             call.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
         if (c != null && c.isText()) m.add(0, MENU_THREADS, 0, "Threads");
@@ -2220,6 +2231,8 @@ public final class ChatActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_CALL_MIC);
             return;
         }
+        Channel vc = store.channel(channelId);
+        if (vc != null && vc.isVoice()) { if (k.joinChannel(vc)) CallActivity.open(this); return; }
         if (k.start(channelId)) CallActivity.open(this);
     }
 

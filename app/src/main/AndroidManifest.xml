@@ -109,6 +109,8 @@
         <activity android:name=".ui.MembersActivity" />
         <activity android:name=".ui.ServerActivity" />
         <activity android:name=".ui.AdminActivity" />
+        <activity android:name=".ui.AccountActivity" />
+        <activity android:name=".ui.QrLoginActivity" />
         <activity android:name=".ui.ThreadsActivity" />
         <activity android:name=".ui.FriendsActivity" />
         <activity
@@ -178,5 +180,12 @@
             android:exported="false"
             android:grantUriPermissions="true" />
         <receiver android:name=".Reminders$Receiver" android:exported="false" />
+        <receiver android:name=".service.NotifyActions" android:exported="false" />
+        <activity
+            android:name=".ui.QuickReplyActivity"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateVisible|adjustResize" />
     </application>
 </manifest>

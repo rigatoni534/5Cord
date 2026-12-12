@@ -516,13 +516,18 @@ public final class Components {
     }
 
     /** POSTs an interaction (multipart with payload_json, as Discord's own clients do). */
-    static void send(final Activity act, JSONObject p, String applicationId, String channelId, final View busy) throws Exception {
+    static String send(final Activity act, JSONObject p, String applicationId, String channelId, final View busy) throws Exception {
+        return send(act, p, applicationId, channelId, busy, new ArrayList<Api.Part>());
+    }
+
+    /** Sends an interaction (with files for attachment options); returns its nonce, or null if not sent. */
+    static String send(final Activity act, JSONObject p, String applicationId, String channelId, final View busy, List<Api.Part> parts) throws Exception {
         App app = App.get(act);
         String session = app.gateway.sessionId();
         if (session == null && App.gatewayDisabledForTests) session = "test-session";
         if (session == null) {
             Toast.makeText(act, "Still connecting, try again in a moment", Toast.LENGTH_SHORT).show();
-            return;
+            return null;
         }
         Channel ch = app.store.channel(channelId);
         final String nonce = Snowflake.now();
@@ -537,13 +542,15 @@ public final class Components {
             pending.put(nonce, busy);
             main.postDelayed(new Runnable() { @Override public void run() { done(nonce); } }, 15000);
         }
-        app.api.upload("/interactions", p, new ArrayList<Api.Part>(), new Api.Callback() {
+        final boolean quiet = p.optInt("type") == 4;   // autocomplete: failures just show no suggestions
+        app.api.upload("/interactions", p, parts, new Api.Callback() {
             @Override public void onResult(String body) {}
             @Override public void onError(ApiException e) {
                 done(nonce);
-                Toast.makeText(act, "That didn't work: " + e.userMessage(), Toast.LENGTH_LONG).show();
+                if (!quiet) Toast.makeText(act, "That didn't work: " + e.userMessage(), Toast.LENGTH_LONG).show();
             }
         });
+        return nonce;
     }
 
     private static void done(String nonce) {
@@ -560,6 +567,8 @@ public final class Components {
             if (act != null && mine) Toast.makeText(act, "This interaction failed", Toast.LENGTH_SHORT).show();
         } else if ("INTERACTION_SUCCESS".equals(event)) {
             if (nonce != null) done(nonce);
+        } else if ("APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE".equals(event)) {
+            SlashCommands.onAutocomplete(d);
         } else if ("INTERACTION_MODAL_CREATE".equals(event)) {
             if (nonce != null) done(nonce);
             if (act != null) modal(act, d);

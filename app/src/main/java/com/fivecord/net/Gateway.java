@@ -486,6 +486,9 @@ public final class Gateway {
 
     // ---- dispatch events --------------------------------------------------
 
+    /** Tests: feed an event as if it came from the gateway (the gateway itself is off in tests). */
+    public void dispatchForTests(String t, JSONObject d) { dispatch(t, d); }
+
     private void dispatch(String t, JSONObject d) {
         switch (t) {
             case "READY": onReady(d); break;
@@ -768,7 +771,8 @@ public final class Gateway {
                 if (!st.isEmpty()) main.post(new Runnable() { @Override public void run() { store.presencesLoaded(st, acts); } });
                 break;
             }
-            case "INTERACTION_SUCCESS": case "INTERACTION_FAILURE": case "INTERACTION_MODAL_CREATE": {
+            case "INTERACTION_SUCCESS": case "INTERACTION_FAILURE": case "INTERACTION_MODAL_CREATE":
+            case "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE": {
                 final String ev = t;
                 final JSONObject dd = d;
                 main.post(new Runnable() { @Override public void run() { store.interaction(ev, dd); } });
@@ -778,16 +782,29 @@ public final class Gateway {
                 final String gid = User.str(d, "guild_id");
                 final com.fivecord.model.Guild.Voice v = com.fivecord.model.Guild.Voice.parse(d);
                 if (gid != null && v != null) main.post(new Runnable() { @Override public void run() { store.voiceState(gid, v); } });
-                if (gid == null) {           // DM call
-                    final JSONObject vd = d;
-                    main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceState(vd); } });
-                }
+                final JSONObject vd = d;     // DM calls, and server voice channels we may be in
+                main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceState(vd); } });
                 break;
             }
             case "VOICE_SERVER_UPDATE": {
-                if (User.str(d, "guild_id") != null && User.str(d, "channel_id") == null) break;  // servers: not yet
                 final JSONObject vd = d;
                 main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onVoiceServer(vd); } });
+                break;
+            }
+            case "STAGE_INSTANCE_CREATE": case "STAGE_INSTANCE_UPDATE": case "STAGE_INSTANCE_DELETE": {
+                final String gid = User.str(d, "guild_id"), cid = User.str(d, "channel_id"), topic = d.optString("topic");
+                final boolean gone = "STAGE_INSTANCE_DELETE".equals(t);
+                if (gid != null && cid != null) main.post(new Runnable() { @Override public void run() {
+                    com.fivecord.model.Guild g = store.guild(gid);
+                    if (g == null) return;
+                    if (gone) g.stageTopics.remove(cid); else g.stageTopics.put(cid, topic);
+                    store.channelsChanged(gid);
+                }});
+                break;
+            }
+            case "VOICE_CHANNEL_EFFECT_SEND": {
+                final JSONObject ed = d;
+                main.post(new Runnable() { @Override public void run() { com.fivecord.voice.Calls.get().onEffect(ed); } });
                 break;
             }
             case "STREAM_CREATE": case "STREAM_UPDATE": case "STREAM_SERVER_UPDATE": case "STREAM_DELETE": {

@@ -72,6 +72,10 @@ public final class Calls {
 
     private State state = State.IDLE;
     private String channelId, peerId;
+    /** Server voice and stage channels: their server (null in DM calls). */
+    private String guildId;
+    /** Stage: I'm in the audience / my hand is up. Server-muted by a moderator. */
+    private boolean suppressed, handRaised, serverMuted;
     private boolean muted, deafened, speaker;
     private boolean wantRing, rang;
     private String sessionId, voiceToken, endpoint;
@@ -119,21 +123,68 @@ public final class Calls {
     public String endReason() { return endReason; }
 
     public boolean isGroup() {
+        if (guildId != null) return true;
         Channel c = channelId == null ? null : App.get().store.channel(channelId);
         return c != null && c.type == Channel.GROUP_DM;
     }
 
-    /** Everyone else in this call right now, in join order. */
+    /** In a server voice or stage channel (not a DM call). */
+    public String guildId() { return guildId; }
+
+    public boolean isStage() {
+        Channel c = channelId == null || guildId == null ? null : App.get().store.channel(channelId);
+        return c != null && c.type == Channel.GUILD_STAGE;
+    }
+
+    public boolean suppressed() { return suppressed; }
+    public boolean handRaised() { return handRaised; }
+    public boolean serverMuted() { return serverMuted; }
+
+    /** Everyone else in this call right now, in join order (on a stage: the speakers). */
     public List<String> participants() {
         List<String> out = new ArrayList<>();
         if (channelId == null) return out;
         String me = myId();
-        for (String u : inVoice(channelId)) if (!u.equals(me)) out.add(u);
+        boolean stage = isStage();
+        for (String u : inVoice(channelId)) {
+            if (u.equals(me)) continue;
+            if (stage) { com.fivecord.model.Guild.Voice v = guildVoice(u); if (v != null && v.suppress) continue; }
+            out.add(u);
+        }
         return out;
+    }
+
+    /** Stage: listeners (not me), hands raised first. */
+    public List<String> audience() {
+        List<String> up = new ArrayList<>(), rest = new ArrayList<>();
+        if (!isStage()) return up;
+        String me = myId();
+        for (String u : inVoice(channelId)) {
+            com.fivecord.model.Guild.Voice v = guildVoice(u);
+            if (u.equals(me) || v == null || !v.suppress) continue;
+            (v.requestToSpeak != null ? up : rest).add(u);
+        }
+        up.addAll(rest);
+        return up;
+    }
+
+    /** Stage: whether this listener has their hand up. */
+    public boolean handUp(String userId) {
+        com.fivecord.model.Guild.Voice v = guildVoice(userId);
+        return v != null && v.requestToSpeak != null;
+    }
+
+    private com.fivecord.model.Guild.Voice guildVoice(String userId) {
+        com.fivecord.model.Guild g = guildId == null ? null : App.get().store.guild(guildId);
+        return g == null ? null : g.voice.get(userId);
     }
 
     public int flags(String userId) {
         Integer f = userFlags.get(userId);
+        if (f == null && guildId != null) {
+            com.fivecord.model.Guild.Voice v = guildVoice(userId);
+            if (v != null) return (v.video ? F_VIDEO : 0) | (v.stream ? F_STREAM : 0) | (v.mute || v.suppress ? F_MUTE : 0) | (v.deaf ? F_DEAF : 0);
+        }
         return f == null ? 0 : f;
     }
 
@@ -147,20 +198,34 @@ public final class Calls {
     /** The DM's other person, or the group's name (or its members). */
     public String title() {
         Channel c = channelId == null ? null : App.get().store.channel(channelId);
+        if (guildId != null) return c != null && c.name != null ? c.name : "Voice";
         if (c != null && c.type == Channel.GROUP_DM) return c.title();
         User u = peerId == null ? null : App.get().store.knownUser(peerId);
         return u != null ? u.displayName() : c != null ? c.title() : "Call";
     }
 
     public String nameOf(String userId) {
-        User u = App.get().store.knownUser(userId);
-        return u != null ? u.displayName() : "Someone";
+        com.fivecord.Store store = App.get().store;
+        User u = store.knownUser(userId);
+        if (guildId != null) {
+            com.fivecord.Store.Member m = store.member(guildId, userId);
+            if (m != null && m.nick != null) return m.nick;
+            com.fivecord.model.Guild.Voice v = guildVoice(userId);
+            if (v != null && v.nick != null) return v.nick;
+            if (u == null && v != null) u = v.user;
+        }
+        return u != null ? u.shownName() : "Someone";
     }
 
     /** "In call with A, B, 2 more • 3:07" / "In call in Weekend plans • 0:42" for the banner. */
     public String bannerText() {
         if (state == State.INCOMING) return "Incoming call · " + title();
         Channel c = App.get().store.channel(channelId);
+        if (guildId != null) {
+            com.fivecord.model.Guild g = App.get().store.guild(guildId);
+            return (isStage() ? "On stage in " : "In voice in ") + title() + (g != null ? " (" + g.name + ")" : "") + " • "
+                    + (state == State.CONNECTED ? elapsed() : "Connecting");
+        }
         List<String> ps = participants();
         String who;
         if (c != null && c.type == Channel.GROUP_DM && c.name != null) {
@@ -234,6 +299,14 @@ public final class Calls {
     public void removeVideoListener(VideoListener l) { videoListeners.remove(l); }
 
     public Set<String> inVoice(String cid) {
+        Channel c = cid == null ? null : App.get().store.channel(cid);
+        if (c != null && c.guildId != null) {
+            // server channels: the store keeps everyone's voice state from GUILD_CREATE on
+            Set<String> out = new LinkedHashSet<>();
+            com.fivecord.model.Guild g = App.get().store.guild(c.guildId);
+            if (g != null) for (com.fivecord.model.Guild.Voice v : g.voiceIn(cid)) out.add(v.userId);
+            return out;
+        }
         Set<String> s = dmVoice.get(cid);
         return s == null ? new HashSet<String>() : s;
     }
@@ -257,6 +330,10 @@ public final class Calls {
             }
             case CONNECTED: {
                 if (connStatus != null) return connStatus;
+                if (isStage()) {
+                    int a = audience().size();
+                    return (suppressed ? handRaised ? "Hand raised · " : "Listening · " : "Speaker · ") + a + " listening · " + elapsed();
+                }
                 return elapsed();
             }
             default: return "";
@@ -312,6 +389,147 @@ public final class Calls {
         return true;
     }
 
+    /**
+     * Join a server voice or stage channel (the Join button). Leaves any other call first.
+     * Returns false (with a toast) if it can't.
+     */
+    public boolean joinChannel(Channel c) {
+        if (c == null || c.guildId == null || !c.isVoice() || !ready()) return false;
+        if (c.myPerms != -1 && !com.fivecord.util.Perms.has(c.myPerms, com.fivecord.util.Perms.CONNECT)) {
+            toast("You don't have permission to join this channel");
+            return false;
+        }
+        if (active() && c.id.equals(channelId) && state != State.INCOMING) return true;
+        if (active()) hangUp();
+        stopRinging();
+        begin(c.id);
+        guildId = c.guildId;
+        peerId = null;
+        // a stage puts you in the audience; without Speak you can only listen
+        if (c.myPerms != -1 && !com.fivecord.util.Perms.has(c.myPerms, com.fivecord.util.Perms.SPEAK)) muted = true;
+        wantRing = false;
+        join();
+        changed();
+        return true;
+    }
+
+    /** Stage: raise or lower your hand (ask the moderators to let you speak). */
+    public void raiseHand(boolean up) {
+        if (guildId == null || !isStage()) return;
+        try {
+            JSONObject b = new JSONObject().put("channel_id", channelId)
+                    .put("request_to_speak_timestamp", up ? isoNow() : JSONObject.NULL);
+            handRaised = up;
+            App.get().api.patch("/guilds/" + guildId + "/voice-states/@me", b, toastOnError(up ? "Couldn't raise your hand" : "Couldn't lower your hand"));
+        } catch (Exception ignored) {}
+        changed();
+    }
+
+    /** Stage: become a speaker (moderators) or go back to the audience. */
+    public void setStageSpeaker(String userId, boolean speak) {
+        if (guildId == null || !isStage()) return;
+        try {
+            JSONObject b = new JSONObject().put("channel_id", channelId).put("suppress", !speak);
+            boolean me = userId == null || userId.equals(myId());
+            if (me && speak) b.put("request_to_speak_timestamp", JSONObject.NULL);
+            App.get().api.patch("/guilds/" + guildId + "/voice-states/" + (me ? "@me" : userId), b,
+                    toastOnError(speak ? "Couldn't make them a speaker" : "Couldn't move to the audience"));
+        } catch (Exception ignored) {}
+    }
+
+    /** Stage moderator: may let people speak (Mute Members in this channel). */
+    public boolean stageModerator() {
+        Channel c = channelId == null ? null : App.get().store.channel(channelId);
+        return c != null && (c.myPerms == -1 || com.fivecord.util.Perms.has(c.myPerms, com.fivecord.util.Perms.MUTE_MEMBERS));
+    }
+
+    private static String isoNow() {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date());
+    }
+
+    private Api.Callback toastOnError(final String what) {
+        return new Api.Callback() {
+            @Override public void onResult(String body) {}
+            @Override public void onError(ApiException e) { toast(what + ": " + e.userMessage()); }
+        };
+    }
+
+    // ---- soundboard ------------------------------------------------------------------
+
+    /** Play a soundboard sound for everyone in this call (the button; Discord enforces the cooldown). */
+    public void sendSound(final String soundId, String sourceGuildId, final double volume) {
+        if (!active() || state == State.INCOMING || soundId == null) return;
+        if (suppressed || serverMuted) { toast("You can't use the soundboard while you can't speak"); return; }
+        try {
+            JSONObject b = new JSONObject().put("sound_id", soundId);
+            if (sourceGuildId != null) b.put("source_guild_id", sourceGuildId);
+            App.get().api.post("/channels/" + channelId + "/send-soundboard-sound", b, new Api.Callback() {
+                @Override public void onResult(String body) { playSound(soundId, volume); }
+                @Override public void onError(ApiException e) { toast("Couldn't play the sound: " + e.userMessage()); }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    /** Test hooks: the last sound asked for on this phone, and how many actually started playing. */
+    public static volatile String lastSoundPlayed;
+    public static volatile int soundsPlayed;
+
+    /** VOICE_CHANNEL_EFFECT_SEND: someone in this call played a sound (or sent an emoji). */
+    public void onEffect(JSONObject d) {
+        if (!active() || state == State.INCOMING || deafened) return;
+        String cid = User.str(d, "channel_id"), uid = User.str(d, "user_id"), sid = User.str(d, "sound_id");
+        if (cid == null || !cid.equals(channelId) || sid == null || uid == null || uid.equals(myId())) return;
+        playSound(sid, d.optDouble("sound_volume", 1.0));
+    }
+
+    /** Fetch the sound through our TLS stack (cached) and play it on the call's audio stream. */
+    private void playSound(final String soundId, final double volume) {
+        lastSoundPlayed = soundId;
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                java.io.File f = new java.io.File(ctx.getCacheDir(), "sound_" + soundId.replaceAll("[^0-9a-zA-Z]", ""));
+                if (!f.exists() || f.length() == 0) {
+                    okhttp3.Response r = com.fivecord.net.Http.client(ctx).newCall(new okhttp3.Request.Builder()
+                            .url(User.cdn + "/soundboard-sounds/" + soundId).build()).execute();
+                    if (!r.isSuccessful() || r.body() == null) { r.close(); return; }
+                    java.io.File tmp = new java.io.File(f.getPath() + ".part");
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+                    out.write(r.body().bytes());
+                    out.close();
+                    r.close();
+                    if (!tmp.renameTo(f)) return;
+                }
+                final String path = f.getPath();
+                if (com.fivecord.ui.AudioPlayer.isOgg(f)) {
+                    // Ogg Opus: MediaPlayer can't open it before Android 10; decode it ourselves
+                    if (!active() || deafened) return;
+                    float v = (float) Math.max(0, Math.min(1, volume));
+                    soundsPlayed++;
+                    com.fivecord.ui.AudioPlayer.playClip(f, AudioManager.STREAM_VOICE_CALL, v);
+                    return;
+                }
+                main.post(new Runnable() { @Override public void run() {
+                    if (!active() || deafened) return;
+                    try {
+                        final android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                        mp.setAudioStreamType(AudioManager.STREAM_VOICE_CALL);
+                        mp.setDataSource(path);
+                        float v = (float) Math.max(0, Math.min(1, volume));
+                        mp.setVolume(v, v);
+                        mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                            @Override public void onCompletion(android.media.MediaPlayer m) { m.release(); }
+                        });
+                        mp.prepare();
+                        mp.start();
+                        soundsPlayed++;
+                    } catch (Exception e) { Log.w(TAG, "sound", e); }
+                }});
+            } catch (Exception e) { Log.w(TAG, "sound download", e); }
+        }}, "soundboard").start();
+    }
+
     public void accept() {
         if (state == State.INCOMING) start(channelId);
     }
@@ -328,7 +546,7 @@ public final class Calls {
         if (!active()) return;
         if (state == State.INCOMING) { decline(); return; }
         stopWatching();
-        App.get().gateway.voiceState(null, null, muted, deafened);
+        App.get().gateway.voiceState(guildId, null, muted, deafened);
         // If they never picked up, stop their phones ringing too.
         if (rang) {
             Set<String> r = dmRinging.get(channelId);
@@ -345,25 +563,35 @@ public final class Calls {
     }
 
     public void setMuted(boolean m) {
+        if (!m && (suppressed || serverMuted)) {
+            toast(suppressed ? "You're in the audience. Raise your hand to speak." : "A moderator muted you here");
+            return;
+        }
         muted = m;
         if (!m && deafened) {              // unmuting while deafened undeafens too, as on Discord
             deafened = false;
             synchronized (lock) { if (audio != null) audio.setDeafened(false); }
         }
-        synchronized (lock) { if (audio != null) audio.setMuted(m); }
+        applyMic();
         if (state != State.IDLE && state != State.INCOMING) sendVoiceState();
         changed();
     }
 
+    /** The mic is off when muted, deafened, in a stage's audience or muted by a moderator. */
+    private void applyMic() {
+        synchronized (lock) { if (audio != null) audio.setMuted(muted || deafened || suppressed || serverMuted); }
+    }
+
     private void sendVoiceState() {
-        App.get().gateway.voiceState(null, channelId, muted || deafened, deafened, cameraLive);
+        App.get().gateway.voiceState(guildId, channelId, muted || deafened, deafened, cameraLive);
     }
 
     public void setDeafened(boolean d) {
         deafened = d;
         synchronized (lock) {
-            if (audio != null) { audio.setDeafened(d); audio.setMuted(d || muted); }
+            if (audio != null) audio.setDeafened(d);
         }
+        applyMic();
         if (state != State.IDLE && state != State.INCOMING) sendVoiceState();
         changed();
     }
@@ -480,7 +708,7 @@ public final class Calls {
         if (userId.equals(watchUser)) return;
         stopWatching();
         watchUser = userId;
-        watchKey = "call:" + channelId + ":" + userId;
+        watchKey = guildId != null ? "guild:" + guildId + ":" + channelId + ":" + userId : "call:" + channelId + ":" + userId;
         streamStatus = "Joining " + nameOf(userId) + "'s screen…";
         streamShowing = streamPaused = false;
         App.get().gateway.streamWatch(watchKey, true);
@@ -657,7 +885,17 @@ public final class Calls {
             s.add(uid);
         }
         String me = myId();
-        if (uid.equals(me)) {
+        if (uid.equals(me) && guildId != null && cid != null && cid.equals(channelId)) {
+            boolean wasSuppressed = suppressed;
+            suppressed = d.optBoolean("suppress", false);
+            serverMuted = d.optBoolean("mute", false);
+            handRaised = User.str(d, "request_to_speak_timestamp") != null;
+            if (wasSuppressed && !suppressed && isStage()) toast("You're a speaker now");
+            applyMic();
+        }
+        String evGuild = User.str(d, "guild_id");
+        boolean otherPlace = cid == null && (evGuild == null ? guildId != null : !evGuild.equals(guildId));
+        if (uid.equals(me) && !otherPlace) {
             String sid = User.str(d, "session_id");
             String gw = App.get().gateway.sessionId();
             boolean mine = sid != null && (gw == null || sid.equals(gw));
@@ -680,7 +918,8 @@ public final class Calls {
     public void onVoiceServer(JSONObject d) {
         String cid = User.str(d, "channel_id");
         if (cid == null) cid = User.str(d, "guild_id");
-        if (!active() || state == State.INCOMING || cid == null || !cid.equals(channelId)) return;
+        String want = guildId != null ? guildId : channelId;
+        if (!active() || state == State.INCOMING || cid == null || !cid.equals(want)) return;
         String ep = User.str(d, "endpoint");
         String tok = User.str(d, "token");
         if (ep == null) return;                         // server still being allocated
@@ -740,6 +979,8 @@ public final class Calls {
 
     private void begin(String cid) {
         channelId = cid;
+        guildId = null;
+        suppressed = handRaised = serverMuted = false;
         peerId = isGroup() ? null : peerOf(cid);
         speaker = App.get().prefs.callSpeaker();
         state = State.CONNECTING;
@@ -795,6 +1036,7 @@ public final class Calls {
     private void incoming(String cid) {
         if (!VoiceNative.load()) return;
         channelId = cid;
+        guildId = null;
         peerId = isGroup() ? null : peerOf(cid);
         state = State.INCOMING;
         endReason = null;
@@ -815,6 +1057,11 @@ public final class Calls {
     /** Someone else is here (connected) or everyone else left (back to waiting). */
     private void updateConnected() {
         if (media == 0 || (state != State.OUTGOING && state != State.CONNECTED)) return;
+        if (guildId != null) {                      // a channel: you're in as soon as you're connected
+            state = State.CONNECTED;
+            if (talkingSince == 0) talkingSince = System.currentTimeMillis();
+            return;
+        }
         boolean others = !participants().isEmpty();
         if (others && state == State.OUTGOING) {
             state = State.CONNECTED;
@@ -830,7 +1077,8 @@ public final class Calls {
         App app = App.get();
         final int micRate = AudioIO.pickMicRate();
         final VoiceConnection[] self = new VoiceConnection[1];
-        self[0] = new VoiceConnection(ctx, endpoint, channelId, Long.parseLong(channelId), myId(),
+        // server id: the guild for channels, the DM channel for calls; the E2EE group is always the channel
+        self[0] = new VoiceConnection(ctx, endpoint, guildId != null ? guildId : channelId, Long.parseLong(channelId), myId(),
                 sessionId, voiceToken, micRate, false, new VoiceConnection.Listener() {
             @Override public void onVideo(final String uid, final int[] ssrcs) {
                 main.post(new Runnable() { @Override public void run() {
@@ -862,7 +1110,7 @@ public final class Calls {
                     conn = null;
                     if (active()) {
                         toast(reason);
-                        App.get().gateway.voiceState(null, null, muted, deafened);
+                        App.get().gateway.voiceState(guildId, null, muted, deafened);
                         end(reason);
                     }
                 }});
@@ -878,7 +1126,7 @@ public final class Calls {
             if (conn != c || c.isClosed()) return;
             media = m;
             audio = new AudioIO(ctx, m, rate, c);
-            audio.setMuted(muted || deafened);
+            audio.setMuted(muted || deafened || suppressed || serverMuted);
             audio.setDeafened(deafened);
             audio.setNoiseSuppression(App.get().prefs.noiseSuppression());
             audio.start(speaker);
