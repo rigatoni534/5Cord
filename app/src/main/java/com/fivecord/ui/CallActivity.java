@@ -156,6 +156,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         status.setGravity(Gravity.START);
         status.setTag("call_status");
         status.setSingleLine(true);
+        status.setEllipsize(TextUtils.TruncateAt.END);
         names.addView(status);
         top.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         secure = text(12, p.textMuted, false);

@@ -18,7 +18,7 @@ Everything on the roadmap is done: 5Cord now does what Discord's own apps do, ap
 - **QR code login.** On the login screen, **Log in with QR code** shows a code to scan with Discord on a phone where you're already logged in. No password typed on the S4.
 - **Account settings.** **Settings → Account → Email, password & two-factor**: change your email or password; turn the authenticator app on or off (with a QR code and the key to type in) and view your backup codes; manage **Connections** (show or hide them, remove them), **Authorized apps** and **Devices** (log out any of them, or all); and **Data & privacy** (Discord's data-use settings, and request a copy of your data). You can also disable or delete your account there. When Discord asks to check it's you, 5Cord asks for your authenticator code, a backup code or your password.
 - Fixed: Discord's "check it's you" answer could log 5Cord out.
-- Fixed: on stages, the buttons under the call could be cut off on small screens.
+- Fixed: on stages, the buttons and the status line under the title could be cut off on small screens.
 - Fixed: "1 minutes ago" and the like now read "1 minute ago".
 
 ## 3.11.0
