@@ -84,7 +84,7 @@
             android:parentActivityName=".ui.MainActivity"
             android:theme="@style/Theme.Twelve"
             android:windowSoftInputMode="adjustResize|stateHidden" />
-        <activity android:name=".ui.SettingsActivity" />
+        <activity android:name=".ui.SettingsActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".ui.MentionsActivity" />
         <activity android:name=".ui.MessageRequestsActivity" />
         <activity android:name=".ui.SavedActivity" />
