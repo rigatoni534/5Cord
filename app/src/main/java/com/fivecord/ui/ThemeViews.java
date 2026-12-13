@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Canvas;
@@ -236,7 +236,7 @@ final class ThemeViews {
 
         android.widget.ScrollView sv = new android.widget.ScrollView(act);
         sv.addView(col);
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle(title).setView(sv)
+        M3Dialog.Builder b = new M3Dialog.Builder(act).setTitle(title).setView(sv)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Use color", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface di, int w) { done.picked(color[0]); }
@@ -248,5 +248,5 @@ final class ThemeViews {
     }
 
     /** For tests. */
-    static volatile AlertDialog lastPicker;
+    static volatile M3Dialog lastPicker;
 }

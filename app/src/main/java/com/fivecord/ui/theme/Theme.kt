@@ -64,6 +64,12 @@ data class ThemeSettings(
     val amoled: Boolean = false,
     /** 0 = standard, 0.5 = medium, 1 = high contrast. */
     val contrast: Float = 0f,
+    /** Liquid glass: bars, cards and rows bend and blur colorful shapes behind them (Pastaboard's look). */
+    val glass: Boolean = false,
+    /** 0 = frosted and tinted, 1 = nearly clear. */
+    val glassClarity: Float = 0.5f,
+    /** Rainbow fringes where the glass bends. */
+    val glassRainbow: Boolean = false,
 ) {
     fun isDark(systemDark: Boolean) = when (mode) {
         ThemeMode.System -> systemDark
@@ -85,6 +91,9 @@ data class ThemeSettings(
                 style = runCatching { ColorStyle.valueOf(sp.getString("theme_style", null)!!) }.getOrDefault(ColorStyle.TonalSpot),
                 amoled = sp.getBoolean("theme_amoled", false),
                 contrast = sp.getFloat("theme_contrast", 0f),
+                glass = sp.getBoolean("theme_glass", false),
+                glassClarity = sp.getFloat("theme_glass_clarity", 0.5f),
+                glassRainbow = sp.getBoolean("theme_glass_rainbow", false),
             )
         }
 
@@ -97,6 +106,9 @@ data class ThemeSettings(
                 .putString("theme_style", s.style.name)
                 .putBoolean("theme_amoled", s.amoled)
                 .putFloat("theme_contrast", s.contrast)
+                .putBoolean("theme_glass", s.glass)
+                .putFloat("theme_glass_clarity", s.glassClarity)
+                .putBoolean("theme_glass_rainbow", s.glassRainbow)
                 .apply()
             current = s
             Palette.load(c)
@@ -126,6 +138,9 @@ data class ThemeSettings(
                 .putString("theme_style", s.style.name)
                 .putBoolean("theme_amoled", s.amoled)
                 .putFloat("theme_contrast", s.contrast)
+                .putBoolean("theme_glass", s.glass)
+                .putFloat("theme_glass_clarity", s.glassClarity)
+                .putBoolean("theme_glass_rainbow", s.glassRainbow)
                 .apply()
         }
 

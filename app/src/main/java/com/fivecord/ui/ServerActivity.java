@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -149,7 +149,7 @@ public final class ServerActivity extends PageActivity {
         final List<Channel> rows = store.channelRows(guild);
         List<String> names = new ArrayList<>();
         for (Channel c : rows) names.add(c.type == Channel.GUILD_CATEGORY ? channelName(c) : "    #" + c.name);
-        PageActivity.track(new AlertDialog.Builder(this).setTitle("Pick a channel or category")
+        PageActivity.track(new M3Dialog.Builder(this).setTitle("Pick a channel or category")
                 .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int i) { channelNotify(ServerActivity.this, rows.get(i)); }
                 }).show());
@@ -188,7 +188,7 @@ public final class ServerActivity extends PageActivity {
                 + " (" + NotifySettings.label(def) + ")";
         final String[] opts = { inherit, "All messages", "Only @mentions", "Nothing", c.muted ? "Unmute" : "Mute…" };
         int sel = own == null || own == NotifySettings.DEFAULT ? 0 : own + 1;
-        PageActivity.track(new AlertDialog.Builder(act).setTitle((c.type == Channel.GUILD_CATEGORY ? "" : "#") + c.name)
+        PageActivity.track(new M3Dialog.Builder(act).setTitle((c.type == Channel.GUILD_CATEGORY ? "" : "#") + c.name)
                 .setSingleChoiceItems(opts, sel, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int i) {
                         d.dismiss();
@@ -738,7 +738,7 @@ public final class ServerActivity extends PageActivity {
         final String id = g.optString("id");
         final boolean member = store.guild(id) != null;
         String d = User.str(g, "description");
-        PageActivity.track(new AlertDialog.Builder(this).setTitle(g.optString("name"))
+        PageActivity.track(new M3Dialog.Builder(this).setTitle(g.optString("name"))
                 .setMessage((d != null ? d + "\n\n" : "") + counts(g))
                 .setNegativeButton("Close", null)
                 .setPositiveButton(member ? "Open" : "Join", new DialogInterface.OnClickListener() {

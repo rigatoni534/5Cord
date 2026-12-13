@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -72,7 +72,7 @@ public final class Actions {
         float d = act.getResources().getDisplayMetrics().density;
         wrap.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
         wrap.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle(title).setView(wrap)
+        M3Dialog.Builder b = new M3Dialog.Builder(act).setTitle(title).setView(wrap)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(okLabel, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface di, int w) { t.got(e.getText().toString().trim()); }
@@ -146,7 +146,7 @@ public final class Actions {
     /** Mute or unmute a server (channelId null) or one channel/DM, asking for how long first. */
     static void mute(final Activity act, final String guildId, final String channelId, boolean currentlyMuted, String what) {
         if (currentlyMuted) { applyMute(act, guildId, channelId, false, 0); return; }
-        new AlertDialog.Builder(act).setTitle("Mute " + what)
+        new M3Dialog.Builder(act).setTitle("Mute " + what)
                 .setItems(MUTE_LABELS, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int i) { applyMute(act, guildId, channelId, true, MUTE_SECONDS[i]); }
                 }).show();
@@ -167,7 +167,7 @@ public final class Actions {
     // ---- servers ------------------------------------------------------------------------
 
     static void leaveGuild(final Activity act, final Guild g) {
-        new AlertDialog.Builder(act).setTitle("Leave '" + g.name + "'?")
+        new M3Dialog.Builder(act).setTitle("Leave '" + g.name + "'?")
                 .setMessage("You won't be able to rejoin unless you are re-invited.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Leave server", new DialogInterface.OnClickListener() {
@@ -270,7 +270,7 @@ public final class Actions {
                             + o.optInt("approximate_member_count") + " members" : "";
                     JSONObject inviter = o.optJSONObject("inviter");
                     String by = inviter != null ? "\nInvited by " + User.parse(inviter).displayName() : "";
-                    new AlertDialog.Builder(act).setTitle(name).setMessage(counts + by)
+                    new M3Dialog.Builder(act).setTitle(name).setMessage(counts + by)
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Join", new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) { join(act, code); }
@@ -310,7 +310,7 @@ public final class Actions {
                 @Override public void onResult(String b) {
                     try {
                         final String link = "https://discord.gg/" + new JSONObject(b).getString("code");
-                        new AlertDialog.Builder(act).setTitle("Invite friends to #" + c.name)
+                        new M3Dialog.Builder(act).setTitle("Invite friends to #" + c.name)
                                 .setMessage(link + "\n\nThis link expires in 7 days.")
                                 .setNeutralButton("Share", new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int w) {
@@ -339,7 +339,7 @@ public final class Actions {
     /** Close a DM or leave a group (DELETE /channels/{id}). */
     static void closeOrLeave(final Activity act, final Channel c) {
         final boolean group = c.type == Channel.GROUP_DM;
-        new AlertDialog.Builder(act).setTitle(group ? "Leave '" + c.title() + "'?" : "Close this DM?")
+        new M3Dialog.Builder(act).setTitle(group ? "Leave '" + c.title() + "'?" : "Close this DM?")
                 .setMessage(group ? "You won't be able to rejoin this group unless you are re-added."
                         : "The conversation stays on Discord; it reappears when someone sends a message.")
                 .setNegativeButton("Cancel", null)
@@ -377,7 +377,7 @@ public final class Actions {
         String[] names = new String[friends.size()];
         for (int i = 0; i < names.length; i++) names[i] = friends.get(i).name();
         final boolean[] checked = new boolean[names.length];
-        final AlertDialog dlg = new AlertDialog.Builder(act)
+        final M3Dialog dlg = new M3Dialog.Builder(act)
                 .setTitle(addTo != null ? "Add friends to " + addTo.title() : "Select friends (up to 9)")
                 .setMultiChoiceItems(names, checked, new DialogInterface.OnMultiChoiceClickListener() {
                     @Override public void onClick(DialogInterface d, int i, boolean on) {
@@ -385,7 +385,7 @@ public final class Actions {
                         for (boolean b : checked) if (b) n++;
                         if (on && n > room) {
                             checked[i] = false;
-                            ((AlertDialog) d).getListView().setItemChecked(i, false);
+                            ((M3Dialog) d).setItemChecked(i, false);
                             toast(act, "A group can have up to 10 members");
                         }
                     }
@@ -421,7 +421,7 @@ public final class Actions {
     }
 
     static void removeFromGroup(final Activity act, final Channel c, final User u) {
-        new AlertDialog.Builder(act).setTitle("Remove " + u.displayName() + " from the group?")
+        new M3Dialog.Builder(act).setTitle("Remove " + u.displayName() + " from the group?")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
@@ -483,7 +483,7 @@ public final class Actions {
             try { a.startActivity(app); return; } catch (Exception ignored) {}
         }
         final String lang = Locale.getDefault().getLanguage();
-        new AlertDialog.Builder(a)
+        new M3Dialog.Builder(a)
                 .setTitle("Translate")
                 .setMessage("Open Google Translate in your browser? The message text is sent to Google to translate it.")
                 .setNegativeButton("Cancel", null)

@@ -8,7 +8,12 @@ W=${1:?work dir}
 NDK=${ANDROID_NDK:-/opt/android-sdk/ndk/27.2.12479018}
 TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64
 API=21
-CC=$TC/bin/armv7a-linux-androideabi$API-clang
+ABI=${ABI:-armeabi-v7a}
+if [ "$ABI" = arm64-v8a ]; then
+  CC=$TC/bin/aarch64-linux-android$API-clang; FLAGS=""; ARCH=aarch64; CPU=armv8-a; FAMILY=aarch64
+else
+  CC=$TC/bin/armv7a-linux-androideabi$API-clang; FLAGS="-mfpu=neon -mfloat-abi=softfp"; ARCH=arm; CPU=armv7-a; FAMILY=arm
+fi
 FFMPEG_VER=7.1.1
 DAV1D_VER=1.5.1
 mkdir -p "$W/src" "$W/out"
@@ -31,11 +36,11 @@ ar = '$TC/bin/llvm-ar'
 strip = '$TC/bin/llvm-strip'
 [host_machine]
 system = 'android'
-cpu_family = 'arm'
-cpu = 'armv7-a'
+cpu_family = '$FAMILY'
+cpu = '$CPU'
 endian = 'little'
 [built-in options]
-c_args = ['-mfpu=neon', '-mfloat-abi=softfp', '-fPIC']
+c_args = [$(for f in $FLAGS -fPIC; do printf "'%s', " $f; done)]
 INI
 if [ ! -f "$PREFIX/lib/libdav1d.a" ]; then
   rm -rf "$W/out/dav1d-build"
@@ -50,10 +55,10 @@ if [ ! -f "$PREFIX/lib/libavcodec.a" ]; then
   cd "$W/src/ffmpeg-$FFMPEG_VER"
   make distclean >/dev/null 2>&1 || true
   PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig ./configure \
-    --prefix="$PREFIX" --enable-cross-compile --target-os=android --arch=arm --cpu=armv7-a \
+    --prefix="$PREFIX" --enable-cross-compile --target-os=android --arch=$ARCH --cpu=$CPU \
     --cc="$CC" --cxx="$CC++" --ar="$TC/bin/llvm-ar" --nm="$TC/bin/llvm-nm" --ranlib="$TC/bin/llvm-ranlib" \
     --strip="$TC/bin/llvm-strip" --pkg-config=pkg-config --pkg-config-flags=--static \
-    --extra-cflags="-mfpu=neon -mfloat-abi=softfp -fPIC -O2" \
+    --extra-cflags="$FLAGS -fPIC -O2" \
     --enable-neon --enable-pic --enable-static --disable-shared \
     --disable-programs --disable-doc --disable-avdevice --disable-avfilter --disable-network \
     --disable-everything --disable-debug --enable-small --disable-iconv --disable-jni --disable-mediacodec \
@@ -71,15 +76,15 @@ fi
 
 # ---- libfivecodec.so ----------------------------------------------------------------
 cd "$W/out"
-$CC -shared -fPIC -O2 -mfpu=neon -mfloat-abi=softfp -I"$PREFIX/include" \
+$CC -shared -fPIC -O2 $FLAGS -I"$PREFIX/include" \
   "$HERE/fivecodec.c" -o libfivecodec.so \
   -L"$PREFIX/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d \
-  -landroid -ljnigraphics -llog -lm -lz -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-soname,libfivecodec.so
+  -landroid -ljnigraphics -llog -lm -lz -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,max-page-size=16384 -Wl,-soname,libfivecodec.so
 $TC/bin/llvm-strip --strip-unneeded libfivecodec.so
 ls -l libfivecodec.so
 
 # ---- the downloadable pack (reproducible zip: fixed timestamp, no extra fields) -------
-PACK=fivecodec-1-armeabi-v7a.zip
+PACK=fivecodec-1-$ABI.zip
 rm -rf pack "$PACK" && mkdir pack && cp libfivecodec.so pack/
 touch -d '2026-12-01 00:00:00 UTC' pack/libfivecodec.so
 (cd pack && TZ=UTC zip -q -X -9 "../$PACK" libfivecodec.so)

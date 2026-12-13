@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -223,7 +223,7 @@ final class SlashCommands {
             String[] p = paths.get(i);
             labels[i] = "/" + cmd.name + (p[0] != null ? " " + p[0] : "") + " " + p[1] + (p[2] != null && !p[2].isEmpty() ? "\n" + p[2] : "");
         }
-        Components.lastDialog = new AlertDialog.Builder(act).setTitle("/" + cmd.name)
+        Components.lastDialog = new M3Dialog.Builder(act).setTitle("/" + cmd.name)
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         form(act, cmd, paths.get(w)[0], paths.get(w)[1], pathOpts.get(w), guildId, channelId);
@@ -428,11 +428,11 @@ final class SlashCommands {
         }
         ScrollView sv = new ScrollView(act);
         sv.addView(col);
-        final AlertDialog dlg = new AlertDialog.Builder(act).setTitle(title).setView(sv)
+        final M3Dialog dlg = new M3Dialog.Builder(act).setTitle(title).setView(sv)
                 .setPositiveButton("Send", null).setNegativeButton(android.R.string.cancel, null).create();
         dlg.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface x) {
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                dlg.getButton(M3Dialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         List<JSONObject> used = new ArrayList<>();
                         List<Object> vals = new ArrayList<>();

@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.graphics.Typeface;
 import android.graphics.drawable.ClipDrawable;
@@ -216,7 +216,7 @@ public final class Polls {
         final CheckBox multi = new CheckBox(act);
         multi.setText("Allow multiple answers");
         col.addView(multi);
-        new AlertDialog.Builder(act).setTitle("Create a poll").setView(sv)
+        new M3Dialog.Builder(act).setTitle("Create a poll").setView(sv)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Post", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface di, int w) {

@@ -623,10 +623,10 @@ public final class ProfileSheet {
     }
 
     /** Test hook. */
-    public static volatile android.app.AlertDialog lastConfirm;
+    public static volatile com.fivecord.ui.kit.M3Dialog lastConfirm;
 
     private void confirm(String title, String msg, String yes, final Runnable go) {
-        lastConfirm = new android.app.AlertDialog.Builder(act).setTitle(title).setMessage(msg)
+        lastConfirm = new com.fivecord.ui.kit.M3Dialog.Builder(act).setTitle(title).setMessage(msg)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) { go.run(); }

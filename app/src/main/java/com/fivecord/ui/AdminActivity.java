@@ -1,6 +1,6 @@
 package com.fivecord.ui;
 
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -202,7 +202,7 @@ public final class AdminActivity extends PageActivity {
     private void createChannel(final String parentId) {
         final String[] types = { "Text", "Voice", "Announcements", "Forum", "Category" };
         final int[] codes = { Channel.GUILD_TEXT, Channel.GUILD_VOICE, Channel.GUILD_ANNOUNCEMENT, Channel.GUILD_FORUM, Channel.GUILD_CATEGORY };
-        PageActivity.track(new AlertDialog.Builder(this).setTitle("Channel type").setItems(types, new DialogInterface.OnClickListener() {
+        PageActivity.track(new M3Dialog.Builder(this).setTitle("Channel type").setItems(types, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, final int t) {
                 prompt("New " + types[t].toLowerCase() + (t == 4 ? "" : " channel"), null, null, t == 4 ? "Category name" : "new-channel", false, new Text() {
                     @Override public void got(String name) {

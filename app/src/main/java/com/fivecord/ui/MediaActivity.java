@@ -306,7 +306,7 @@ public final class MediaActivity extends Activity {
         }
         chrome.action(R.drawable.mi_info, "Video details", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new android.app.AlertDialog.Builder(MediaActivity.this).setTitle("Video details").setMessage(details(pr))
+                new com.fivecord.ui.kit.M3Dialog.Builder(MediaActivity.this).setTitle("Video details").setMessage(details(pr))
                         .setPositiveButton(android.R.string.ok, null).show();
             }
         });

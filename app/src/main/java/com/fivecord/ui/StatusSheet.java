@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
@@ -41,7 +41,7 @@ public final class StatusSheet {
     static final String[] STATUSES = { "online", "idle", "dnd", "invisible" };
     static final String[] LABELS = { "Online", "Idle", "Do Not Disturb", "Invisible" };
     /** For tests: the custom status dialog shown most recently. */
-    public static volatile AlertDialog lastDialog;
+    public static volatile M3Dialog lastDialog;
 
     public static String label(String status) {
         for (int i = 0; i < STATUSES.length; i++) if (STATUSES[i].equals(status)) return LABELS[i];
@@ -228,7 +228,7 @@ public final class StatusSheet {
             }
         });
 
-        AlertDialog dlg = new AlertDialog.Builder(act)
+        M3Dialog dlg = new M3Dialog.Builder(act)
                 .setTitle("Set a custom status")
                 .setView(col)
                 .setNegativeButton("Cancel", null)

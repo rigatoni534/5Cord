@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -78,7 +78,7 @@ public final class ThreadsActivity extends Activity {
     private String archivedBefore;
     private boolean archivedPhase;
     /** For tests: the dialog shown most recently. */
-    public static volatile AlertDialog lastDialog;
+    public static volatile M3Dialog lastDialog;
 
     public static void open(Context ctx, Channel parent) {
         ctx.startActivity(new Intent(ctx, ThreadsActivity.class).putExtra(EXTRA_CHANNEL, parent.id));
@@ -293,7 +293,7 @@ public final class ThreadsActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setPadding(dp(16), dp(8), dp(16), 0);
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        lastDialog = new AlertDialog.Builder(this).setTitle("New thread").setView(box)
+        lastDialog = new M3Dialog.Builder(this).setTitle("New thread").setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Create", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
@@ -331,12 +331,12 @@ public final class ThreadsActivity extends Activity {
             });
             box.addView(tags);
         }
-        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("New post").setView(box)
+        final M3Dialog dlg = new M3Dialog.Builder(this).setTitle("New post").setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Post", null).create();
         dlg.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface di) {
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                dlg.getButton(M3Dialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         String n = title.getText().toString().trim();
                         String c = text.getText().toString().trim();
@@ -372,7 +372,7 @@ public final class ThreadsActivity extends Activity {
             names[i] = (t.emoji != null ? t.emoji + " " : "") + t.name;
             on[i] = chosen.contains(t.id);
         }
-        new AlertDialog.Builder(this).setTitle("Tags (up to 5)")
+        new M3Dialog.Builder(this).setTitle("Tags (up to 5)")
                 .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
                     @Override public void onClick(DialogInterface d, int which, boolean checked) { on[which] = checked; }
                 })

@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
@@ -107,7 +107,7 @@ public final class DocsActivity extends Activity {
         t.setPadding((int) (24 * d), (int) (8 * d), (int) (24 * d), (int) (8 * d));
         ScrollView sv = new ScrollView(act);
         sv.addView(t);
-        lastWhatsNew = new AlertDialog.Builder(act).setTitle("What's new in " + BuildConfig.VERSION_NAME).setView(sv)
+        lastWhatsNew = new M3Dialog.Builder(act).setTitle("What's new in " + BuildConfig.VERSION_NAME).setView(sv)
                 .setPositiveButton("Nice", null)
                 .setNeutralButton("Roadmap", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface di, int w) { open(act, ROADMAP); }
@@ -115,7 +115,7 @@ public final class DocsActivity extends Activity {
     }
 
     /** Test hook. */
-    public static volatile AlertDialog lastWhatsNew;
+    public static volatile M3Dialog lastWhatsNew;
 
     // ---- roadmap -----------------------------------------------------------------------
 

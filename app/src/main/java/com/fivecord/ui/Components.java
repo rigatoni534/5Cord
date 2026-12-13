@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -449,7 +449,7 @@ public final class Components {
             Opt o = opts.get(i);
             labels[i] = o.description != null ? o.label + "\n" + o.description : o.label;
         }
-        AlertDialog.Builder ab = new AlertDialog.Builder(act);
+        M3Dialog.Builder ab = new M3Dialog.Builder(act);
         String ph = User.str(c, "placeholder");
         ab.setTitle(ph != null ? ph : "Make a selection");
         if (max <= 1) {
@@ -486,7 +486,7 @@ public final class Components {
     }
 
     /** Test hook: the last select menu or modal shown. */
-    public static AlertDialog lastDialog;
+    public static M3Dialog lastDialog;
 
     private void sendSelect(Message m, JSONObject c, int type, List<String> values, View anchor) {
         try {
@@ -628,7 +628,7 @@ public final class Components {
         }
         ScrollView sv = new ScrollView(act);
         sv.addView(col);
-        final AlertDialog dlg = new AlertDialog.Builder(act)
+        final M3Dialog dlg = new M3Dialog.Builder(act)
                 .setTitle(d.optString("title", "Form"))
                 .setView(sv)
                 .setPositiveButton("Submit", null)
@@ -636,7 +636,7 @@ public final class Components {
                 .create();
         dlg.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface x) {
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                dlg.getButton(M3Dialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         try {
                             JSONArray out = new JSONArray();

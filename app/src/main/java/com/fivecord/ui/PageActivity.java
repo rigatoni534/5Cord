@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -219,7 +219,7 @@ public abstract class PageActivity extends Activity {
         r.setTag("choice:" + title);
         r.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                PageActivity.track(new AlertDialog.Builder(PageActivity.this).setTitle(title)
+                PageActivity.track(new M3Dialog.Builder(PageActivity.this).setTitle(title)
                         .setSingleChoiceItems(options, sel[0], new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int which) {
                                 d.dismiss();
@@ -245,7 +245,7 @@ public abstract class PageActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        PageActivity.track(new AlertDialog.Builder(this).setTitle(title).setMessage(message).setView(box)
+        PageActivity.track(new M3Dialog.Builder(this).setTitle(title).setMessage(message).setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { t.got(e.getText().toString().trim()); }
@@ -254,7 +254,7 @@ public abstract class PageActivity extends Activity {
 
     /** "Are you sure?" with a red action. */
     protected void confirm(String title, String message, String action, final Runnable go) {
-        PageActivity.track(new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+        PageActivity.track(new M3Dialog.Builder(this).setTitle(title).setMessage(message)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(action, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { go.run(); }
@@ -262,9 +262,9 @@ public abstract class PageActivity extends Activity {
     }
 
     /** The last dialog a page showed (for tests). */
-    public static volatile AlertDialog lastDialog;
+    public static volatile M3Dialog lastDialog;
 
-    static AlertDialog track(AlertDialog d) { lastDialog = d; return d; }
+    static M3Dialog track(M3Dialog d) { lastDialog = d; return d; }
 
     // ---- API helpers --------------------------------------------------------------------------
 

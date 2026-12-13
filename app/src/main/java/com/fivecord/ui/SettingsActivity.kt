@@ -96,7 +96,6 @@ import com.fivecord.ui.theme.ColorStyle
 import com.fivecord.ui.theme.SeedColors
 import com.fivecord.ui.theme.ThemeMode
 import com.fivecord.ui.theme.ThemeSettings
-import com.fivecord.update.Updater
 import com.fivecord.util.Docs
 import com.fivecord.util.Palette
 import com.fivecord.util.SystemPerms
@@ -602,9 +601,9 @@ class SettingsActivity : TwelveActivity() {
         note("Unofficial lightweight Discord client for Android 12 and later (the Material You follow-up to 5Cord). Not made by or " +
             "affiliated with Discord. Using a third-party client is against Discord's terms and could get an account limited.")
         val rm = Docs.roadmap(Docs.read(this@SettingsActivity, "ROADMAP.md"))
+        item(key = "update_card") { Box(Modifier.padding(bottom = 12.dp)) { com.fivecord.update.UpdateCard() } }
         section(null,
             Toggle("Check for updates on start", null, { prefs.autoUpdateCheck() }, icon = R.drawable.mi_new_releases) { prefs.setAutoUpdateCheck(it) },
-            Click("Check for updates now", { "From the 12Cord download page" }, R.drawable.mi_refresh) { Updater.check(this@SettingsActivity, true) },
             Click("What's new", { "Everything that changed, version by version" }, R.drawable.mi_star_shine, tag = "about_changelog") {
                 DocsActivity.open(this@SettingsActivity, DocsActivity.CHANGELOG)
             },

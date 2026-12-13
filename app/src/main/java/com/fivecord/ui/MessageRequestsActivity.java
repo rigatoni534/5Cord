@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -213,10 +213,10 @@ public final class MessageRequestsActivity extends Activity {
 
     /** DELETE /channels/{id}/recipients/@me: rejects and removes the request. */
     /** Test hook: the last "Ignore request?" dialog. */
-    public static volatile AlertDialog lastConfirm;
+    public static volatile M3Dialog lastConfirm;
 
     public static void ignore(final Activity a, final Channel c, final Done done) {
-        lastConfirm = new AlertDialog.Builder(a)
+        lastConfirm = new M3Dialog.Builder(a)
                 .setTitle("Ignore request?")
                 .setMessage("The request from " + c.title() + " is removed. They aren't told.")
                 .setNegativeButton("Cancel", null)
@@ -242,7 +242,7 @@ public final class MessageRequestsActivity extends Activity {
         final List<String> ids = new ArrayList<>();
         for (Channel c : rows) ids.add(c.id);
         if (ids.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new M3Dialog.Builder(this)
                 .setTitle(spamTab ? "Delete all spam?" : "Ignore all requests?")
                 .setMessage(ids.size() + (ids.size() == 1 ? " request is" : " requests are") + " removed. Nobody is told.")
                 .setNegativeButton("Cancel", null)

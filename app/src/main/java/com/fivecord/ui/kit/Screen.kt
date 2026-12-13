@@ -2,6 +2,7 @@
 
 package com.fivecord.ui.kit
 
+import androidx.core.graphics.drawable.toBitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fivecord.App
@@ -53,7 +56,7 @@ abstract class TwelveActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (!beforeContent(savedInstanceState)) return
-        setContent { TwelveTheme { Content() } }
+        setContent { TwelveTheme { GlassRoot(ThemeSettings.current.glass) { Content() } } }
     }
 
     /** Runs before the content is set; return false to stop (e.g. after finish()). */
@@ -103,6 +106,10 @@ data class SheetItem(
     val danger: Boolean = false,
     val subtitle: String? = null,
     val key: String = label,
+    /** A ready-made icon (a status dot, say) used instead of [icon]. */
+    val drawable: android.graphics.drawable.Drawable? = null,
+    /** Shown filled: the option that's on (Material Symbols filled = on, outlined = off). */
+    val selected: Boolean = false,
 )
 
 /** State for showing an [ActionSheet] from anywhere in a screen. */
@@ -154,8 +161,16 @@ fun ActionSheet(host: SheetHost) {
                     }) {
                     val c = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified
                     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Sym(item.icon, tint = if (item.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            size = 22.dp)
+                        val d = item.drawable
+                        if (d != null) {
+                            val bmp = remember(d) { d.toBitmap(66, 66).asImageBitmap() }
+                            androidx.compose.foundation.Image(bmp, null, Modifier.size(22.dp))
+                        } else if (item.icon != 0) {
+                            Sym(if (item.selected) rememberFilled(item.icon) else item.icon,
+                                tint = when { item.danger -> MaterialTheme.colorScheme.error; item.selected -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                                size = 22.dp)
+                        } else Spacer(Modifier.size(22.dp))
                         Spacer(Modifier.padding(start = 16.dp))
                         Column {
                             Text(item.label, style = MaterialTheme.typography.bodyLarge, color = c)

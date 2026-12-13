@@ -151,7 +151,7 @@ class MainActivity : TwelveActivity() {
         app.connectIfLoggedIn()
         if (savedInstanceState == null) {
             SystemPerms.notifications(this, false) // Android 13+: ask once
-            Updater.autoCheck(this)
+            com.fivecord.update.UpdateNotice.onAppOpened(this)
             DocsActivity.showWhatsNewOnce(this)
         }
         return true
@@ -159,6 +159,7 @@ class MainActivity : TwelveActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == com.fivecord.update.Updater.ActionInstallStatus) { com.fivecord.update.Updater.onInstallStatus(this, intent); return }
         intent.getStringExtra(EXTRA_GUILD)?.let { selectGuild(it); tab = Tab.Servers }
     }
 
@@ -233,6 +234,7 @@ class MainActivity : TwelveActivity() {
             }
         }
         ActionSheet(sheet)
+        com.fivecord.update.UpdatePopup()
     }
 
     private fun tabBadge(t: Tab): Int {

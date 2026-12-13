@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -60,7 +60,7 @@ public final class FriendsActivity extends Activity {
     private final View[] bars = new View[4];
     private TextView empty;
     /** For tests: the add-friend / confirm dialog shown most recently. */
-    public static volatile AlertDialog lastDialog;
+    public static volatile M3Dialog lastDialog;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -321,7 +321,7 @@ public final class FriendsActivity extends Activity {
     }
 
     private void confirm(String title, String msg, String yes, final Runnable go) {
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
+        M3Dialog d = new M3Dialog.Builder(this).setTitle(title).setMessage(msg)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(yes, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface di, int w) { go.run(); }
@@ -377,12 +377,12 @@ public final class FriendsActivity extends Activity {
         name.setSingleLine(true);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         box.addView(name);
-        final AlertDialog d = new AlertDialog.Builder(this).setTitle("Add friend").setView(box)
+        final M3Dialog d = new M3Dialog.Builder(this).setTitle("Add friend").setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Send request", null).create();
         d.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface di) {
-                d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                d.getButton(M3Dialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { sendRequest(d, name); }
                 });
             }
@@ -391,7 +391,7 @@ public final class FriendsActivity extends Activity {
         lastDialog = d;
     }
 
-    private void sendRequest(final AlertDialog d, final EditText field) {
+    private void sendRequest(final M3Dialog d, final EditText field) {
         String raw = field.getText().toString().trim();
         if (raw.startsWith("@")) raw = raw.substring(1);
         if (raw.isEmpty()) { field.setError("Enter a username"); return; }
@@ -407,7 +407,7 @@ public final class FriendsActivity extends Activity {
                 body.put("discriminator", JSONObject.NULL);
             }
         } catch (Exception e) { field.setError("That doesn't look like a username"); return; }
-        final View send = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        final View send = d.getButton(M3Dialog.BUTTON_POSITIVE);
         send.setEnabled(false);
         app.api.post("/users/@me/relationships", body, new Api.Callback() {
             @Override public void onResult(String r) {

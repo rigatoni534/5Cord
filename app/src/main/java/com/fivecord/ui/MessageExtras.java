@@ -330,7 +330,7 @@ final class MessageExtras {
         badge.setContentDescription("Alt text: " + a.description);
         badge.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                ChatActivity.lastAlt = new android.app.AlertDialog.Builder(act).setTitle("Alt text").setMessage(a.description)
+                ChatActivity.lastAlt = new com.fivecord.ui.kit.M3Dialog.Builder(act).setTitle("Alt text").setMessage(a.description)
                         .setPositiveButton(android.R.string.ok, null)
                         .setNeutralButton("Copy", new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int w) {

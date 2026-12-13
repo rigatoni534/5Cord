@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- No storage permissions: pictures come from the photo picker, saving goes through MediaStore. -->
 
     <!-- Android 11+ package visibility: 5Cord (to take its accounts over), browsers and the photo picker -->
@@ -156,12 +157,6 @@
             android:name=".service.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera|phoneCall" />
-
-        <provider
-            android:name=".update.ApkProvider"
-            android:authorities="${applicationId}.apk"
-            android:exported="false"
-            android:grantUriPermissions="true" />
         <provider
             android:name=".util.CameraProvider"
             android:authorities="${applicationId}.camera"

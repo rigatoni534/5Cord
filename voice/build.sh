@@ -1,18 +1,20 @@
 #!/bin/bash
-# Builds libfivevoice.so (armeabi-v7a) for 5Cord voice calls and copies it to
+# Builds libfivevoice.so (armeabi-v7a, or ABI=arm64-v8a) for 5Cord voice calls and copies it to
 # app/src/main/jniLibs. It links, all statically:
 #   BoringSSL   transport AEAD + crypto for MLS
 #   mlspp       MLS (RFC 9420), used by libdave
 #   libdave     Discord's audio/video end-to-end encryption (DAVE)
 #   Opus        voice codec
 #   fivevoice.cpp  5Cord's JNI glue (UDP, RTP, jitter buffer, mixing)
-# usage: voice/build.sh <work dir>   (needs the Android NDK r27, cmake, ninja, git)
+# usage: [ABI=arm64-v8a] voice/build.sh <work dir>   (one work dir per ABI)   (needs the Android NDK r27, cmake, ninja, git)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${1:?work dir}
 NDK=${ANDROID_NDK:-/opt/android-sdk/ndk/27.2.12479018}
 TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64
 API=21
+ABI=${ABI:-armeabi-v7a}
+if [ "$ABI" = arm64-v8a ]; then TRIPLE=aarch64-linux-android; NEON=; else TRIPLE=armv7a-linux-androideabi; NEON=-mfpu=neon; fi
 
 BORINGSSL_REV=f4fa657fc07c4a3741fc0bfd03905d7c84d147af
 MLSPP_REV=1cc50a124a3bc4e143a787ec934280dc70c1034d
@@ -46,7 +48,7 @@ sed -i '/add_subdirectory(mls_ds)/d;/add_subdirectory(mls_vectors)/d' mlspp/lib/
 
 COMMON=(-G Ninja
   -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake
-  -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=$API -DANDROID_STL=c++_static
+  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=$API -DANDROID_STL=c++_static
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON
   -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_FIND_ROOT_PATH=$P -DCMAKE_PREFIX_PATH=$P
   "-DCMAKE_C_FLAGS=-ffunction-sections -fdata-sections"
@@ -83,17 +85,17 @@ if [ ! -f "$P/lib/libopus.a" ]; then
 fi
 
 # ---- RNNoise (noise suppression) ------------------------------------------------------
-CC=$TC/bin/armv7a-linux-androideabi$API-clang
+CC=$TC/bin/$TRIPLE$API-clang
 mkdir -p "$W/build/rnnoise"
 RNN_OBJS=()
 for f in denoise rnn rnn_data pitch kiss_fft celt_lpc; do
-  $CC -O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -mfpu=neon \
+  $CC -O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $NEON \
     -I"$W/src/rnnoise/include" -c "$W/src/rnnoise/src/$f.c" -o "$W/build/rnnoise/$f.o"
   RNN_OBJS+=("$W/build/rnnoise/$f.o")
 done
 
 # ---- libfivevoice.so -----------------------------------------------------------------
-CXX=$TC/bin/armv7a-linux-androideabi$API-clang++
+CXX=$TC/bin/$TRIPLE$API-clang++
 OUT=$W/build/libfivevoice.so
 $CXX -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -ffunction-sections -fdata-sections \
   -I"$W/src/libdave/cpp/includes" -I"$P/include" -I"$P/include/opus" -I"$W/src/rnnoise/include" \
@@ -103,7 +105,7 @@ $CXX -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -ffunction-sections -fdata
   -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--build-id=none \
   -Wl,-z,max-page-size=16384 -llog -lm -o "$OUT"
 $TC/bin/llvm-strip --strip-unneeded "$OUT"
-mkdir -p "$HERE/../app/src/main/jniLibs/armeabi-v7a"
-cp "$OUT" "$HERE/../app/src/main/jniLibs/armeabi-v7a/"
+mkdir -p "$HERE/../app/src/main/jniLibs/$ABI"
+cp "$OUT" "$HERE/../app/src/main/jniLibs/$ABI/"
 ls -l "$OUT"
 sha256sum "$OUT"

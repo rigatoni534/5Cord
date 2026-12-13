@@ -25,10 +25,14 @@ import okhttp3.Response;
  */
 public final class Codecs {
     public static final String BASE = "https://rigatoni534.github.io/5Cord/assets/codecs/";
-    public static final String PACK = "fivecodec-1-armeabi-v7a.zip";
-    static final String ZIP_SHA256 = "a305f8052c04e742cac411c81713b33267c0bf29a964feb0ddda184e17306dfc";
-    static final String SO_SHA256 = "9fc6f8e4cc60d5cf245481e2eee77af6c126cc6f8f1d7affd2d66eca3b671ec2";
-    public static final long PACK_SIZE = 2361395;
+    /** 64-bit ARM phones (12Cord runs 64-bit there) get their own build of the pack. */
+    static final boolean ARM64 = android.os.Process.is64Bit();
+    public static final String PACK = ARM64 ? "fivecodec-1-arm64-v8a.zip" : "fivecodec-1-armeabi-v7a.zip";
+    static final String ZIP_SHA256 = ARM64 ? "657e44b75c504fc504800a058551fb65be27895b0cf6f4e27473c6bd40f3cd53"
+            : "a305f8052c04e742cac411c81713b33267c0bf29a964feb0ddda184e17306dfc";
+    static final String SO_SHA256 = ARM64 ? "b170d34531830f6e12db7edf1a0264331bb93c39eecfbb38b0f49f0ca76ec399"
+            : "9fc6f8e4cc60d5cf245481e2eee77af6c126cc6f8f1d7affd2d66eca3b671ec2";
+    public static final long PACK_SIZE = ARM64 ? 2464467 : 2361395;
     static final String LIB = "libfivecodec.so";
     /** What the pack plays (for the settings screen). */
     public static final String CODECS = "HEVC/H.265, AV1, VP9, H.264 (all profiles, 10-bit), MPEG-4/DivX/Xvid, MPEG-2, ProRes, Theora, WMV/VC-1"
@@ -45,11 +49,10 @@ public final class Codecs {
 
     private Codecs() {}
 
-    /** The pack is built for 32-bit ARM (the S4 and most phones of its age; 64-bit ARM runs it too). */
+    /** The pack is built for ARM: 32-bit (armeabi-v7a) and 64-bit (arm64-v8a). */
     public static boolean supported() {
-        String[] abis = Build.SUPPORTED_32_BIT_ABIS;
-        if (abis == null) return false;
-        for (String a : abis) if ("armeabi-v7a".equals(a)) return true;
+        String want = ARM64 ? "arm64-v8a" : "armeabi-v7a";
+        for (String a : Build.SUPPORTED_ABIS) if (want.equals(a)) return true;
         return false;
     }
 

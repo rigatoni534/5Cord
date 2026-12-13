@@ -2424,7 +2424,7 @@ class ChatActivity : TwelveActivity() {
         /** For tests: the chat created most recently. */
         @JvmField @Volatile var lastCreated: ChatActivity? = null
         /** Test hook: the alt text shown for an attachment. */
-        @JvmField @Volatile var lastAlt: android.app.AlertDialog? = null
+        @JvmField @Volatile var lastAlt: com.fivecord.ui.kit.M3Dialog? = null
 
         @JvmStatic
         fun open(ctx: Context, c: Channel) {

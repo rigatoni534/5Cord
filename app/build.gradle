@@ -22,11 +22,11 @@ android {
         buildConfigField 'String', 'UPDATE_REPO', '"rigatoni534/5Cord"'
         // ...and, first, the download page's update.json (no GitHub release needed)
         buildConfigField 'String', 'UPDATE_URL', '"https://rigatoni534.github.io/5Cord/12cord/update.json"'
-        // Galaxy S4 is 32-bit ARM (also on Android 12 ROMs). Phones without 32-bit support get no
-        // voice library; everything else works. Test builds on x86_64 emulators use -Pabis=x86_64.
-        // Build with -Pabis=armeabi-v7a,x86 to add more.
+        // One APK for 32-bit ARM (the Galaxy S4 on Android 12 ROMs) and 64-bit ARM (modern phones,
+        // including 64-bit-only ones): the voice library is built for both (voice/build.sh, ABI=...).
+        // Test builds on x86_64 emulators use -Pabis=x86_64.
         ndk {
-            abiFilters(*((project.findProperty('abis') ?: 'armeabi-v7a').toString().split(',')))
+            abiFilters(*((project.findProperty('abis') ?: 'armeabi-v7a,arm64-v8a').toString().split(',')))
         }
         resourceConfigurations += ['en']
         // AndroidX test runner: Compose UI tests (see src/androidTest)
@@ -103,6 +103,11 @@ dependencies {
     implementation libs.androidx.graphics.shapes
     implementation libs.androidx.profileinstaller
     implementation libs.material.kolor
+    // Liquid glass (Kyant's Backdrop, Apache 2.0): blur, lens bending and vibrancy over the app, as in Pastaboard
+    implementation('io.github.kyant0:backdrop:2.0.2') { exclude group: 'org.jetbrains', module: 'annotations' }
+    // Home-screen widgets
+    implementation 'androidx.glance:glance-appwidget:1.2.0'
+    implementation 'androidx.glance:glance-material3:1.2.0'
 
     androidTestImplementation platform(libs.androidx.compose.bom)
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'

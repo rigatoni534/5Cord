@@ -1,6 +1,6 @@
 package com.fivecord.ui;
 
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.os.Bundle;
 
@@ -24,7 +24,7 @@ public final class BookmarksActivity extends MessageListActivity {
     }
 
     @Override protected void onLongPress(final Message m) {
-        new AlertDialog.Builder(this).setTitle("Remove bookmark?")
+        new M3Dialog.Builder(this).setTitle("Remove bookmark?")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {

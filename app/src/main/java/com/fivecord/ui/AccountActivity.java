@@ -1,6 +1,6 @@
 package com.fivecord.ui;
 
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -129,10 +129,10 @@ public final class AccountActivity extends PageActivity {
     private interface Check { boolean go(); }
 
     private void dialog(String title, String message, View view, String action, final Check c) {
-        final AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setMessage(message).setView(view)
+        final M3Dialog d = new M3Dialog.Builder(this).setTitle(title).setMessage(message).setView(view)
                 .setNegativeButton("Cancel", null).setPositiveButton(action, null).create();
         d.setOnShowListener(new DialogInterface.OnShowListener() { @Override public void onShow(DialogInterface x) {
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            d.getButton(M3Dialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { if (c.go()) d.dismiss(); }
             });
         }});
@@ -402,7 +402,7 @@ public final class AccountActivity extends PageActivity {
             sb.append(nice).append('\n');
             shown.append(c.optBoolean("consumed") ? "(used) " : "").append(nice).append('\n');
         }
-        track(new AlertDialog.Builder(this).setTitle("Backup codes").setMessage(shown.toString().trim())
+        track(new M3Dialog.Builder(this).setTitle("Backup codes").setMessage(shown.toString().trim())
                 .setPositiveButton("Done", null)
                 .setNeutralButton("Copy", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { Actions.copy(AccountActivity.this, "Backup codes", sb.toString().trim()); }

@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -78,7 +78,7 @@ final class Moderation {
     }
 
     static void timeout(final Activity act, final Guild g, final User u) {
-        PageActivity.track(new AlertDialog.Builder(act).setTitle("Time out " + u.displayName())
+        PageActivity.track(new M3Dialog.Builder(act).setTitle("Time out " + u.displayName())
                 .setItems(TIMEOUT_LABELS, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, final int i) {
                         final int sec = TIMEOUT_SECONDS[i];
@@ -139,7 +139,7 @@ final class Moderation {
         final CheckBox cb = new CheckBox(act);
         cb.setText("Delete their messages from the last 24 hours");
         if (deleteBox) box.addView(cb);
-        PageActivity.track(new AlertDialog.Builder(act).setTitle(title).setMessage(message).setView(box)
+        PageActivity.track(new M3Dialog.Builder(act).setTitle(title).setMessage(message).setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(action, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dlg, int w) {

@@ -1,7 +1,7 @@
 package com.fivecord.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import com.fivecord.ui.kit.M3Dialog;
 import android.content.DialogInterface;
 import android.text.InputType;
 import android.view.ViewGroup;
@@ -78,7 +78,7 @@ final class Sudo {
         if (types.size() == 1) { ask(act, ticket, types.get(0), v); return; }
         String[] labels = new String[types.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = label(types.get(i));
-        PageActivity.track(new AlertDialog.Builder(act).setTitle("Verify it's you")
+        PageActivity.track(new M3Dialog.Builder(act).setTitle("Verify it's you")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { ask(act, ticket, types.get(w), v); }
                 })
@@ -123,7 +123,7 @@ final class Sudo {
         float d = act.getResources().getDisplayMetrics().density;
         box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
         box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        PageActivity.track(new AlertDialog.Builder(act).setTitle("Verify it's you").setMessage(label(type)).setView(box)
+        PageActivity.track(new M3Dialog.Builder(act).setTitle("Verify it's you").setMessage(label(type)).setView(box)
                 .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface di, int w) { v.cancelled(); }
                 })

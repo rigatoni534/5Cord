@@ -77,8 +77,9 @@ import com.fivecord.ui.theme.StatusColors
 /** A Material Symbols Rounded icon (res/drawable/mi_*, see tools/fetch_symbols.py). */
 @Composable
 fun Sym(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = androidx.compose.material3.LocalContentColor.current,
-        size: Dp = 24.dp, contentDescription: String? = null) {
-    Icon(painterResource(icon), contentDescription, modifier.size(size), tint = tint)
+        size: Dp = 24.dp, contentDescription: String? = null, filled: Boolean = false) {
+    // As in Pastaboard: Material Symbols Rounded, filled when on / picked, outlined when off.
+    Icon(painterResource(if (filled) rememberFilled(icon) else icon), contentDescription, modifier.size(size), tint = tint)
 }
 
 /** The filled version of a Material Symbols icon, when there is one. */
@@ -174,10 +175,11 @@ fun Group(
     val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else color
     Surface(
         shape = shape,
-        color = bg,
+        color = glassColor(bg),
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .glassSurface(shape, bg)
             .clip(shape)
             .then(
                 if (onClick != null || onLongClick != null) Modifier.combinedClickable(
@@ -210,11 +212,15 @@ fun RowText(
     subtitle: String? = null,
     @DrawableRes icon: Int = 0,
     modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    /** A switch row: its icon is outlined and muted while off, filled in the accent while on. */
+    toggle: Boolean = false,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (icon != 0) {
-            Sym(icon, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
+            Sym(icon, tint = if (toggle && !filled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary, size = 22.dp,
+                filled = filled)
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -241,7 +247,7 @@ fun ClickRow(position: GroupPosition, title: String, subtitle: String? = null, @
 fun SwitchRow(position: GroupPosition, title: String, subtitle: String? = null, @DrawableRes icon: Int = 0,
               checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
     Group(position, modifier, onClick = if (enabled) ({ onCheckedChange(!checked) }) else null) {
-        RowText(title, subtitle, icon) {
+        RowText(title, subtitle, icon, filled = checked, toggle = true) {
             Spacer(Modifier.width(12.dp))
             ExpressiveSwitch(checked, if (enabled) onCheckedChange else null)
         }
@@ -317,7 +323,7 @@ fun CategoryRow(
     Surface(
         onClick = onClick,
         shape = rowShape,
-        color = colors.surfaceContainer,
+        color = glassColor(colors.surfaceContainer),
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().graphicsLayer {
             val v = appear.value
@@ -325,7 +331,7 @@ fun CategoryRow(
             translationY = (1f - v) * 32.dp.toPx()
             scaleX = 0.94f + 0.06f * v
             scaleY = 0.94f + 0.06f * v
-        },
+        }.glassSurface(rowShape),
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             ShapeIcon(icon, shape, Modifier.graphicsLayer { scaleX = shapeScale; scaleY = shapeScale },
