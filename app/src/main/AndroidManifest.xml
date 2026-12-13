@@ -82,6 +82,7 @@
         <activity
             android:name=".ui.ChatActivity"
             android:parentActivityName=".ui.MainActivity"
+            android:theme="@style/Theme.Twelve"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" />
         <activity android:name=".ui.MentionsActivity" />
