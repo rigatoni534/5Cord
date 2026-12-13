@@ -669,13 +669,22 @@ public final class ProfileSheet {
     }
 
     /** Open (or create) the DM with a user. Reuses a known DM without a request. */
+    /** Open the DM with someone and ring them. */
+    public static void callUser(final Activity act, final User user) {
+        openDmThen(act, user, true);
+    }
+
     public static void openDm(final Activity act, final User user, final Runnable onOpened) {
+        if (onOpened != null) onOpened.run();
+        openDmThen(act, user, false);
+    }
+
+    private static void openDmThen(final Activity act, final User user, final boolean call) {
         final App app = App.get(act);
         final Store store = app.store;
         for (Channel c : store.privates) {
             if (c.type == Channel.DM && c.recipients.size() == 1 && c.recipients.get(0).id.equals(user.id)) {
-                if (onOpened != null) onOpened.run();
-                ChatActivity.open(act, c);
+                act.startActivity(ChatActivity.intent(act, c.id, c.guildId, c.title()).putExtra(ChatActivity.EXTRA_CALL, call));
                 return;
             }
         }
@@ -686,8 +695,7 @@ public final class ProfileSheet {
                         Channel c = Channel.parse(new JSONObject(body), null);
                         if (c.recipients.isEmpty()) c.recipients.add(user);
                         if (store.channel(c.id) == null) store.channelUpsert(c);
-                        if (onOpened != null) onOpened.run();
-                        ChatActivity.open(act, c);
+                        act.startActivity(ChatActivity.intent(act, c.id, c.guildId, c.title()).putExtra(ChatActivity.EXTRA_CALL, call));
                     } catch (Exception ignored) {}
                 }
                 @Override public void onError(ApiException e) {

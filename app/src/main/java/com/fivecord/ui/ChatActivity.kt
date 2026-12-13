@@ -297,6 +297,7 @@ class ChatActivity : TwelveActivity() {
             @Suppress("DEPRECATION")
             val files: ArrayList<Uri>? = intent.getParcelableArrayListExtra(EXTRA_SHARE_FILES)
             if (!files.isNullOrEmpty()) attach(files)
+            if (intent.getBooleanExtra(EXTRA_CALL, false)) startCall() // "Call" from Friends or the quick-call widget
         }
         return true
     }
@@ -2402,6 +2403,8 @@ class ChatActivity : TwelveActivity() {
         private const val EXTRA_TITLE = "title"
         /** Open the chat scrolled to this message id instead of the newest ones. */
         const val EXTRA_JUMP = "jump_to"
+        /** Start (or join) a call in this channel as soon as it opens. */
+        const val EXTRA_CALL = "start_call"
         /** From the share sheet: text for the message box and files to attach (nothing is sent automatically). */
         const val EXTRA_SHARE_TEXT = "share_text"
         const val EXTRA_SHARE_FILES = "share_files"
