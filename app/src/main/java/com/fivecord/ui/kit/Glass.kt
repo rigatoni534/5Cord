@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -69,8 +70,11 @@ val LocalGlass = compositionLocalOf<Backdrop?> { null }
 /** The screen's own color under the glass (surfaces are see-through in glass mode). */
 val LocalGlassBase = compositionLocalOf { Color.Transparent }
 
+/** False when only navigation is glass (Faithful glass, or glass off for this screen's content). */
+val LocalGlassSurfaces = compositionLocalOf { true }
+
 /** True when surfaces should be glass instead of solid. */
-val glassOn: Boolean @Composable get() = LocalGlass.current != null
+val glassOn: Boolean @Composable get() = LocalGlass.current != null && LocalGlassSurfaces.current
 
 /** A surface's color: clear in glass mode, since [glassSurface] paints it. */
 @Composable
@@ -81,15 +85,24 @@ fun glassColor(color: Color): Color = if (glassOn) Color.Transparent else color
  * glass to read, then the screen on top with see-through surfaces and [LocalGlass] set.
  */
 @Composable
-fun GlassRoot(enabled: Boolean, content: @Composable () -> Unit) {
+fun GlassRoot(enabled: Boolean, surfaces: Boolean = true, shapes: Boolean = true, content: @Composable () -> Unit) {
     if (!enabled) {
         content()
         return
     }
     val backdrop = rememberLayerBackdrop()
     val scheme = MaterialTheme.colorScheme
+    if (!surfaces) {
+        // Content stays solid; the backdrop is still there for navigation (the tab bar) to use.
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(scheme.surface))
+            CompositionLocalProvider(LocalGlass provides backdrop, LocalGlassBase provides scheme.surface,
+                LocalGlassSurfaces provides false, content = content)
+        }
+        return
+    }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(scheme.surface).glassWallpaper())
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(scheme.surface).then(if (shapes) Modifier.glassWallpaper() else Modifier))
         MaterialTheme(
             colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent),
             motionScheme = MaterialTheme.motionScheme,
@@ -156,15 +169,16 @@ fun Modifier.glassOver(
 ): Modifier {
     val s = ThemeSettings.current
     val bends = shape is CornerBasedShape
-    val alpha = (tintAlpha * clarityScale(s.glassClarity)).coerceIn(0f, 1f)
+    val alpha = (tintAlpha * clarityScale(s.clarity)).coerceIn(0f, 1f)
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             vibrancy()
-            val b = blur.toPx()
+            val b = blur.toPx() * s.blurScale
             if (b > 0.1f) blur(b)
-            if (bends) lens(refraction.toPx(), refraction.toPx() * 2f, chromaticAberration = s.glassRainbow)
+            val r = refraction.toPx() * s.bendScale
+            if (bends && r > 0.5f) lens(r, r * 2f, chromaticAberration = s.rainbow)
         },
         highlight = highlight?.let { h -> { h } },
         shadow = null,
@@ -203,6 +217,8 @@ fun GlassTabBar(
 ) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val currentSelected by androidx.compose.runtime.rememberUpdatedState(selected)
+    val currentOnSelect by androidx.compose.runtime.rememberUpdatedState(onSelect)
     val pos = remember { Animatable(selected.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     val settle = spring<Float>(dampingRatio = 0.6f, stiffness = 360f)
@@ -222,7 +238,7 @@ fun GlassTabBar(
                         val t = pos.value.roundToInt().coerceIn(0, count - 1)
                         dragging = false
                         scope.launch { pos.animateTo(t.toFloat(), settle) }
-                        if (t != selected) onSelect(t)
+                        if (t != currentSelected) currentOnSelect(t)
                     }
                     detectHorizontalDragGestures(
                         onDragStart = { at ->
@@ -234,6 +250,13 @@ fun GlassTabBar(
                     ) { change, dx ->
                         change.consume()
                         scope.launch { pos.snapTo((pos.value + dx / tabPx).coerceIn(-0.25f, count - 0.75f)) }
+                    }
+                }
+                .pointerInput(count) {
+                    // A plain tap picks the tab under the finger.
+                    detectTapGestures { at ->
+                        val t = (at.x / (size.width / count.toFloat())).toInt().coerceIn(0, count - 1)
+                        if (t != currentSelected) currentOnSelect(t) else scope.launch { pos.animateTo(t.toFloat(), settle) }
                     }
                 },
         ) {

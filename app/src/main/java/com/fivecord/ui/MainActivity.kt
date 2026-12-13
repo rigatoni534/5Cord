@@ -114,6 +114,8 @@ import com.fivecord.ui.kit.SheetHost
 import com.fivecord.ui.kit.SheetItem
 import com.fivecord.ui.kit.ActionSheet
 import com.fivecord.ui.kit.GlassTabBar
+import com.fivecord.ui.kit.glassWallpaper
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.fivecord.ui.kit.LocalGlass
 import com.fivecord.ui.kit.glassOn
 import androidx.compose.foundation.border
@@ -196,20 +198,29 @@ class MainActivity : TwelveActivity() {
         app.prefs.setLastGuild(id)
     }
 
+    override val glassHome get() = true
+
     @Composable
     override fun Content() {
         val tick = rememberStoreTick()
+        val backdrop = LocalGlass.current
+        val glassBar = backdrop != null && com.fivecord.ui.theme.ThemeSettings.current.glassTabBar
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0),
-            bottomBar = { if (!glassOn) NavBar(tick) },
+            bottomBar = { if (!glassBar) NavBar(tick) },
         ) { padding ->
             BackHandler(tab != Tab.Home) { tab = Tab.Home }
             val motion = MaterialTheme.motionScheme
+            // The glass tab bar bends the page itself (and the shapes behind it, when the page is glass too).
+            val pageBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+            val pageLayer = if (glassBar) Modifier.layerBackdrop(pageBackdrop)
+                .background(com.fivecord.ui.kit.LocalGlassBase.current)
+                .then(if (glassOn) Modifier.glassWallpaper() else Modifier) else Modifier
             Box(Modifier.fillMaxSize()) {
             androidx.compose.animation.AnimatedContent(
                 targetState = tab,
-                modifier = Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()),
+                modifier = Modifier.fillMaxSize().then(pageLayer).padding(bottom = padding.calculateBottomPadding()),
                 transitionSpec = {
                     // Fade through: the new tab rises in slightly smaller, nudged toward the side it came from.
                     val forward = targetState.ordinal > initialState.ordinal
@@ -219,7 +230,7 @@ class MainActivity : TwelveActivity() {
                 },
                 label = "tab",
             ) { t ->
-                CompositionLocalProvider(LocalBottomSpace provides if (glassOn) 96.dp else 0.dp) {
+                CompositionLocalProvider(LocalBottomSpace provides if (glassBar) 96.dp else 0.dp) {
                     when (t) {
                         Tab.Home -> HomeTab(tick)
                         Tab.Inbox -> InboxTab(tick)
@@ -228,8 +239,7 @@ class MainActivity : TwelveActivity() {
                 }
             }
             // Liquid glass: the tab bar floats over the page as a capsule of glass.
-            val backdrop = LocalGlass.current
-            if (backdrop != null) GlassTabBar(backdrop, Tab.entries.size, tab.ordinal, { tab = Tab.entries[it] },
+            if (glassBar) GlassTabBar(pageBackdrop, Tab.entries.size, tab.ordinal, { tab = Tab.entries[it] },
                 Modifier.align(Alignment.BottomCenter)) { i, selected -> TabIcon(Tab.entries[i], selected, tick, withLabel = true) }
             }
         }

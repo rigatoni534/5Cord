@@ -665,20 +665,7 @@ class SettingsActivity : TwelveActivity() {
             }
 
             SectionHeader("Liquid glass")
-            SwitchRow(if (s.glass) GroupPosition.First else GroupPosition.Single, "Liquid glass",
-                "Bars, cards and the tab bar turn to glass that bends and blurs colorful shapes behind them", R.drawable.mi_auto_awesome, s.glass,
-                modifier = Modifier.testTag("switch:Liquid glass")) { set(s.copy(glass = it)) }
-            if (s.glass) {
-                Group(GroupPosition.Middle) {
-                    Text("Clarity", style = MaterialTheme.typography.titleMedium)
-                    Text(if (s.glassClarity < 0.34f) "Frosted" else if (s.glassClarity < 0.67f) "Balanced" else "Nearly clear",
-                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    androidx.compose.material3.Slider(s.glassClarity, { set(s.copy(glassClarity = it)) }, modifier = Modifier.testTag("glass_clarity"))
-                }
-                SwitchRow(GroupPosition.Last, "Rainbow edges", "Colorful fringes where the glass bends light", R.drawable.mi_looks, s.glassRainbow) {
-                    set(s.copy(glassRainbow = it))
-                }
-            }
+            com.fivecord.ui.kit.LiquidGlassSettings(s) { set(it) }
 
             SectionHeader("Chat effects")
             Effects.ensure()

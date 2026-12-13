@@ -70,7 +70,29 @@ data class ThemeSettings(
     val glassClarity: Float = 0.5f,
     /** Rainbow fringes where the glass bends. */
     val glassRainbow: Boolean = false,
+    /** Blur multiplier (0..3). */
+    val glassBlur: Float = 1f,
+    /** How much the glass bends at its edges (multiplier, 0..2.5). */
+    val glassBend: Float = 1f,
+    /** Glass cards and rows on Home. */
+    val glassHome: Boolean = true,
+    /** Glass on every other screen (Settings, chats, Friends…). */
+    val glassPages: Boolean = true,
+    /** Still Material shapes behind the other screens, for the glass to bend. */
+    val glassShapes: Boolean = true,
+    /** The floating glass tab bar (off: the usual navigation bar). */
+    val glassTabBar: Boolean = true,
+    /** Dialogs, sheets and menus as frosted glass over the app. */
+    val glassPopups: Boolean = true,
+    /** Like Apple does it: glass only for navigation and controls, content stays solid, fixed look. */
+    val faithfulGlass: Boolean = false,
 ) {
+    /** The look actually used: Faithful glass ignores the sliders. */
+    val clarity get() = if (faithfulGlass) 0.7f else glassClarity
+    val blurScale get() = if (faithfulGlass) 1f else glassBlur
+    val bendScale get() = if (faithfulGlass) 1.2f else glassBend
+    val rainbow get() = if (faithfulGlass) false else glassRainbow
+
     fun isDark(systemDark: Boolean) = when (mode) {
         ThemeMode.System -> systemDark
         ThemeMode.Light -> false
@@ -94,6 +116,14 @@ data class ThemeSettings(
                 glass = sp.getBoolean("theme_glass", false),
                 glassClarity = sp.getFloat("theme_glass_clarity", 0.5f),
                 glassRainbow = sp.getBoolean("theme_glass_rainbow", false),
+                glassBlur = sp.getFloat("theme_glass_blur", 1f),
+                glassBend = sp.getFloat("theme_glass_bend", 1f),
+                glassHome = sp.getBoolean("theme_glass_home", true),
+                glassPages = sp.getBoolean("theme_glass_pages", true),
+                glassShapes = sp.getBoolean("theme_glass_shapes", true),
+                glassTabBar = sp.getBoolean("theme_glass_tabbar", true),
+                glassPopups = sp.getBoolean("theme_glass_popups", true),
+                faithfulGlass = sp.getBoolean("theme_glass_faithful", false),
             )
         }
 
@@ -109,6 +139,14 @@ data class ThemeSettings(
                 .putBoolean("theme_glass", s.glass)
                 .putFloat("theme_glass_clarity", s.glassClarity)
                 .putBoolean("theme_glass_rainbow", s.glassRainbow)
+                .putFloat("theme_glass_blur", s.glassBlur)
+                .putFloat("theme_glass_bend", s.glassBend)
+                .putBoolean("theme_glass_home", s.glassHome)
+                .putBoolean("theme_glass_pages", s.glassPages)
+                .putBoolean("theme_glass_shapes", s.glassShapes)
+                .putBoolean("theme_glass_tabbar", s.glassTabBar)
+                .putBoolean("theme_glass_popups", s.glassPopups)
+                .putBoolean("theme_glass_faithful", s.faithfulGlass)
                 .apply()
             current = s
             Palette.load(c)
@@ -141,6 +179,14 @@ data class ThemeSettings(
                 .putBoolean("theme_glass", s.glass)
                 .putFloat("theme_glass_clarity", s.glassClarity)
                 .putBoolean("theme_glass_rainbow", s.glassRainbow)
+                .putFloat("theme_glass_blur", s.glassBlur)
+                .putFloat("theme_glass_bend", s.glassBend)
+                .putBoolean("theme_glass_home", s.glassHome)
+                .putBoolean("theme_glass_pages", s.glassPages)
+                .putBoolean("theme_glass_shapes", s.glassShapes)
+                .putBoolean("theme_glass_tabbar", s.glassTabBar)
+                .putBoolean("theme_glass_popups", s.glassPopups)
+                .putBoolean("theme_glass_faithful", s.faithfulGlass)
                 .apply()
         }
 
@@ -242,7 +288,9 @@ fun TwelveTheme(content: @Composable () -> Unit) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = MotionScheme.expressive(),
-            content = content,
-        )
+        ) {
+            // Text and icons outside a Surface default to black; follow the theme instead (dark mode).
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface, content = content)
+        }
     }
 }

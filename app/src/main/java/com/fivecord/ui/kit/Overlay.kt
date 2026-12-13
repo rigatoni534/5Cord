@@ -28,13 +28,43 @@ class OverlayWindow(context: Context) : ComponentDialog(context, R.style.Theme_T
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val s = ThemeSettings.current
+        val glass = s.glass && s.glassPopups
         window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
+                // Frosted glass: the app blurs behind the popup (where the phone supports window blur).
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                w.attributes = w.attributes.apply {
+                    blurBehindRadius = (context.resources.displayMetrics.density * 20f * s.blurScale).toInt().coerceAtLeast(1)
+                }
+            }
         }
         val view = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent { TwelveTheme { content { dismiss() } } }
+            setContent {
+                TwelveTheme {
+                    if (!glass) content { dismiss() }
+                    else {
+                        // Sheets, dialogs and menus see-through, more so the clearer the glass.
+                        val c = androidx.compose.material3.MaterialTheme.colorScheme
+                        val a = 0.9f - 0.4f * s.clarity
+                        androidx.compose.material3.MaterialTheme(
+                            colorScheme = c.copy(
+                                surfaceContainerLowest = c.surfaceContainerLowest.copy(alpha = a),
+                                surfaceContainerLow = c.surfaceContainerLow.copy(alpha = a),
+                                surfaceContainer = c.surfaceContainer.copy(alpha = a),
+                                surfaceContainerHigh = c.surfaceContainerHigh.copy(alpha = a),
+                                surfaceContainerHighest = c.surfaceContainerHighest.copy(alpha = a),
+                            ),
+                            motionScheme = androidx.compose.material3.MaterialTheme.motionScheme,
+                            shapes = androidx.compose.material3.MaterialTheme.shapes,
+                            typography = androidx.compose.material3.MaterialTheme.typography,
+                        ) { content { dismiss() } }
+                    }
+                }
+            }
         }
         setContentView(view)
     }

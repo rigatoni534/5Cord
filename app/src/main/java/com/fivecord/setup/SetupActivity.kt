@@ -314,10 +314,7 @@ class SetupActivity : TwelveActivity() {
                 SwitchRow(GroupPosition.Last, "Pure black", "Black backgrounds in the dark theme", R.drawable.mi_contrast, s.amoled) { set(s.copy(amoled = it)) }
             }
             StepId.Glass -> {
-                SwitchRow(GroupPosition.First, "Liquid glass", "Turn it on to see it right here", R.drawable.mi_auto_awesome, s.glass) { set(s.copy(glass = it)) }
-                Spacer(Modifier.height(2.dp))
-                SwitchRow(GroupPosition.Last, "Rainbow edges", "Colorful fringes where the glass bends", R.drawable.mi_looks, s.glassRainbow,
-                    enabled = s.glass) { set(s.copy(glassRainbow = it)) }
+                com.fivecord.ui.kit.LiquidGlassSettings(s, headers = false) { set(it) }
             }
             StepId.Effects -> {
                 Effects.ensure()

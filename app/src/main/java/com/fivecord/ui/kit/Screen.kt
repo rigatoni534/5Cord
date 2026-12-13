@@ -56,8 +56,19 @@ abstract class TwelveActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (!beforeContent(savedInstanceState)) return
-        setContent { TwelveTheme { GlassRoot(ThemeSettings.current.glass) { Content() } } }
+        setContent {
+            TwelveTheme {
+                val s = ThemeSettings.current
+                // Home has its own switch (and needs the backdrop for the glass tab bar); other screens follow "Other pages".
+                val on = s.glass && if (glassHome) (s.glassHome || s.glassTabBar) else s.glassPages
+                val surfaces = !s.faithfulGlass && (if (glassHome) s.glassHome else true)
+                GlassRoot(on, surfaces = surfaces, shapes = glassHome || s.glassShapes) { Content() }
+            }
+        }
     }
+
+    /** True for Home (the main screen), whose liquid glass has its own setting. */
+    protected open val glassHome: Boolean get() = false
 
     /** Runs before the content is set; return false to stop (e.g. after finish()). */
     protected open fun beforeContent(savedInstanceState: Bundle?): Boolean = true

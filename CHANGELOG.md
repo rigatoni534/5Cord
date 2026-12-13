@@ -3,6 +3,14 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 2.0.2
+*December 13, 2026*
+- **Fixed the glass tab bar not responding to taps**, which could leave you stuck on one tab. Tap a tab, or grab the pill and slide it.
+- **All of Pastaboard's liquid glass settings** (Settings → Appearance, and in setup): Faithful Liquid Glass (glass only for navigation and controls, content stays solid), where glass shows (Home, other screens, the shapes behind them, the tab bar, popups), and how it looks (clarity, blur, refraction, rainbow edges).
+- The glass tab bar now bends the page behind it, not just the background shapes.
+- Glass popups: dialogs, sheets and menus are frosted glass over the app.
+- Fixed black text in setup (and other places) with the dark theme.
+
 ## 2.0.1
 *December 13, 2026*
 - Fixed 12Cord closing right after it opens. A library behind the new widgets was broken by the release build's code shrinking.
