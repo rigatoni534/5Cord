@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon colors (12Cord blurple). Android 12+ uses the wallpaper's palette (values-v31). -->
+<resources>
+    <color name="ic_background">#FFE0E0FF</color>
+    <color name="ic_bubble">#FF4F5BD5</color>
+    <color name="ic_dots">#FFE0E0FF</color>
+    <color name="ic_badge">#FF7E5260</color>
+    <color name="ic_badge_icon">#FFFFD9E3</color>
+</resources>
