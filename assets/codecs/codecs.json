@@ -9,8 +9,47 @@
       "lib_sha256": "9fc6f8e4cc60d5cf245481e2eee77af6c126cc6f8f1d7affd2d66eca3b671ec2",
       "since": "3.7.0",
       "components": [
-        { "name": "FFmpeg", "version": "7.1.1", "license": "LGPL-2.1-or-later", "license_file": "LICENSE-FFmpeg-LGPL-2.1.txt", "source": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz" },
-        { "name": "dav1d", "version": "1.5.1", "license": "BSD-2-Clause", "license_file": "LICENSE-dav1d.txt", "source": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz" }
+        {
+          "name": "FFmpeg",
+          "version": "7.1.1",
+          "license": "LGPL-2.1-or-later",
+          "license_file": "LICENSE-FFmpeg-LGPL-2.1.txt",
+          "source": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz"
+        },
+        {
+          "name": "dav1d",
+          "version": "1.5.1",
+          "license": "BSD-2-Clause",
+          "license_file": "LICENSE-dav1d.txt",
+          "source": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz"
+        }
+      ],
+      "build": "https://github.com/rigatoni534/5Cord/tree/main/codecs",
+      "plays": "HEVC/H.265, AV1, VP9, H.264 (all profiles, 10-bit), MPEG-4/DivX/Xvid, MPEG-2, ProRes, Theora, WMV/VC-1; AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC, ALAC, MP3, WMA, AMR; MKV/WebM, MP4/MOV, AVI, FLV, MPEG-TS, OGG"
+    },
+    {
+      "file": "fivecodec-1-arm64-v8a.zip",
+      "abi": "arm64-v8a",
+      "size": 2464467,
+      "sha256": "657e44b75c504fc504800a058551fb65be27895b0cf6f4e27473c6bd40f3cd53",
+      "lib": "libfivecodec.so",
+      "lib_sha256": "b170d34531830f6e12db7edf1a0264331bb93c39eecfbb38b0f49f0ca76ec399",
+      "since": "12Cord 2.0.0",
+      "components": [
+        {
+          "name": "FFmpeg",
+          "version": "7.1.1",
+          "license": "LGPL-2.1-or-later",
+          "license_file": "LICENSE-FFmpeg-LGPL-2.1.txt",
+          "source": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz"
+        },
+        {
+          "name": "dav1d",
+          "version": "1.5.1",
+          "license": "BSD-2-Clause",
+          "license_file": "LICENSE-dav1d.txt",
+          "source": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz"
+        }
       ],
       "build": "https://github.com/rigatoni534/5Cord/tree/main/codecs",
       "plays": "HEVC/H.265, AV1, VP9, H.264 (all profiles, 10-bit), MPEG-4/DivX/Xvid, MPEG-2, ProRes, Theora, WMV/VC-1; AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC, ALAC, MP3, WMA, AMR; MKV/WebM, MP4/MOV, AVI, FLV, MPEG-TS, OGG"
