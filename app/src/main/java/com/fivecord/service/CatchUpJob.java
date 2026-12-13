@@ -116,6 +116,7 @@ public final class CatchUpJob extends JobService {
 
     private void finish(App app, String upTo, JobParameters params, boolean retry) {
         if (upTo != null) app.prefs.sp().edit().putString(MARK, upTo).apply();
+        com.fivecord.widget.Widgets.refresh(app);
         if (!app.isForeground() && !CallService.running()) app.gateway.pause();
         jobFinished(params, retry);
     }

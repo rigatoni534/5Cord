@@ -158,6 +158,7 @@ public final class App extends Application {
     }
 
     private void onBackground() {
+        com.fivecord.widget.Widgets.refresh(this);
         if (foregroundAt > 0) com.fivecord.stats.Stats.appTime(android.os.SystemClock.elapsedRealtime() - foregroundAt);
         foregroundAt = 0;
         if (!serviceRunning && !com.fivecord.service.CallService.running()) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);

@@ -11,4 +11,10 @@
     <string name="settings">Settings</string>
     <string name="message_hint">Message</string>
     <string name="no_send_perm">You can\'t send messages here</string>
+    <string name="widget_recent_desc">Your latest DMs, unread ones marked</string>
+    <string name="widget_quick_dm_desc">Message the people you talk to most</string>
+    <string name="widget_quick_call_desc">Call the people you talk to most</string>
+    <string name="widget_recent">Recent messages</string>
+    <string name="widget_quick_dm">Quick DM</string>
+    <string name="widget_quick_call">Quick call</string>
 </resources>
