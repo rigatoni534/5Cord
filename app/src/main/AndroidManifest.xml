@@ -73,6 +73,7 @@
         <activity
             android:name=".ui.ImportActivity"
             android:exported="true"
+            android:theme="@style/Theme.Twelve"
             android:excludeFromRecents="true" />
         <activity
             android:name=".ui.LoginActivity"
@@ -91,7 +92,7 @@
         <activity android:name=".ui.ServerActivity" />
         <activity android:name=".ui.AdminActivity" />
         <activity android:name=".ui.AccountActivity" />
-        <activity android:name=".ui.QrLoginActivity" />
+        <activity android:name=".ui.QrLoginActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".ui.ThreadsActivity" />
         <activity android:name=".ui.FriendsActivity" />
         <activity
