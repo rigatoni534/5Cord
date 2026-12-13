@@ -89,10 +89,12 @@ public final class App extends Application {
                 if (--started == 0) onBackground();
             }
             @Override public void onActivityCreated(Activity a, Bundle b) {
+                if (a instanceof com.fivecord.ui.kit.TwelveActivity) return; // Compose screens style themselves
                 com.fivecord.util.ThemeChrome.onCreated(a);
                 com.fivecord.ui.MenuKeys.install(a); // 5Cord's own ⋮ menu; Menu key: once = menu, twice = search
             }
             @Override public void onActivityResumed(Activity a) {
+                if (a instanceof com.fivecord.ui.kit.TwelveActivity) return;
                 com.fivecord.util.ThemeChrome.onResumed(a);
                 com.fivecord.ui.CallBanner.update(a);   // "In call with …" strip while a call runs
             }

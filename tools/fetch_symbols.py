@@ -25,7 +25,7 @@ EXTRA = ["home", "inbox", "chat_bubble", "dns", "explore", "mood", "keyboard_arr
          "keyboard_arrow_up", "unfold_more", "notifications_paused", "mark_email_unread", "alternate_email",
          "chat_add_on", "forum", "groups", "person_search", "spa", "electric_bolt", "image_search", "add_photo_alternate",
          "speed", "public", "code", "privacy_tip", "key", "devices", "apps", "download", "upload", "sync", "cloud_off",
-         "arrow_upward", "expand_less", "fingerprint", "qr_code_2", "qr_code_scanner", "password", "badge"]
+         "arrow_upward", "expand_less", "fingerprint", "qr_code_2", "qr_code_scanner", "password", "badge", "visibility", "login", "smartphone"]
 
 def svg(name, fill):
     url = f"https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/{name}/{'fill1' if fill else 'default'}/24px.svg"

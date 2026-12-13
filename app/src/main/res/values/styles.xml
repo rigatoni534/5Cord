@@ -171,4 +171,12 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+
+    <!-- Window theme for Compose screens: everything is drawn by TwelveTheme. -->
+    <style name="Theme.Twelve" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/m3l_surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>
