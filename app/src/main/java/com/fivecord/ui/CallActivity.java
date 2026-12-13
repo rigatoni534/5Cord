@@ -87,6 +87,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        registerBack();
         density = getResources().getDisplayMetrics().density;
         calls = Calls.get();
         Window w = getWindow();
@@ -882,6 +883,14 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         } catch (Throwable ignored) {}
     }
 
+    private void registerBack() {
+        // with a modern target Android no longer calls onBackPressed: listen for back here
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+    }
+
+    @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (calls.state() == Calls.State.INCOMING) { moveTaskToBack(true); return; }
         if (focus != null) { toggleFocus(focus); return; }

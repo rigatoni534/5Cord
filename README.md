@@ -1,8 +1,8 @@
 # 12Cord
 
-12Cord is the follow-up to 5Cord: a small, native (Java + XML Views) Discord
-client, rebuilt for **Android 12 and later** with **Material You / Material
-Design 3**. It has the same Discord connection, login and features as 5Cord
+12Cord is the follow-up to 5Cord: a native Discord client rebuilt for
+**Android 12 and later**, with a new interface in **Material 3 Expressive**
+(Kotlin + Jetpack Compose) on top of 5Cord's Java networking core. It has the same Discord connection, login and features as 5Cord
 4.0, without the workarounds Android 5 needed.
 
 > ⚠️ Third-party clients are against Discord's Terms of Service. Your token
@@ -14,11 +14,14 @@ itself from there. It installs next to 5Cord (package `com.twelvecord`), and
 5Cord X can move your saved accounts over (**Get 12Cord → Move accounts**).
 
 **What's different from 5Cord**
-- Material You colors from your wallpaper (light/dark follows the system), plus
-  Discord Dark/Light, AMOLED and custom themes. Material 3 dialogs, menus,
-  switches, buttons, text fields, top bar and server tiles.
+- A complete redesign in Material 3 Expressive with Jetpack Compose: bottom
+  navigation (Servers, Messages, Inbox, You), large flexible top bars, grouped
+  lists, shape morphing, spring motion. Main, chat, login, QR login, account
+  import and settings are Compose; the remaining screens use Material 3 Views.
+- Material You colors from the wallpaper or a seed color with a choice of
+  styles, light/dark/system, pure black (AMOLED) and contrast levels.
 - Adaptive app icon with a monochrome layer for themed icons.
-- minSdk 31 / targetSdk 34: foreground-service types, the notification
+- minSdk 31 / targetSdk 37 (edge to edge, predictive back): foreground-service types, the notification
   permission, immutable PendingIntents, exact-alarm fallback, the system
   photo picker, MediaStore saving without storage permission, the default
   network callback and call-style notifications.

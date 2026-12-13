@@ -60,6 +60,28 @@ public final class ThemeChrome {
         c.setSystemBarsAppearance(v, mask);
     }
 
+    /**
+     * The View screens were laid out for windows that stop at the system bars. With a modern target
+     * the window is always edge to edge, so pad the content by the bars, the cutout and the keyboard.
+     * Screens with an app bar get their top inset from it.
+     */
+    public static void edgeToEdge(final Activity a) {
+        if (android.os.Build.VERSION.SDK_INT < 35) return; // older Androids fit the window to the bars already
+        if (themeOf(a) == R.style.AppTheme_Image) return; // full-screen viewers handle it themselves
+        final View content = a.findViewById(android.R.id.content);
+        if (content == null) return;
+        content.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets b = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = in.getInsets(android.view.WindowInsets.Type.ime());
+            ActionBar ab = a.getActionBar();
+            int top = ab != null && ab.isShowing() ? 0 : b.top;
+            v.setPadding(b.left, top, b.right, Math.max(b.bottom, ime.bottom));
+            return in;
+        });
+        content.requestApplyInsets();
+    }
+
     /** From onActivityResumed: the app bar exists by now; repaint it (cheap, and catches theme changes). */
     public static void onResumed(Activity a) {
         if (themeOf(a) == R.style.AppTheme_Image) return;

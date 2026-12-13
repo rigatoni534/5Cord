@@ -93,6 +93,10 @@ public final class App extends Application {
                 com.fivecord.util.ThemeChrome.onCreated(a);
                 com.fivecord.ui.MenuKeys.install(a); // 5Cord's own ⋮ menu; Menu key: once = menu, twice = search
             }
+            @Override public void onActivityPostCreated(Activity a, Bundle b) {
+                if (a instanceof com.fivecord.ui.kit.TwelveActivity) return;
+                com.fivecord.util.ThemeChrome.edgeToEdge(a); // Android 15+ draws every window edge to edge
+            }
             @Override public void onActivityResumed(Activity a) {
                 if (a instanceof com.fivecord.ui.kit.TwelveActivity) return;
                 com.fivecord.util.ThemeChrome.onResumed(a);
