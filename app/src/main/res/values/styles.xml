@@ -53,6 +53,7 @@
 
     <!-- Material 3 dialogs: 28dp corners, 24sp headline, text buttons in the primary color -->
     <style name="AppTheme.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:buttonBarButtonStyle">@style/M3.TextButton</item>
         <item name="android:colorAccent">@color/m3d_primary</item>
         <item name="android:colorBackground">@color/m3d_surface_high</item>
         <item name="android:windowBackground">@drawable/m3_dialog_bg_d</item>
@@ -68,6 +69,12 @@
         <item name="android:textSize">24sp</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:textStyle">normal</item>
+    </style>
+    <!-- M3 text buttons in dialogs: sentence case, medium weight -->
+    <style name="M3.TextButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">14sp</item>
     </style>
     <style name="M3.Switch.Dark" parent="@android:style/Widget.Material.CompoundButton.Switch">
         <item name="android:thumb">@drawable/m3_switch_thumb_d</item>
@@ -149,6 +156,7 @@
         <item name="android:listPopupWindowStyle">@style/M3.Menu.Light</item>
     </style>
     <style name="AppThemeLight.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:buttonBarButtonStyle">@style/M3.TextButton</item>
         <item name="android:colorAccent">@color/m3l_primary</item>
         <item name="android:colorBackground">@color/m3l_surface_high</item>
         <item name="android:windowBackground">@drawable/m3_dialog_bg_l</item>
