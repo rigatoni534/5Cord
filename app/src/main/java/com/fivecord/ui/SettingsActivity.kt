@@ -422,8 +422,8 @@ class SettingsActivity : TwelveActivity() {
 
     private fun LazyListScope.notifications() {
         section(null,
-            Toggle("Stay connected in background", "Keeps a small foreground service with the gateway open for DM and mention " +
-                "notifications. Turn off to save battery; you'll only get messages while the app is open.",
+            Toggle("Check in the background", "About every 15 minutes Android lets 12Cord look for new DMs and mentions and " +
+                "notify you. No ongoing notification. While 12Cord is open, messages arrive instantly. Turn off to save battery.",
                 { prefs.notificationsEnabled() }, icon = R.drawable.mi_sync) { prefs.setNotificationsEnabled(it); app.syncService() },
         )
         note("Do Not Disturb status silences pop-ups, like on Discord. Mute servers and channels from their long-press menu.")
@@ -821,7 +821,7 @@ class SettingsActivity : TwelveActivity() {
                 Category(PRIVACY, R.drawable.mi_security, "Privacy & Safety", "Blocked users, DMs, friend requests"),
                 Category(APPEARANCE, R.drawable.mi_palette, "Appearance", "Material You, colors, dark mode, text size"),
                 Category(CHAT, R.drawable.mi_chat, "Chat", "GIFs, swipe to reply, reply mentions, typing"),
-                Category(NOTIFICATIONS, R.drawable.mi_notifications, "Notifications", "Background connection, quiet hours, keywords"),
+                Category(NOTIFICATIONS, R.drawable.mi_notifications, "Notifications", "Background checks, quiet hours, keywords"),
                 Category(VOICE, R.drawable.mi_headset, "Voice & Video", "Noise suppression, speakerphone"),
                 Category(DATA, R.drawable.mi_storage, "Data & Storage", "Data saver, image previews, caches"),
                 Category(ADVANCED, R.drawable.mi_tune, "Advanced", "Developer mode, gateway options"),

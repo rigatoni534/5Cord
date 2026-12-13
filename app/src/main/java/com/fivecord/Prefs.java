@@ -15,6 +15,7 @@ public final class Prefs {
     public String token() { return sp.getString("token", null); }
     public void setToken(String t) { sp.edit().putString("token", t).commit(); }
 
+    public SharedPreferences sp() { return sp; }
     public boolean notificationsEnabled() { return sp.getBoolean("notify_service", true); }
     public void setNotificationsEnabled(boolean b) { sp.edit().putBoolean("notify_service", b).apply(); }
 

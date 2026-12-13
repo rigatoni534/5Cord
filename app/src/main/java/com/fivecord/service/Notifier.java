@@ -38,10 +38,9 @@ public final class Notifier {
         nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel m = new NotificationChannel(CH_MESSAGES, "Messages & mentions", NotificationManager.IMPORTANCE_HIGH);
-            NotificationChannel s = new NotificationChannel(CH_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN);
-            s.setShowBadge(false);
             nm.createNotificationChannel(m);
-            nm.createNotificationChannel(s);
+            // 12Cord 2.0 has no ongoing "listening" notification: drop 1.0's channel for it.
+            nm.deleteNotificationChannel(CH_SERVICE);
         }
     }
 

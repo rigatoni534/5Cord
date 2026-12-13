@@ -16,8 +16,7 @@
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <!-- foreground services must say what they're for (Android 14) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
@@ -49,6 +48,7 @@
 
     <application
         android:name=".App"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -83,7 +83,7 @@
         <activity
             android:name=".ui.ChatActivity"
             android:parentActivityName=".ui.MainActivity"
-            android:theme="@style/Theme.Twelve"
+            android:theme="@style/Theme.Twelve.Chat"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".ui.MentionsActivity" />
@@ -146,13 +146,9 @@
             android:theme="@style/AppTheme.NoBar" />
 
         <service
-            android:name=".service.GatewayService"
+            android:name=".service.CatchUpJob"
             android:exported="false"
-            android:foregroundServiceType="specialUse|dataSync">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the connection to Discord's gateway open so messages and mentions arrive as notifications (12Cord has no push server)." />
-        </service>
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".service.CallService"
             android:exported="false"

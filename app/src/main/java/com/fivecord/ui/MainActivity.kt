@@ -113,6 +113,13 @@ import com.fivecord.ui.kit.SectionHeader
 import com.fivecord.ui.kit.SheetHost
 import com.fivecord.ui.kit.SheetItem
 import com.fivecord.ui.kit.ActionSheet
+import com.fivecord.ui.kit.GlassTabBar
+import com.fivecord.ui.kit.LocalGlass
+import com.fivecord.ui.kit.glassOn
+import androidx.compose.foundation.border
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
 import com.fivecord.ui.kit.Sym
 import com.fivecord.ui.kit.TwelveActivity
 import com.fivecord.ui.kit.positionOf
@@ -127,17 +134,23 @@ import com.fivecord.update.Updater
 import com.fivecord.util.SystemPerms
 
 private enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
-    Servers("Servers", R.drawable.mi_dns),
-    Messages("Messages", R.drawable.mi_chat_bubble),
+    Home("Home", R.drawable.mi_home),
     Inbox("Inbox", R.drawable.mi_inbox),
     You("You", R.drawable.mi_account_circle),
 }
 
-/** Home: Servers, Messages (DMs), Inbox and You, on a Material 3 Expressive navigation bar. */
+/** "Server" picked in the rail that means the direct messages list. */
+private const val DMS = "@me"
+
+/**
+ * Home (servers and direct messages side by side: the rail, then the DM list or a server's
+ * channels), Inbox and You, on a Material 3 Expressive navigation bar (a floating glass bar in
+ * liquid glass mode). You's icon is your profile picture with your status.
+ */
 class MainActivity : TwelveActivity() {
     private val sheet = SheetHost()
     private var selectedGuild by mutableStateOf<String?>(null)
-    private var tab by mutableStateOf(Tab.Servers)
+    private var tab by mutableStateOf(Tab.Home)
 
     override fun beforeContent(savedInstanceState: Bundle?): Boolean {
         if (!app.loggedIn()) {
@@ -145,9 +158,9 @@ class MainActivity : TwelveActivity() {
             finish()
             return false
         }
-        selectedGuild = app.prefs.lastGuild()
-        intent.getStringExtra(EXTRA_GUILD)?.let { selectedGuild = it; tab = Tab.Servers }
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_DMS, false)) tab = Tab.Messages
+        selectedGuild = app.prefs.lastGuild() ?: DMS
+        intent.getStringExtra(EXTRA_GUILD)?.let { selectedGuild = it; tab = Tab.Home }
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_DMS, false)) { selectedGuild = DMS; tab = Tab.Home }
         app.connectIfLoggedIn()
         if (savedInstanceState == null) {
             SystemPerms.notifications(this, false) // Android 13+: ask once
@@ -160,7 +173,8 @@ class MainActivity : TwelveActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == com.fivecord.update.Updater.ActionInstallStatus) { com.fivecord.update.Updater.onInstallStatus(this, intent); return }
-        intent.getStringExtra(EXTRA_GUILD)?.let { selectGuild(it); tab = Tab.Servers }
+        intent.getStringExtra(EXTRA_GUILD)?.let { selectGuild(it); tab = Tab.Home }
+        if (intent.getBooleanExtra(EXTRA_DMS, false)) { selectGuild(DMS); tab = Tab.Home }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -179,40 +193,11 @@ class MainActivity : TwelveActivity() {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0),
-            bottomBar = {
-                ShortNavigationBar {
-                    Tab.entries.forEach { t ->
-                        val selected = t == tab
-                        // The picked tab's icon pops: a quick squash and a springy bounce back.
-                        val pop = remember { Animatable(1f) }
-                        LaunchedEffect(selected) {
-                            if (selected) {
-                                pop.snapTo(0.78f)
-                                pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
-                            }
-                        }
-                        val badge = remember(tick, t) { tabBadge(t) }
-                        ShortNavigationBarItem(
-                            selected = selected,
-                            onClick = { tab = t },
-                            modifier = Modifier.testTag("tab_" + t.name.lowercase()),
-                            icon = {
-                                Box {
-                                    Icon(
-                                        painterResource(if (selected) rememberFilled(t.icon) else t.icon), null,
-                                        Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
-                                    )
-                                    if (badge > 0) CountBadge(badge, Modifier.align(Alignment.TopEnd).offset(10.dp, (-6).dp))
-                                }
-                            },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-            },
+            bottomBar = { if (!glassOn) NavBar(tick) },
         ) { padding ->
-            BackHandler(tab != Tab.Servers) { tab = Tab.Servers }
+            BackHandler(tab != Tab.Home) { tab = Tab.Home }
             val motion = MaterialTheme.motionScheme
+            Box(Modifier.fillMaxSize()) {
             androidx.compose.animation.AnimatedContent(
                 targetState = tab,
                 modifier = Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()),
@@ -225,22 +210,76 @@ class MainActivity : TwelveActivity() {
                 },
                 label = "tab",
             ) { t ->
-                when (t) {
-                    Tab.Servers -> ServersTab(tick)
-                    Tab.Messages -> MessagesTab(tick)
-                    Tab.Inbox -> InboxTab(tick)
-                    Tab.You -> YouTab(tick)
+                CompositionLocalProvider(LocalBottomSpace provides if (glassOn) 96.dp else 0.dp) {
+                    when (t) {
+                        Tab.Home -> HomeTab(tick)
+                        Tab.Inbox -> InboxTab(tick)
+                        Tab.You -> YouTab(tick)
+                    }
                 }
+            }
+            // Liquid glass: the tab bar floats over the page as a capsule of glass.
+            val backdrop = LocalGlass.current
+            if (backdrop != null) GlassTabBar(backdrop, Tab.entries.size, tab.ordinal, { tab = Tab.entries[it] },
+                Modifier.align(Alignment.BottomCenter)) { i, selected -> TabIcon(Tab.entries[i], selected, tick, withLabel = true) }
             }
         }
         ActionSheet(sheet)
         com.fivecord.update.UpdatePopup()
     }
 
+    @Composable
+    private fun NavBar(tick: Int) {
+        ShortNavigationBar {
+            Tab.entries.forEach { t ->
+                val selected = t == tab
+                ShortNavigationBarItem(
+                    selected = selected,
+                    onClick = { tab = t },
+                    modifier = Modifier.testTag("tab_" + t.name.lowercase()),
+                    icon = { TabIcon(t, selected, tick, withLabel = false) },
+                    label = { Text(t.label) },
+                )
+            }
+        }
+    }
+
+    /** A tab's icon: filled when picked (with a springy pop), outlined otherwise; You is your picture and status. */
+    @Composable
+    private fun TabIcon(t: Tab, selected: Boolean, tick: Int, withLabel: Boolean) {
+        val pop = remember { Animatable(1f) }
+        LaunchedEffect(selected) {
+            if (selected) {
+                pop.snapTo(0.78f)
+                pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+            }
+        }
+        val badge = remember(tick, t) { tabBadge(t) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                if (t == Tab.You) {
+                    val store = app.store
+                    val me = store.me
+                    val status = if (store.myStatus == "invisible") "offline" else store.myStatus
+                    Box(Modifier.size(28.dp).then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                        .padding(if (selected) 2.dp else 0.dp)) {
+                        Avatar(me?.avatarOrDefault(64), size = if (selected) 24.dp else 28.dp, fallback = me?.displayName(), status = status)
+                    }
+                } else {
+                    Icon(painterResource(if (selected) rememberFilled(t.icon) else t.icon), null,
+                        tint = if (withLabel && selected) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
+                }
+                if (badge > 0) CountBadge(badge, Modifier.align(Alignment.TopEnd).offset(10.dp, (-6).dp))
+            }
+            if (withLabel) Text(t.label, style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
     private fun tabBadge(t: Tab): Int {
         val store = app.store
         return when (t) {
-            Tab.Messages -> store.privateUnreadCount()
+            Tab.Home -> store.privateUnreadCount()
             Tab.Inbox -> store.incomingRequests() + store.messageRequests(false).size
             else -> 0
         }
@@ -251,15 +290,14 @@ class MainActivity : TwelveActivity() {
     // =========================================================================================
 
     @Composable
-    private fun ServersTab(tick: Int) {
+    private fun HomeTab(tick: Int) {
         val store = app.store
-        val guilds = remember(tick) { store.guilds.toList() }
-        if (selectedGuild == null && guilds.isNotEmpty()) selectGuild(guilds[0].id)
-        val g = remember(tick, selectedGuild) { store.guild(selectedGuild) }
+        val g = remember(tick, selectedGuild) { if (selectedGuild == DMS) null else store.guild(selectedGuild) }
         Row(Modifier.fillMaxSize().statusBarsPadding()) {
             ServerRail(tick)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when {
+                    selectedGuild == DMS || selectedGuild == null -> MessagesTab(tick)
                     g != null -> ChannelPane(g, tick)
                     !store.ready -> Column {
                         ConnectionBanner(tick)
@@ -310,10 +348,14 @@ class MainActivity : TwelveActivity() {
         LazyColumn(
             Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .testTag("server_rail"),
-            contentPadding = PaddingValues(vertical = 12.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + LocalBottomSpace.current),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            item(key = "dms") { DmTile(tick) }
+            item(key = "divider") {
+                Box(Modifier.width(32.dp).height(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+            }
             itemsIndexed(rows, key = { _, r -> r.folder?.let { "f" + it.id } ?: ("g" + r.guild!!.id) }) { i, r ->
                 Box(Modifier.springIn(entrance, i)) {
                     if (r.folder != null) FolderTile(r.folder) {
@@ -372,6 +414,29 @@ class MainActivity : TwelveActivity() {
             if (mentions > 0) CountBadge(mentions, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp))
             if (folderTint != null) Box(Modifier.align(Alignment.CenterEnd).width(3.dp).height(28.dp).clip(CircleShape)
                 .background(folderTint.copy(alpha = 0.6f)))
+        }
+    }
+
+    /** The top of the rail: direct messages, a speech bubble in a morphing tile, with the unread count. */
+    @Composable
+    private fun DmTile(tick: Int) {
+        val selected = selectedGuild == DMS || selectedGuild == null
+        val unread = remember(tick) { app.store.privateUnreadCount() }
+        val motion = MaterialTheme.motionScheme
+        val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+        val progress by animateFloatAsState(if (selected) 1f else 0f, motion.defaultSpatialSpec(), label = "dmTile")
+        val pill by animateDpAsState(if (selected) 36.dp else 0.dp, motion.defaultSpatialSpec(), label = "dmPill")
+        Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterStart).width(4.dp).height(pill)
+                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(MaterialTheme.colorScheme.onSurface))
+            Surface(
+                onClick = { selectGuild(DMS) },
+                shape = MorphShape(morph, progress, progress * 30f),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(52.dp).semantics { contentDescription = "Direct messages" }.testTag("rail_dms"),
+            ) { Box(contentAlignment = Alignment.Center) { Sym(R.drawable.mi_chat_bubble, size = 26.dp, filled = selected) } }
+            if (unread > 0) CountBadge(unread, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp))
         }
     }
 
@@ -523,7 +588,7 @@ class MainActivity : TwelveActivity() {
         val entrance = rememberEntrance()
         LazyColumn(
             Modifier.fillMaxSize().testTag("channels"),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp + LocalBottomSpace.current),
             verticalArrangement = Arrangement.spacedBy(GroupGap),
         ) {
             item(key = "header") { ServerHeader(g) }
@@ -675,10 +740,13 @@ class MainActivity : TwelveActivity() {
         val entrance = rememberEntrance()
         Scaffold(
             Modifier.nestedScroll(scroll.nestedScrollConnection),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = Color.Transparent,
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
             topBar = {
                 LargeFlexibleTopAppBar(
+                    windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                     title = { Text("Messages") },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                     subtitle = { MyStatusLine(tick) },
                     actions = {
                         IconButton(onClick = { Switcher.open(this@MainActivity) }) { Sym(R.drawable.mi_search) }
@@ -688,6 +756,7 @@ class MainActivity : TwelveActivity() {
             },
             floatingActionButton = {
                 FloatingActionButtonMenu(
+                    modifier = Modifier.padding(bottom = LocalBottomSpace.current),
                     expanded = fabOpen,
                     button = {
                         ToggleFloatingActionButton(
@@ -710,7 +779,7 @@ class MainActivity : TwelveActivity() {
         ) { pad ->
             LazyColumn(
                 Modifier.fillMaxSize().testTag("dms"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 96.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = pad.calculateTopPadding(), bottom = 96.dp + LocalBottomSpace.current),
                 verticalArrangement = Arrangement.spacedBy(GroupGap),
             ) {
                 item(key = "banner") { ConnectionBanner(tick) }
@@ -814,7 +883,7 @@ class MainActivity : TwelveActivity() {
         ) { pad ->
             LazyColumn(
                 Modifier.fillMaxSize().testTag("inbox"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 24.dp + LocalBottomSpace.current),
                 verticalArrangement = Arrangement.spacedBy(GroupGap),
             ) {
                 item { ConnectionBanner(tick) }
@@ -853,7 +922,7 @@ class MainActivity : TwelveActivity() {
         val entrance = rememberEntrance()
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().testTag("you"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + LocalBottomSpace.current),
             verticalArrangement = Arrangement.spacedBy(GroupGap),
         ) {
             item { ConnectionBanner(tick) }
@@ -942,7 +1011,7 @@ class MainActivity : TwelveActivity() {
             SettingsCategory(SettingsActivity.PRIVACY, R.drawable.mi_security, "Privacy & Safety", "Blocked users, DMs, friend requests"),
             SettingsCategory(SettingsActivity.APPEARANCE, R.drawable.mi_palette, "Appearance", "Material You, colors, dark mode, text size"),
             SettingsCategory(SettingsActivity.CHAT, R.drawable.mi_chat, "Chat", "GIFs, swipe to reply, reply mentions, typing"),
-            SettingsCategory(SettingsActivity.NOTIFICATIONS, R.drawable.mi_notifications, "Notifications", "Background connection, quiet hours, keywords"),
+            SettingsCategory(SettingsActivity.NOTIFICATIONS, R.drawable.mi_notifications, "Notifications", "Background checks, quiet hours, keywords"),
             SettingsCategory(SettingsActivity.VOICE, R.drawable.mi_headset, "Voice & Video", "Noise suppression, speakerphone"),
             SettingsCategory(SettingsActivity.DATA, R.drawable.mi_storage, "Data & Storage", "Data saver, image previews, caches"),
             SettingsCategory(SettingsActivity.ADVANCED, R.drawable.mi_tune, "Advanced", "Developer mode, gateway options"),
@@ -1097,3 +1166,6 @@ class MainActivity : TwelveActivity() {
         }
     }
 }
+
+/** Room the floating glass tab bar takes at the bottom, so lists scroll clear of it. */
+private val LocalBottomSpace = compositionLocalOf<Dp> { 0.dp }

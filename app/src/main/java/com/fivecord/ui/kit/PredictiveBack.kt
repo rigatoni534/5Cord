@@ -30,6 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.composed
 
 /**
  * Shows [content] for [current] and handles back to [backTarget]. While you swipe back, the screen
@@ -126,4 +132,62 @@ fun <T> PredictiveBackHost(
             ) { content(it) }
         }
     }
+}
+
+/**
+ * Swipe right anywhere on a screen to leave it, the way back works from the edge: the page follows
+ * your finger (shrinking a little, like predictive back) and lets go into [onLeave] past a third of
+ * the width or on a fling; otherwise it springs back. Vertical scrolls and left swipes (reply)
+ * pass through untouched: the gesture only claims a drag that starts clearly to the right.
+ */
+fun Modifier.swipeRightToLeave(enabled: Boolean = true, onLeave: () -> Unit): Modifier = composed {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val leave by rememberUpdatedState(onLeave)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val slop = with(density) { 24.dp.toPx() }
+    if (!enabled) return@composed this
+    this
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val tracker = VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                var claimed = false
+                var dx = 0f
+                var dy = 0f
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    val d = ch.position - ch.previousPosition
+                    dx += d.x; dy += d.y
+                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                    if (!claimed) {
+                        if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) return@awaitEachGesture
+                        if (dx < -slop) return@awaitEachGesture
+                        if (dx > slop && dx > 2 * kotlin.math.abs(dy)) claimed = true
+                    }
+                    if (claimed) {
+                        ev.changes.forEach { it.consume() }
+                        scope.launch { offset.snapTo((offset.value + d.x).coerceAtLeast(0f)) }
+                    }
+                }
+                if (!claimed) return@awaitEachGesture
+                val v = tracker.calculateVelocity().x
+                val w = size.width.toFloat()
+                scope.launch {
+                    if (offset.value > w / 3 || v > 1500f) {
+                        offset.animateTo(w, tween(180, easing = FastOutLinearInEasing))
+                        leave()
+                    } else offset.animateTo(0f, androidx.compose.animation.core.spring())
+                }
+            }
+        }
+        .graphicsLayer {
+            val p = if (size.width > 0) (offset.value / size.width).coerceIn(0f, 1f) else 0f
+            translationX = offset.value
+            scaleX = 1f - 0.08f * p; scaleY = 1f - 0.08f * p
+            if (p > 0f) { shape = RoundedCornerShape(28.dp); clip = true }
+        }
 }

@@ -21,7 +21,6 @@ import com.fivecord.model.Message;
 import com.fivecord.net.Api;
 import com.fivecord.net.Gateway;
 import com.fivecord.net.Http;
-import com.fivecord.service.GatewayService;
 import com.fivecord.service.Notifier;
 import com.fivecord.ui.LoginActivity;
 import com.fivecord.util.ImageLoader;
@@ -143,7 +142,10 @@ public final class App extends Application {
     public boolean loggedIn() { return prefs.token() != null; }
 
     private final Runnable pauseRunnable = new Runnable() { @Override public void run() {
-        if (started == 0 && !serviceRunning && !com.fivecord.service.CallService.running()) gateway.pause();
+        if (started == 0 && !serviceRunning && !com.fivecord.service.CallService.running()) {
+            gateway.pause();
+            com.fivecord.service.CatchUpJob.markNow(App.this);
+        }
     }};
 
     private void onForeground() {
@@ -166,17 +168,9 @@ public final class App extends Application {
         syncService();
     }
 
-    /** Start/stop the keep-alive service according to the user's setting. */
+    /** Schedule or cancel the periodic catch-up check (no foreground service, no ongoing notification). */
     public void syncService() {
-        boolean want = prefs.notificationsEnabled() && prefs.token() != null;
-        Intent i = new Intent(this, GatewayService.class);
-        if (want && !serviceRunning) {
-            // Android 12+: a foreground service can only start while 12Cord is in front.
-            try { startForegroundService(i); } catch (Exception e) { android.util.Log.w("12Cord", "service start refused: " + e); }
-        } else if (!want && serviceRunning) {
-            stopService(i);
-            if (started == 0) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);
-        }
+        com.fivecord.service.CatchUpJob.sync(this);
     }
 
     public void setServiceRunning(boolean running) { serviceRunning = running; }
@@ -308,7 +302,7 @@ public final class App extends Application {
     private void wipeAll() {
         if (com.fivecord.voice.Calls.get().active()) com.fivecord.voice.Calls.get().hangUp();
         gateway.disconnect();
-        stopService(new Intent(this, GatewayService.class));
+        com.fivecord.service.CatchUpJob.sync(this);
         prefs.clearAll();
         api.setToken(null);
         store.clear();

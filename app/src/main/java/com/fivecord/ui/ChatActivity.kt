@@ -36,6 +36,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import com.fivecord.ui.kit.swipeRightToLeave
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -385,6 +386,8 @@ class ChatActivity : TwelveActivity() {
         val scheme = MaterialTheme.colorScheme
         BackHandler(enabled = autoShowing) { auto.hide() }
         Scaffold(
+            // Swipe right to go back to the server list or your messages.
+            modifier = Modifier.swipeRightToLeave(!autoShowing) { finish(); overridePendingTransition(0, 0) },
             topBar = { TopBar() },
             containerColor = scheme.surface,
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),

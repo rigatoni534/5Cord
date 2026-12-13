@@ -180,6 +180,12 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
+    <!-- Chat: see-through window, so swiping right reveals Home underneath as the chat slides away. -->
+    <style name="Theme.Twelve.Chat" parent="Theme.Twelve">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+
     <!-- A see-through window that hosts Compose sheets and dialogs for any screen (kit/Overlay.kt). -->
     <style name="Theme.Twelve.Overlay" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
