@@ -19,7 +19,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 5Cord themes. Every color the app draws comes from the current Palette instead of compiled
+ * 12Cord themes. The default is Material You: colors from Android 12's wallpaper-based palette
+ * (system_accent1/2/3 and system_neutral1/2), mapped onto Material Design 3 color roles, light or
+ * dark following the system. Every color the app draws comes from the current Palette instead of compiled
  * resources, so themes (and custom colors) apply everywhere at runtime:
  *  - Java code asks {@link #c(int)} with the old R.color id, or uses the named fields;
  *  - layouts are recolored as they're inflated (see ThemeInflater);
@@ -41,6 +43,11 @@ public final class Palette {
     public int pressed, ripple, selected;
     // app chrome
     public int appBar, appBar2, appBarLine, appBarText, appBarSub, statusBar, navBar;
+    // Material Design 3 roles (also filled in for the Discord presets)
+    public int container, onContainer, secondaryContainer, onSecondaryContainer, tertiary,
+            surfaceHigh, surfaceHighest, outline, outlineVariant;
+    /** Material You: follows the wallpaper (and, for "material_you", the system's dark mode). */
+    public boolean dynamic;
     // chat details
     public int warningBg, mentionRow, mentionBar, mentionBg, mentionFg, codeBg, spoilerBg, quote,
             embedBg, reactBg, reactPressed, reactMeBg, reactMeText, reactText, unreadPill;
@@ -57,12 +64,20 @@ public final class Palette {
         return p;
     }
 
+    /** Context for reading the system's Material You colors (the application context). */
+    private static volatile Context appCtx;
+
     /** Read the chosen theme from settings. Call at startup and whenever it changes. */
     public static void load(Context c) {
+        appCtx = c.getApplicationContext();
         SharedPreferences sp = c.getSharedPreferences("fivecord", Context.MODE_PRIVATE);
-        String id = sp.getString("theme", null);
-        if (id == null) id = sp.getBoolean("amoled", false) ? "amoled" : "discord_dark";
-        cur = byId(id, sp);
+        cur = byId(currentId(c), sp);
+    }
+
+    /** Material You follows the wallpaper and dark mode: re-read it when a screen opens. */
+    public static void refreshDynamic(Context c) {
+        Palette p = cur;
+        if (p == null || p.dynamic) load(c);
     }
 
     public static void set(Context c, String id) {
@@ -73,7 +88,7 @@ public final class Palette {
     public static String currentId(Context c) {
         SharedPreferences sp = c.getSharedPreferences("fivecord", Context.MODE_PRIVATE);
         String id = sp.getString("theme", null);
-        return id != null ? id : sp.getBoolean("amoled", false) ? "amoled" : "discord_dark";
+        return id != null ? id : "material_you";
     }
 
     /** The old color resource ids, mapped onto the current palette. */
@@ -124,36 +139,29 @@ public final class Palette {
             sl.addState(new int[0], new ColorDrawable(0));
             return new RippleDrawable(ColorStateList.valueOf(p.ripple), sl, new ColorDrawable(0xFFFFFFFF));
         }
-        if (res == R.drawable.input_bg) return round(p.bgDarker, 8 * d);
+        // Material Design 3 shapes: full-pill fields, 16dp FAB and server tiles, 12dp cards, 8dp chips
+        if (res == R.drawable.input_bg) return round(p.surfaceHigh, 24 * d);
         if (res == R.drawable.fab_bg) {
-            GradientDrawable o = new GradientDrawable();
-            o.setShape(GradientDrawable.OVAL);
-            o.setColor(p.accent);
-            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), o, null);
+            return new RippleDrawable(ColorStateList.valueOf(alpha(p.onContainer, 0x33)), round(p.container, 16 * d), null);
         }
-        if (res == R.drawable.guild_bg) {
-            GradientDrawable o = new GradientDrawable();
-            o.setShape(GradientDrawable.OVAL);
-            o.setColor(p.bg);
-            return o;
-        }
+        if (res == R.drawable.guild_bg) return round(p.surfaceHigh, 16 * d);
         if (res == R.drawable.guild_bg_selected) return round(p.accent, 16 * d);
-        if (res == R.drawable.jump_pill) return round(p.accent, 18 * d);
+        if (res == R.drawable.jump_pill) return round(p.container, 20 * d);
         if (res == R.drawable.unread_pill) return round(p.textBright, 4 * d);
         if (res == R.drawable.warning_bg) {
-            GradientDrawable g = round(p.warningBg, 8 * d);
+            GradientDrawable g = round(p.warningBg, 12 * d);
             g.setStroke((int) d, p.danger);
             return g;
         }
         if (res == R.drawable.embed_bg) {
             GradientDrawable g = new GradientDrawable();
             g.setColor(p.embedBg);
-            float r = 4 * d;
+            float r = 12 * d;
             g.setCornerRadii(new float[] { 0, 0, r, r, r, r, 0, 0 });
             return g;
         }
-        if (res == R.drawable.react_bg) return react(p.reactPressed, p.reactBg, p.reactBg, d);
-        if (res == R.drawable.react_bg_me) return react(darken(p.accent, 0.2f), p.reactMeBg, p.accent, d);
+        if (res == R.drawable.react_bg) return react(p.reactPressed, p.reactBg, p.outlineVariant, d);
+        if (res == R.drawable.react_bg_me) return react(darken(p.secondaryContainer, 0.1f), p.reactMeBg, p.accent, d);
         return Resources.getSystem().getDrawable(android.R.color.transparent);
     }
 
@@ -191,10 +199,10 @@ public final class Palette {
     // ---- presets ------------------------------------------------------------------------
 
     public static final String[] IDS = {
-            "discord_dark", "amoled", "discord_light", "touchwiz_light", "touchwiz_dark",
-            "material_light", "material_dark", "custom" };
+            "material_you", "material_you_dark", "material_you_light", "discord_dark", "amoled", "discord_light", "custom" };
 
     public static List<Palette> all(Context c) {
+        appCtx = c.getApplicationContext();
         SharedPreferences sp = c.getSharedPreferences("fivecord", Context.MODE_PRIVATE);
         List<Palette> l = new ArrayList<>();
         for (String id : IDS) l.add(byId(id, sp));
@@ -203,15 +211,105 @@ public final class Palette {
 
     static Palette byId(String id, SharedPreferences sp) {
         switch (id) {
+            case "discord_dark": return DISCORD_DARK();
             case "amoled": return AMOLED();
             case "discord_light": return DISCORD_LIGHT();
-            case "touchwiz_light": return TOUCHWIZ_LIGHT();
-            case "touchwiz_dark": return TOUCHWIZ_DARK();
-            case "material_light": return MATERIAL_LIGHT();
-            case "material_dark": return MATERIAL_DARK();
             case "custom": return custom(sp);
-            default: return DISCORD_DARK();
+            case "material_you_dark": return you("material_you_dark", "Material You Dark", false);
+            case "material_you_light": return you("material_you_light", "Material You Light", true);
+            default: {
+                Context c = appCtx;
+                boolean night = c == null || (c.getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                return you("material_you", "Material You", !night);
+            }
         }
+    }
+
+    // ---- Material You -------------------------------------------------------------------
+
+    /** A system palette color (tone 0..1000 as Android names them: 10 = 99%, 500 = 50%, 900 = 10%). */
+    private static int sys(Context c, String palette, int tone) {
+        int id = c.getResources().getIdentifier("system_" + palette + "_" + tone, "color", "android");
+        return id != 0 ? c.getResources().getColor(id, null) : 0;
+    }
+
+    /**
+     * Material Design 3 color roles from Android 12's dynamic palette (falls back to the M3
+     * baseline, seeded with Discord blurple, when there's no context). Dark: surface N10,
+     * primary P80; light: surface N99, primary P40.
+     */
+    static Palette you(String id, String name, boolean light) {
+        Context c = appCtx;
+        int[] a1 = new int[14], a2 = new int[14], a3 = new int[14], n1 = new int[14], n2 = new int[14];
+        int[] tones = { 0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000 };
+        if (c != null) {
+            for (int i = 0; i < tones.length; i++) {
+                a1[i] = sys(c, "accent1", tones[i]); a2[i] = sys(c, "accent2", tones[i]); a3[i] = sys(c, "accent3", tones[i]);
+                n1[i] = sys(c, "neutral1", tones[i]); n2[i] = sys(c, "neutral2", tones[i]);
+            }
+        }
+        if (c == null || a1[4] == 0) { // baseline tonal palettes around #5865F2
+            a1 = new int[]{ 0xFFFFFFFF, 0xFFFEFBFF, 0xFFF0EFFF, 0xFFDFE0FF, 0xFFBCC2FF, 0xFF98A1FF, 0xFF7780F9, 0xFF5D66DD, 0xFF444CC3, 0xFF2930AB, 0xFF0B0D8F, 0xFF000569, 0xFF000000, 0 };
+            a2 = new int[]{ 0xFFFFFFFF, 0xFFFEFBFF, 0xFFF0EFFF, 0xFFE0E1F9, 0xFFC4C5DD, 0xFFA8AAC1, 0xFF8E90A6, 0xFF74768B, 0xFF5B5D72, 0xFF444659, 0xFF2D2F42, 0xFF181A2C, 0xFF000000, 0 };
+            a3 = new int[]{ 0xFFFFFFFF, 0xFFFFFBFF, 0xFFFFEBF9, 0xFFFFD7F6, 0xFFE8B4E1, 0xFFCB9AC5, 0xFFAE80A9, 0xFF92678F, 0xFF774F75, 0xFF5E385D, 0xFF452146, 0xFF2D0B30, 0xFF000000, 0 };
+            n1 = new int[]{ 0xFFFFFFFF, 0xFFFEFBFF, 0xFFF2F0F4, 0xFFE4E1E6, 0xFFC8C5CA, 0xFFACAAAF, 0xFF919094, 0xFF77767A, 0xFF5E5E62, 0xFF46464A, 0xFF303034, 0xFF1B1B1F, 0xFF000000, 0 };
+            n2 = new int[]{ 0xFFFFFFFF, 0xFFFEFBFF, 0xFFF2F0FA, 0xFFE3E1EC, 0xFFC7C5D0, 0xFFABAAB4, 0xFF908F9A, 0xFF767680, 0xFF5D5D67, 0xFF46464F, 0xFF2F3038, 0xFF1A1B23, 0xFF000000, 0 };
+        }
+        // index: 0=T100 1=T99 2=T95 3=T90 4=T80 5=T70 6=T60 7=T50 8=T40 9=T30 10=T20 11=T10 12=T0
+        Palette p = new Palette(id, name);
+        p.dynamic = true;
+        p.light = light;
+        if (!light) {
+            int surface = blend(n1[11], n1[12], 0.25f);              // ~N6
+            p.bg = surface;
+            p.bgDark = blend(n1[11], n1[10], 0.15f);                  // surface container low
+            p.surfaceHigh = blend(n1[11], n1[10], 0.65f);             // container high ~N17
+            p.surfaceHighest = blend(n1[10], n1[9], 0.2f);            // ~N22
+            p.bgDarker = blend(n1[11], n1[10], 0.4f);                 // container ~N12
+            p.bgDarkest = blend(n1[11], n1[12], 0.55f);
+            p.text = n1[3]; p.textBright = n1[2]; p.textMuted = n2[4]; p.subtle = n2[3];
+            p.accent = a1[4]; p.onAccent = a1[10]; p.accentLight = a1[3];
+            p.container = a1[9]; p.onContainer = a1[3];
+            p.secondaryContainer = a2[9]; p.onSecondaryContainer = a2[3];
+            p.tertiary = a3[4];
+            p.outline = n2[6]; p.outlineVariant = n2[9];
+            p.link = a1[4];
+            p.danger = 0xFFF2B8B5; p.success = 0xFF6DD58C;
+            p.pressed = alpha(n1[3], 0x1F); p.ripple = alpha(n1[3], 0x29); p.selected = p.secondaryContainer;
+            p.warningBg = 0xFF601410; p.mentionRow = alpha(a3[4], 0x1F); p.mentionBar = a3[4];
+            p.mentionBg = alpha(a1[4], 0x33); p.mentionFg = a1[3];
+            p.spoilerBg = n1[10]; p.quote = n2[8];
+            p.reactMeText = a2[3];
+        } else {
+            p.bg = blend(n1[1], n1[2], 0.25f);                        // ~N98
+            p.bgDark = blend(n1[1], n1[2], 0.6f);                     // container low ~N96
+            p.bgDarker = n1[2];                                       // container ~N94
+            p.surfaceHigh = blend(n1[2], n1[3], 0.4f);                // ~N92
+            p.surfaceHighest = n1[3];                                 // N90
+            p.bgDarkest = n1[4];
+            p.text = n1[11]; p.textBright = blend(n1[11], n1[12], 0.4f); p.textMuted = n2[9]; p.subtle = n2[8];
+            p.accent = a1[8]; p.onAccent = a1[0]; p.accentLight = a1[9];
+            p.container = a1[3]; p.onContainer = a1[11];
+            p.secondaryContainer = a2[3]; p.onSecondaryContainer = a2[11];
+            p.tertiary = a3[8];
+            p.outline = n2[7]; p.outlineVariant = n2[4];
+            p.link = a1[8];
+            p.danger = 0xFFB3261E; p.success = 0xFF146C2E;
+            p.pressed = alpha(n1[11], 0x14); p.ripple = alpha(n1[11], 0x1F); p.selected = p.secondaryContainer;
+            p.warningBg = 0xFFF9DEDC; p.mentionRow = alpha(a3[8], 0x1A); p.mentionBar = a3[8];
+            p.mentionBg = alpha(a1[8], 0x26); p.mentionFg = a1[9];
+            p.spoilerBg = n1[10]; p.quote = n2[5];
+            p.reactMeText = a2[11];
+        }
+        p.secondary = p.secondaryContainer;
+        // M3 top app bar: the surface itself, no line or shadow; system bars match it
+        p.appBar = p.bg; p.appBar2 = 0; p.appBarLine = 0; p.appBarText = p.textBright; p.appBarSub = p.textMuted;
+        p.statusBar = p.bg; p.navBar = p.bgDark;
+        p.codeBg = p.surfaceHigh; p.embedBg = p.bgDarker;
+        p.reactBg = p.bgDarker; p.reactPressed = p.surfaceHighest; p.reactMeBg = p.secondaryContainer; p.reactText = p.subtle;
+        p.unreadPill = p.textBright;
+        return p;
     }
 
     /** Discord's own dark look (5Cord's default). Exact Discord colors. */
@@ -241,51 +339,6 @@ public final class Palette {
         p.link = 0xFF006CE7;
         p.appBar = 0xFFFFFFFF; p.appBarText = 0xFF060607; p.appBarSub = 0xFF5C5E66; p.appBarLine = 0xFFE3E5E8;
         p.statusBar = 0xFF80848E;
-        return p;
-    }
-
-    /** Galaxy-era TouchWiz (Nature UX) feel: light grey lists, a glossy light app bar with a blue line, black status bar. */
-    static Palette TOUCHWIZ_LIGHT() {
-        Palette p = light("touchwiz_light", "TouchWiz Light", 0xFFFAFAFA, 0xFFF0F0F0, 0xFFE0E0E0, 0xFF1C8DD9);
-        p.text = 0xFF2B2B2B; p.textBright = 0xFF0A0A0A; p.textMuted = 0xFF6F6F6F; p.subtle = 0xFF4A4A4A;
-        p.link = 0xFF1279C2;
-        p.appBar = 0xFFF8F8F8; p.appBar2 = 0xFFD6D6D6; p.appBarLine = 0xFF1C8DD9;
-        p.appBarText = 0xFF1A1A1A; p.appBarSub = 0xFF5C5C5C;
-        p.statusBar = 0xFF000000; p.navBar = 0xFF000000;
-        return p;
-    }
-
-    /** Older TouchWiz dark: near-black lists, a dark glossy app bar with a cyan-blue line. */
-    static Palette TOUCHWIZ_DARK() {
-        Palette p = dark("touchwiz_dark", "TouchWiz Dark", 0xFF101010, 0xFF1B1B1B, 0xFF272727, 0xFF000000, 0xFF2F9BDB);
-        p.text = 0xFFE4E4E4; p.textBright = 0xFFFFFFFF; p.textMuted = 0xFF9C9C9C; p.subtle = 0xFFBDBDBD;
-        p.link = 0xFF4DB7F2;
-        p.appBar = 0xFF424242; p.appBar2 = 0xFF1C1C1C; p.appBarLine = 0xFF2F9BDB;
-        p.statusBar = 0xFF000000; p.navBar = 0xFF000000;
-        return p;
-    }
-
-    /** Stock Android 5 Material Design: indigo app bar, pink accent, light grey background. */
-    static Palette MATERIAL_LIGHT() {
-        Palette p = light("material_light", "Material Light", 0xFFFAFAFA, 0xFFFFFFFF, 0xFFEEEEEE, 0xFFFF4081);
-        p.text = 0xFF424242; p.textBright = 0xFF212121; p.textMuted = 0xFF757575; p.subtle = 0xFF616161;
-        p.link = 0xFF3F51B5;
-        p.accentLight = 0xFFE91E63;
-        p.appBar = 0xFF3F51B5; p.appBarText = 0xFFFFFFFF; p.appBarSub = 0xFFC5CAE9;
-        p.statusBar = 0xFF303F9F;
-        p.mentionBg = 0x263F51B5; p.mentionFg = 0xFF303F9F;
-        return p;
-    }
-
-    /** Material Design dark: grey 900 surfaces, teal app bar and accent. */
-    static Palette MATERIAL_DARK() {
-        Palette p = dark("material_dark", "Material Dark", 0xFF303030, 0xFF424242, 0xFF212121, 0xFF000000, 0xFF009688);
-        p.text = 0xFFE0E0E0; p.textBright = 0xFFFFFFFF; p.textMuted = 0xFFA0A0A0; p.subtle = 0xFFBDBDBD;
-        p.link = 0xFF64FFDA;
-        p.accentLight = 0xFF64FFDA;
-        p.appBar = 0xFF00796B; p.appBarText = 0xFFFFFFFF; p.appBarSub = 0xFFB2DFDB;
-        p.statusBar = 0xFF004D40;
-        p.secondary = 0xFF616161;
         return p;
     }
 
@@ -357,6 +410,11 @@ public final class Palette {
         p.embedBg = bgDark; p.reactBg = bgDark; p.reactPressed = lighten(bgDark, 0.08f);
         p.reactMeBg = (accent & 0x00FFFFFF) | 0x4D000000; p.reactMeText = blend(accent, 0xFFFFFFFF, 0.8f); p.reactText = p.subtle;
         p.unreadPill = p.textBright;
+        p.container = blend(accent, bgDarker, 0.55f); p.onContainer = blend(accent, 0xFFFFFFFF, 0.8f);
+        p.secondaryContainer = blend(accent, bgDark, 0.75f); p.onSecondaryContainer = p.textBright;
+        p.tertiary = 0xFFF0B132;
+        p.surfaceHigh = lighten(bgDark, 0.06f); p.surfaceHighest = lighten(bgDark, 0.12f);
+        p.outline = 0xFF80848E; p.outlineVariant = lighten(bgDark, 0.14f);
         return p;
     }
 
@@ -378,6 +436,11 @@ public final class Palette {
         p.embedBg = bgDark; p.reactBg = bgDark; p.reactPressed = darken(bgDark, 0.08f);
         p.reactMeBg = (accent & 0x00FFFFFF) | 0x26000000; p.reactMeText = darken(accent, 0.3f); p.reactText = p.subtle;
         p.unreadPill = p.textBright;
+        p.container = blend(accent, 0xFFFFFFFF, 0.75f); p.onContainer = darken(accent, 0.55f);
+        p.secondaryContainer = blend(accent, 0xFFFFFFFF, 0.85f); p.onSecondaryContainer = p.textBright;
+        p.tertiary = 0xFFB0740B;
+        p.surfaceHigh = darken(bgDark, 0.04f); p.surfaceHighest = darken(bgDark, 0.08f);
+        p.outline = 0xFF80848E; p.outlineVariant = darken(bgDark, 0.12f);
         return p;
     }
 

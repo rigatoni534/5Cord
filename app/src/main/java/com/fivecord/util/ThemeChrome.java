@@ -26,6 +26,7 @@ public final class ThemeChrome {
 
     /** From onActivityCreated: before the activity sets its content. */
     public static void onCreated(Activity a) {
+        Palette.refreshDynamic(a); // Material You: wallpaper colors and dark mode may have changed
         Palette p = Palette.get();
         int theme = themeOf(a);
         boolean image = theme == R.style.AppTheme_Image;
@@ -37,8 +38,30 @@ public final class ThemeChrome {
         if (image) return;
         Window w = a.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(p.bg));
+        bars(w, p);
+    }
+
+    /** Status and navigation bars in the palette's colors, with dark icons on light bars. */
+    static void bars(Window w, Palette p) {
         w.setStatusBarColor(p.statusBar);
         w.setNavigationBarColor(p.navBar);
+        w.setNavigationBarDividerColor(0);
+        android.view.WindowInsetsController c = w.getInsetsController();
+        if (c == null) {
+            final Window fw = w;
+            final Palette fp = p;
+            w.getDecorView().post(new Runnable() { @Override public void run() {
+                android.view.WindowInsetsController c2 = fw.getInsetsController();
+                if (c2 != null) appearance(c2, fp);
+            }});
+        } else appearance(c, p);
+    }
+
+    private static void appearance(android.view.WindowInsetsController c, Palette p) {
+        int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        int v = (Palette.isLight(p.statusBar) ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0)
+                | (Palette.isLight(p.navBar) ? android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0);
+        c.setSystemBarsAppearance(v, mask);
     }
 
     /** From onActivityResumed: the app bar exists by now; repaint it (cheap, and catches theme changes). */
@@ -46,16 +69,18 @@ public final class ThemeChrome {
         if (themeOf(a) == R.style.AppTheme_Image) return;
         final Palette p = Palette.get();
         Window w = a.getWindow();
-        w.setStatusBarColor(p.statusBar);
-        w.setNavigationBarColor(p.navBar);
+        bars(w, p);
         ActionBar ab = a.getActionBar();
         if (ab == null) return;
         ab.setBackgroundDrawable(p.appBarDrawable());
+        ab.setElevation(0); // Material 3 top app bars are flat (same color as the screen)
         ab.setHomeAsUpIndicator(Icons.get(a, R.drawable.mi_arrow_back, p.appBarText, 24));
         int id = a.getResources().getIdentifier("action_bar", "id", "android");
         View v = id != 0 ? w.getDecorView().findViewById(id) : null;
         if (!(v instanceof Toolbar)) return;
         final Toolbar tb = (Toolbar) v;
+        tb.setTitleTextAppearance(a, R.style.M3_TitleLarge);
+        tb.setSubtitleTextAppearance(a, R.style.M3_Subtitle);
         tb.setTitleTextColor(p.appBarText);
         tb.setSubtitleTextColor(p.appBarSub);
         if (tb.getTag(R.id.tag_theme_bar) == null) {

@@ -7,19 +7,20 @@ file("${rootDir}/version.properties").withInputStream { versionProps.load(it) }
 
 android {
     namespace 'com.fivecord'
-    compileSdk 28
+    compileSdk 34
 
     defaultConfig {
-        applicationId 'com.fivecord'
-        minSdk 21
-        targetSdk 28
+        applicationId 'com.twelvecord'
+        minSdk 31
+        targetSdk 34
         versionCode versionProps['VERSION_CODE'] as int
         versionName versionProps['VERSION_NAME']
         // GitHub repo the in-app updater checks for new releases
         buildConfigField 'String', 'UPDATE_REPO', '"rigatoni534/5Cord"'
         // ...and, first, the download page's update.json (no GitHub release needed)
-        buildConfigField 'String', 'UPDATE_URL', '"https://rigatoni534.github.io/5Cord/update.json"'
-        // Galaxy S4 is 32-bit ARM; armeabi-v7a also runs on every arm64 phone.
+        buildConfigField 'String', 'UPDATE_URL', '"https://rigatoni534.github.io/5Cord/12cord/update.json"'
+        // Galaxy S4 is 32-bit ARM (also on Android 12 ROMs). Phones without 32-bit support get no
+        // voice library; everything else works. Test builds on x86_64 emulators use -Pabis=x86_64.
         // Build with -Pabis=armeabi-v7a,x86 to add more.
         ndk {
             abiFilters(*((project.findProperty('abis') ?: 'armeabi-v7a').toString().split(',')))
@@ -32,14 +33,14 @@ android {
     useLibrary 'android.test.base'
 
     signingConfigs {
-        // Sideload key committed to the repo so every build (local or CI) can
-        // produce updates that install over the previous version.
+        // Same sideload key as 5Cord: 5Cord X checks it before installing 12Cord.
         sideload {
             storeFile file("${rootDir}/keystore/5cord.jks")
             storePassword '5cord-sideload'
             keyAlias '5cord'
             keyPassword '5cord-sideload'
-            enableV1Signing true   // required for Android 5 (API 21)
+            enableV1Signing false  // Android 12+: v2 and v3 only
+            enableV3Signing true
             enableV2Signing true
         }
     }
@@ -61,9 +62,8 @@ android {
     }
 
     lint {
-        // Sideloaded app, not on Play: targetSdk 28 is intentional.
         disable 'ExpiredTargetSdkVersion', 'OldTargetApi'
-        // NewApi stays an error so nothing above API 21 slips in.
+        // NewApi stays an error so nothing above API 31 slips in.
         error 'NewApi'
         abortOnError true
     }
@@ -79,10 +79,8 @@ android {
 }
 
 dependencies {
-    // 3.12.x is the last OkHttp line that supports Android 5 (API 21)
-    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
-    // Modern TLS (1.3) provider with its own BoringSSL
-    implementation 'org.conscrypt:conscrypt-android:2.5.3'
+    // OkHttp 4 on Android 12's own TLS and roots (no Conscrypt, no bundled certificates)
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     // Opus encoder in pure Java (BSD): Android 5 has no Opus encoder, and Discord voice messages are Ogg Opus
     implementation 'io.github.jaredmdobson:concentus:1.0.2'
     // QR codes (MIT): QR login, and the two-factor setup key for authenticator apps

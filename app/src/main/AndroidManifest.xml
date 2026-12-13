@@ -5,94 +5,73 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- voice messages -->
+    <!-- Android 13+: notifications need the user's OK (asked on first start) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- voice messages and calls -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- calls: speakerphone and in-call audio mode (Android ignores both without it) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- 3.9: your camera in video calls (only while you have it switched on in a call) -->
+    <!-- your camera in video calls (only while you have it switched on in a call) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
-    <!-- the floating screenshot button stays above menus and popups (granted at install on Android 5) -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- foreground services must say what they're for (Android 14) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- incoming calls ring full screen on the lock screen -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- reminders and the background connection's keep-alive, on time (Settings → Notifications) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- file:// picks from older file managers on Android 5 (granted at install there) -->
-    <!-- the in-app photo & video picker reads the gallery -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <!-- only to save screenshots to the gallery on Android 9 and older -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- No storage permissions: pictures come from the photo picker, saving goes through MediaStore. -->
+
+    <!-- Android 11+ package visibility: 5Cord (to take its accounts over), browsers and the photo picker -->
+    <queries>
+        <package android:name="com.fivecord" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.provider.action.PICK_IMAGES" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <package android:name="com.google.android.apps.translate" />
+    </queries>
 
     <application
         android:name=".App"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="false"
+        android:localeConfig="@xml/locales_config"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:launchMode="singleTask" />
-        <!-- App icon styles (Settings → Appearance → App icon): exactly one alias is enabled. -->
-        <activity-alias
-            android:name=".LauncherClassic"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:targetActivity=".ui.MainActivity">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".LauncherTouchWiz"
-            android:enabled="false"
+        </activity>
+        <!-- 5Cord X hands its saved accounts over here (12Cord checks it's really 5Cord) -->
+        <activity
+            android:name=".ui.ImportActivity"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_touchwiz"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".LauncherMaterial"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_material"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".LauncherDark"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_dark"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".LauncherLight"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_light"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
+            android:excludeFromRecents="true" />
         <activity
             android:name=".ui.LoginActivity"
             android:theme="@style/AppTheme.NoBar"
@@ -117,7 +96,7 @@
             android:name=".ui.ShareActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="5Cord"
+            android:label="12Cord"
             android:taskAffinity=""
             android:windowSoftInputMode="stateHidden">
             <intent-filter>
@@ -147,7 +126,6 @@
             android:name=".ui.ImageActivity"
             android:theme="@style/AppTheme.Image" />
         <activity android:name=".ui.DocsActivity" />
-        <activity android:name=".ui.MediaPickerActivity" />
         <activity android:name=".ui.SearchAllActivity" android:windowSoftInputMode="stateVisible|adjustResize" />
         <activity
             android:name=".ui.MediaActivity"
@@ -158,25 +136,31 @@
             android:name=".ui.CallActivity"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.fivecord.call"
+            android:taskAffinity="${applicationId}.call"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/AppTheme.NoBar" />
 
         <service
             android:name=".service.GatewayService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse|dataSync">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the connection to Discord's gateway open so messages and mentions arrive as notifications (12Cord has no push server)." />
+        </service>
         <service
             android:name=".service.CallService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera|phoneCall" />
 
         <provider
             android:name=".update.ApkProvider"
-            android:authorities="com.fivecord.apk"
+            android:authorities="${applicationId}.apk"
             android:exported="false"
             android:grantUriPermissions="true" />
         <provider
             android:name=".util.CameraProvider"
-            android:authorities="com.fivecord.camera"
+            android:authorities="${applicationId}.camera"
             android:exported="false"
             android:grantUriPermissions="true" />
         <receiver android:name=".Reminders$Receiver" android:exported="false" />

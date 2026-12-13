@@ -125,6 +125,7 @@ public final class MainActivity extends Activity {
             }
         });
         app.connectIfLoggedIn();
+        if (b == null) com.fivecord.util.SystemPerms.notifications(this, false); // Android 13+: ask once
         if (b == null) Updater.autoCheck(this);
         if (b == null) DocsActivity.showWhatsNewOnce(this);
     }
@@ -440,7 +441,6 @@ public final class MainActivity extends Activity {
         if (item.getItemId() == R.id.action_search) { Switcher.open(this); return true; }
         if (item.getItemId() == R.id.action_mentions) { startActivity(new Intent(this, MentionsActivity.class)); return true; }
         if (item.getItemId() == R.id.action_new_group) { Actions.pickFriends(this, null); return true; }
-        if (item.getItemId() == R.id.action_screenshot) { Screenshot.raw(this); return true; }
         if (item.getItemId() == R.id.action_reminders) { startActivity(new Intent(this, SavedActivity.class)); return true; }
         if (item.getItemId() == R.id.action_bookmarks) { startActivity(new Intent(this, BookmarksActivity.class)); return true; }
         if (item.getItemId() == R.id.action_profile) {

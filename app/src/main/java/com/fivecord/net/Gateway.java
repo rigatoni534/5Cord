@@ -46,7 +46,7 @@ import okio.ByteString;
  * the main thread and applied to {@link Store}.
  */
 public final class Gateway {
-    private static final String TAG = "5Cord/Gateway";
+    private static final String TAG = "12Cord/Gateway";
     private static final String DEFAULT_URL = "wss://gateway.discord.gg";
     // GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
     // GUILDS, GUILD_EMOJIS_AND_STICKERS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS, GUILD_MESSAGE_TYPING,
@@ -437,7 +437,7 @@ public final class Gateway {
         try {
             JSONObject props = new JSONObject();
             props.put("os", "Android");
-            props.put("browser", "5Cord");
+            props.put("browser", "12Cord");
             props.put("device", Build.MODEL);
             props.put("system_locale", Locale.getDefault().toString().replace('_', '-'));
             props.put("os_version", Build.VERSION.RELEASE);

@@ -36,7 +36,7 @@ import okhttp3.ResponseBody;
  * OkHttp's disk cache underneath, downsampled decoding, newest request first.
  */
 public final class ImageLoader {
-    private static final String TAG = "5Cord/Images";
+    private static final String TAG = "12Cord/Images";
     private static final long MAX_DOWNLOAD = 12L * 1024 * 1024;
 
     private final Context ctx;

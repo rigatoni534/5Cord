@@ -28,7 +28,7 @@ import okio.ByteString;
  * All protocol state lives on the "voice" thread; the listener is called on that thread too.
  */
 public final class VoiceConnection {
-    private static final String TAG = "5Cord/Voice";
+    private static final String TAG = "12Cord/Voice";
 
     public interface Listener {
         /** Media is flowing: start the mic and speaker. */

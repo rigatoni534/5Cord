@@ -1,44 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 12Cord: Material Design 3 on the framework widgets. Screen colors come from util/Palette at
+         runtime (Material You by default); these compiled styles give dialogs, menus, switches,
+         text fields and buttons their M3 shapes and the system's Material You colors. -->
     <style name="AppTheme" parent="@android:style/Theme.Material">
-        <item name="android:colorPrimary">@color/bg_darker</item>
-        <item name="android:colorPrimaryDark">@color/bg_darkest</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:textColorPrimary">@color/text_bright</item>
-        <item name="android:textColorSecondary">@color/text_muted</item>
-        <item name="android:navigationBarColor">@color/bg_darkest</item>
-        <item name="android:colorControlHighlight">@color/ripple</item>
-        <item name="android:colorControlNormal">@color/text_muted</item>
+        <item name="android:colorPrimary">@color/m3d_surface</item>
+        <item name="android:colorPrimaryDark">@color/m3d_surface</item>
+        <item name="android:colorAccent">@color/m3d_primary</item>
+        <item name="android:colorControlActivated">@color/m3d_primary</item>
+        <item name="android:colorBackground">@color/m3d_surface</item>
+        <item name="android:colorBackgroundFloating">@color/m3d_surface_high</item>
+        <item name="android:windowBackground">@color/m3d_surface</item>
+        <item name="android:textColorPrimary">@color/m3d_on_surface</item>
+        <item name="android:textColorSecondary">@color/m3d_on_surface_variant</item>
+        <item name="android:navigationBarColor">@color/m3d_surface</item>
+        <item name="android:statusBarColor">@color/m3d_surface</item>
+        <item name="android:colorControlHighlight">#29E6E1E5</item>
+        <item name="android:colorControlNormal">@color/m3d_on_surface_variant</item>
         <item name="android:alertDialogTheme">@style/AppTheme.Dialog</item>
         <item name="android:actionBarStyle">@style/AppTheme.ActionBar</item>
         <item name="android:homeAsUpIndicator">@drawable/mi_arrow_back</item>
         <item name="android:actionOverflowButtonStyle">@style/AppTheme.Overflow</item>
+        <item name="android:switchStyle">@style/M3.Switch.Dark</item>
+        <item name="android:editTextBackground">@drawable/m3_field_d</item>
+        <item name="android:buttonStyle">@style/M3.Button.Dark</item>
+        <item name="android:popupMenuStyle">@style/M3.Menu.Dark</item>
+        <item name="android:listPopupWindowStyle">@style/M3.Menu.Dark</item>
+        <item name="android:windowSplashScreenBackground">@color/m3d_surface</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#5865F2</item>
     </style>
     <style name="AppTheme.Overflow" parent="@android:style/Widget.Material.ActionButton.Overflow">
         <item name="android:src">@drawable/mi_more_vert</item>
     </style>
-    <!-- Material app bar: Roboto Medium title, 4dp shadow -->
+    <!-- Material 3 top app bar: flat, the screen's own surface color, 22sp title -->
     <style name="AppTheme.ActionBar" parent="@android:style/Widget.Material.ActionBar.Solid">
-        <item name="android:background">@color/bg_darker</item>
-        <item name="android:elevation">4dp</item>
+        <item name="android:background">@color/m3d_surface</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:height">64dp</item>
         <item name="android:homeAsUpIndicator">@drawable/mi_arrow_back</item>
-        <item name="android:titleTextStyle">@style/AppTheme.ActionBar.Title</item>
-        <item name="android:subtitleTextStyle">@style/AppTheme.ActionBar.Subtitle</item>
+        <item name="android:titleTextStyle">@style/M3.TitleLarge</item>
+        <item name="android:subtitleTextStyle">@style/M3.Subtitle</item>
     </style>
-    <style name="AppTheme.ActionBar.Title" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Title">
-        <item name="android:textColor">@color/text_bright</item>
+    <style name="M3.TitleLarge" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textSize">22sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">normal</item>
     </style>
-    <style name="AppTheme.ActionBar.Subtitle" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Subtitle">
-        <item name="android:textColor">@color/text_muted</item>
+    <style name="M3.Subtitle" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Subtitle">
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
+
+    <!-- Material 3 dialogs: 28dp corners, 24sp headline, text buttons in the primary color -->
     <style name="AppTheme.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">@color/accent_light</item>
-        <item name="android:colorBackground">@color/bg_dark</item>
-        <item name="android:textColorPrimary">@color/text_bright</item>
-        <item name="android:textColorSecondary">@color/text_muted</item>
-        <item name="android:colorControlHighlight">@color/ripple</item>
+        <item name="android:colorAccent">@color/m3d_primary</item>
+        <item name="android:colorBackground">@color/m3d_surface_high</item>
+        <item name="android:windowBackground">@drawable/m3_dialog_bg_d</item>
+        <item name="android:textColorPrimary">@color/m3d_on_surface</item>
+        <item name="android:textColorSecondary">@color/m3d_on_surface_variant</item>
+        <item name="android:colorControlHighlight">#29E6E1E5</item>
+        <item name="android:windowTitleStyle">@style/M3.DialogTitle</item>
+        <item name="android:editTextBackground">@drawable/m3_field_d</item>
+        <item name="android:switchStyle">@style/M3.Switch.Dark</item>
         <item name="android:windowAnimationStyle">@style/PopupAnim</item>
+    </style>
+    <style name="M3.DialogTitle" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textSize">24sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+    <style name="M3.Switch.Dark" parent="@android:style/Widget.Material.CompoundButton.Switch">
+        <item name="android:thumb">@drawable/m3_switch_thumb_d</item>
+        <item name="android:track">@drawable/m3_switch_track_d</item>
+        <item name="android:thumbTint">@null</item>
+        <item name="android:trackTint">@null</item>
+        <item name="android:switchMinWidth">52dp</item>
+        <item name="android:thumbTextPadding">0dp</item>
+    </style>
+    <style name="M3.Switch.Light" parent="M3.Switch.Dark">
+        <item name="android:thumb">@drawable/m3_switch_thumb_l</item>
+        <item name="android:track">@drawable/m3_switch_track_l</item>
+    </style>
+    <style name="M3.Button.Dark" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/m3_button_d</item>
+        <item name="android:textColor">@color/m3d_on_primary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="M3.Button.Light" parent="M3.Button.Dark">
+        <item name="android:background">@drawable/m3_button_l</item>
+        <item name="android:textColor">@color/m3l_on_primary</item>
+    </style>
+    <style name="M3.Menu.Dark" parent="@android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/m3_menu_bg_d</item>
+        <item name="android:popupElevation">3dp</item>
+    </style>
+    <style name="M3.Menu.Light" parent="@android:style/Widget.Material.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/m3_menu_bg_l</item>
+        <item name="android:popupElevation">3dp</item>
     </style>
     <style name="PopupAnim">
         <item name="android:windowEnterAnimation">@anim/popup_enter</item>
@@ -48,7 +109,7 @@
     <style name="AppTheme.Image" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
-        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorAccent">@color/m3d_primary</item>
         <item name="android:statusBarColor">#E6000000</item>
         <item name="android:windowAnimationStyle">@style/ViewerAnim</item>
     </style>
@@ -63,22 +124,39 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <!-- Light palettes (Discord Light, TouchWiz Light, Material Light, light custom) switch to
-         these at runtime (util/ThemeChrome) so dialogs, menus and widgets are light too.
-         Colors on screen still come from util/Palette. -->
+    <!-- Light palettes (Material You light, Discord Light, light custom) switch to these at runtime
+         (util/ThemeChrome) so dialogs, menus and widgets are light too. -->
     <style name="AppThemeLight" parent="@android:style/Theme.Material.Light">
-        <item name="android:colorPrimary">#FFF2F3F5</item>
-        <item name="android:colorPrimaryDark">#FF5C5E66</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:windowBackground">@android:color/white</item>
-        <item name="android:colorControlHighlight">#22000000</item>
+        <item name="android:colorPrimary">@color/m3l_surface</item>
+        <item name="android:colorPrimaryDark">@color/m3l_surface</item>
+        <item name="android:colorAccent">@color/m3l_primary</item>
+        <item name="android:colorControlActivated">@color/m3l_primary</item>
+        <item name="android:colorBackground">@color/m3l_surface</item>
+        <item name="android:colorBackgroundFloating">@color/m3l_surface_high</item>
+        <item name="android:windowBackground">@color/m3l_surface</item>
+        <item name="android:textColorPrimary">@color/m3l_on_surface</item>
+        <item name="android:textColorSecondary">@color/m3l_on_surface_variant</item>
+        <item name="android:colorControlHighlight">#1F1C1B1F</item>
+        <item name="android:colorControlNormal">@color/m3l_on_surface_variant</item>
         <item name="android:alertDialogTheme">@style/AppThemeLight.Dialog</item>
         <item name="android:actionBarStyle">@style/AppTheme.ActionBar</item>
         <item name="android:homeAsUpIndicator">@drawable/mi_arrow_back</item>
         <item name="android:actionOverflowButtonStyle">@style/AppTheme.Overflow</item>
+        <item name="android:switchStyle">@style/M3.Switch.Light</item>
+        <item name="android:editTextBackground">@drawable/m3_field_l</item>
+        <item name="android:buttonStyle">@style/M3.Button.Light</item>
+        <item name="android:popupMenuStyle">@style/M3.Menu.Light</item>
+        <item name="android:listPopupWindowStyle">@style/M3.Menu.Light</item>
     </style>
     <style name="AppThemeLight.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorAccent">@color/m3l_primary</item>
+        <item name="android:colorBackground">@color/m3l_surface_high</item>
+        <item name="android:windowBackground">@drawable/m3_dialog_bg_l</item>
+        <item name="android:textColorPrimary">@color/m3l_on_surface</item>
+        <item name="android:textColorSecondary">@color/m3l_on_surface_variant</item>
+        <item name="android:windowTitleStyle">@style/M3.DialogTitle</item>
+        <item name="android:editTextBackground">@drawable/m3_field_l</item>
+        <item name="android:switchStyle">@style/M3.Switch.Light</item>
         <item name="android:windowAnimationStyle">@style/PopupAnim</item>
     </style>
     <style name="AppThemeLight.NoBar" parent="AppThemeLight">

@@ -14,7 +14,5 @@
         android:showAsAction="never" android:title="Reminders" />
     <item android:id="@+id/action_bookmarks" android:icon="@drawable/mi_bookmark"
         android:showAsAction="never" android:title="Bookmarks" />
-    <item android:id="@+id/action_screenshot" android:icon="@drawable/mi_crop_free"
-        android:showAsAction="never" android:title="Screenshot" />
 
 </menu>

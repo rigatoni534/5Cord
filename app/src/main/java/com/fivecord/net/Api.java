@@ -32,7 +32,7 @@ import okhttp3.ResponseBody;
  * 2-thread pool and results are delivered on the main thread.
  */
 public final class Api {
-    private static final String TAG = "5Cord/Api";
+    private static final String TAG = "12Cord/Api";
     public static final String BASE = "https://discord.com/api/v9";
     /** Instrumentation tests point this at a local mock server. */
     public static volatile String testBaseUrl;

@@ -54,7 +54,6 @@ public final class LoginActivity extends Activity {
         if (App.get(this).loggedIn() && !addMode) { openMain(); return; }
         lastCreated = this;
         setContentView(R.layout.activity_login);
-        for (int id : new int[]{R.id.email, R.id.password, R.id.mfa_code, R.id.token}) Windows.markSensitive(findViewById(id));
         TextView warn = (TextView) getWindow().getDecorView().findViewWithTag("warning_icon");
         if (warn != null) {
             com.fivecord.util.Icons.left(warn, R.drawable.mi_warning, com.fivecord.util.Palette.get().textBright, 22);
@@ -270,7 +269,7 @@ public final class LoginActivity extends Activity {
             canSms = o.optBoolean("sms", false);
             canBackup = o.optBoolean("backup", false) || canTotp; // TOTP accounts always have backup codes
             if (!canTotp && !canSms && !canBackup) {
-                stop("This account only allows security-key logins, which 5Cord can't do. Use the Token tab instead.");
+                stop("This account only allows security-key logins, which 12Cord can't do. Use the Token tab instead.");
                 return;
             }
             showMfa(canTotp ? "totp" : canSms ? "sms" : "backup");
@@ -360,7 +359,7 @@ public final class LoginActivity extends Activity {
         JSONObject o = null;
         try { if (e.body != null && e.body.startsWith("{")) o = new JSONObject(e.body); } catch (Exception ignored) {}
         if (o != null && o.has("captcha_key")) {
-            return "Discord wants a captcha for this login, which 5Cord can't show. Log in with a token instead (Token tab), or try again later.";
+            return "Discord wants a captcha for this login, which 12Cord can't show. Log in with a token instead (Token tab), or try again later.";
         }
         if (e.isUnauthorized()) return "Discord rejected this token. Make sure you copied all of it.";
         if (o != null) {

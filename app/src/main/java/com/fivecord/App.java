@@ -94,22 +94,21 @@ public final class App extends Application {
             }
             @Override public void onActivityResumed(Activity a) {
                 com.fivecord.util.ThemeChrome.onResumed(a);
-                com.fivecord.ui.FloatingShot.update(a);
                 com.fivecord.ui.CallBanner.update(a);   // "In call with …" strip while a call runs
             }
             @Override public void onActivityPaused(Activity a) {
-                com.fivecord.ui.FloatingShot.paused(a);
                 com.fivecord.ui.CallBanner.paused(a);
             }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
             @Override public void onActivityDestroyed(Activity a) {}
         });
 
-        registerReceiver(new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) {
-                gateway.onNetworkChanged(isNetworkUp());
-            }
-        }, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+        // network up/down (the modern callback: CONNECTIVITY_ACTION is deprecated)
+        ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(
+                new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(android.net.Network n) { main.post(new Runnable() { @Override public void run() { gateway.onNetworkChanged(true); } }); }
+                    @Override public void onLost(android.net.Network n) { main.post(new Runnable() { @Override public void run() { gateway.onNetworkChanged(isNetworkUp()); } }); }
+                });
     }
 
     /**
@@ -166,7 +165,8 @@ public final class App extends Application {
         boolean want = prefs.notificationsEnabled() && prefs.token() != null;
         Intent i = new Intent(this, GatewayService.class);
         if (want && !serviceRunning) {
-            startService(i);
+            // Android 12+: a foreground service can only start while 12Cord is in front.
+            try { startForegroundService(i); } catch (Exception e) { android.util.Log.w("12Cord", "service start refused: " + e); }
         } else if (!want && serviceRunning) {
             stopService(i);
             if (started == 0) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);

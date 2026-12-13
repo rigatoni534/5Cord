@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 switch handle: 24dp when on, 16dp when off, inside a 32dp track -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:state_enabled="true">
+        <layer-list><item android:width="32dp" android:height="32dp"><shape android:shape="oval"><solid android:color="#00000000" /></shape></item>
+            <item android:top="4dp" android:bottom="4dp" android:left="4dp" android:right="4dp"><shape android:shape="oval"><solid android:color="@color/m3l_on_primary" /></shape></item></layer-list>
+    </item>
+    <item android:state_checked="true">
+        <layer-list><item android:width="32dp" android:height="32dp"><shape android:shape="oval"><solid android:color="#00000000" /></shape></item>
+            <item android:top="4dp" android:bottom="4dp" android:left="4dp" android:right="4dp"><shape android:shape="oval"><solid android:color="@color/m3l_surface" /></shape></item></layer-list>
+    </item>
+    <item>
+        <layer-list><item android:width="32dp" android:height="32dp"><shape android:shape="oval"><solid android:color="#00000000" /></shape></item>
+            <item android:top="8dp" android:bottom="8dp" android:left="8dp" android:right="8dp"><shape android:shape="oval"><solid android:color="@color/m3l_outline" /></shape></item></layer-list>
+    </item>
+</selector>

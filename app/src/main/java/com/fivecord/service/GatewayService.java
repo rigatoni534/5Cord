@@ -18,14 +18,18 @@ import com.fivecord.App;
  * heartbeat interval keeps the connection alive through deep sleep.
  */
 public final class GatewayService extends Service {
-    private static final String ACTION_KEEPALIVE = "com.fivecord.KEEPALIVE";
+    private static final String ACTION_KEEPALIVE = "com.twelvecord.KEEPALIVE";
     private PowerManager.WakeLock wl;
 
     @Override public void onCreate() {
         super.onCreate();
         App app = App.get(this);
         app.setServiceRunning(true);
-        startForeground(Notifier.SERVICE_ID, app.notifier.serviceNotification("Listening for DMs and mentions"));
+        // Android 14 asks what a foreground service is for: keeping the Discord connection open is a
+        // "special use" (declared in the manifest); Android 12 and 13 call it data sync.
+        android.app.Notification n = app.notifier.serviceNotification("Listening for DMs and mentions");
+        if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.SERVICE_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(Notifier.SERVICE_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "5cord:heartbeat");
         wl.setReferenceCounted(false);
@@ -53,13 +57,12 @@ public final class GatewayService extends Service {
         AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
         long at = SystemClock.elapsedRealtime() + interval;
         PendingIntent pi = keepAliveIntent();
-        if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
-        else am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+        com.fivecord.util.Alarms.at(am, AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
     }
 
     private PendingIntent keepAliveIntent() {
         Intent i = new Intent(this, GatewayService.class).setAction(ACTION_KEEPALIVE);
-        return PendingIntent.getService(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getService(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     @Override public void onDestroy() {

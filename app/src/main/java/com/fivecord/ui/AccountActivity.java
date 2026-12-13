@@ -114,7 +114,6 @@ public final class AccountActivity extends PageActivity {
         e.setSingleLine(true);
         e.setInputType(password ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        if (password) Windows.markSensitive(e);
         box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return e;
     }
@@ -241,7 +240,7 @@ public final class AccountActivity extends PageActivity {
         final EditText cur = field(b, "Current password", true, "pw_current");
         final EditText nw = field(b, "New password", true, "pw_new");
         final EditText again = field(b, "New password again", true, "pw_again");
-        dialog("Change password", "Your other devices will be logged out. 5Cord stays logged in.", b, "Change", new Check() {
+        dialog("Change password", "Your other devices will be logged out. 12Cord stays logged in.", b, "Change", new Check() {
             @Override public boolean go() {
                 String c = cur.getText().toString(), n = nw.getText().toString();
                 if (c.isEmpty() || n.length() < 8) { toast("The new password needs at least 8 characters"); return false; }
@@ -417,7 +416,7 @@ public final class AccountActivity extends PageActivity {
         final EditText pw = field(b, "Password", true, "remove_password");
         dialog(delete ? "Delete your account?" : "Disable your account?",
                 delete ? "Your account is deleted for good after 14 days. Logging in before then cancels it."
-                        : "Your account is hidden until you log in again. 5Cord logs out of it now.",
+                        : "Your account is hidden until you log in again. 12Cord logs out of it now.",
                 b, delete ? "Delete account" : "Disable account", new Check() { @Override public boolean go() {
             if (pw.getText().length() == 0) { toast("Enter your password"); return false; }
             try {

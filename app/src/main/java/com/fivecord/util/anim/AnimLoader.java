@@ -27,7 +27,7 @@ import okhttp3.ResponseBody;
  * decoded, the caller's fallback runs (normally the static image loader).
  */
 public final class AnimLoader {
-    private static final String TAG = "5Cord/Anim";
+    private static final String TAG = "12Cord/Anim";
     private static final long MAX_DOWNLOAD = 8L * 1024 * 1024;
 
     private final Context ctx;

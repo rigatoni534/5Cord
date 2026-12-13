@@ -186,17 +186,16 @@ public final class Reminders {
     }
 
     private static PendingIntent pending(Context ctx, String messageId) {
-        Intent i = new Intent(ctx, Receiver.class).setAction("com.fivecord.REMIND").putExtra("m", messageId);
+        Intent i = new Intent(ctx, Receiver.class).setAction("com.twelvecord.REMIND").putExtra("m", messageId);
         int code = (int) (Long.parseLong(messageId.length() > 18 ? messageId.substring(messageId.length() - 18) : messageId) & 0x7FFFFFFF);
-        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static void alarm(Context ctx, Item it) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         long at = Math.max(it.due, System.currentTimeMillis() + 1000);
         PendingIntent pi = pending(ctx, it.messageId);
-        if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        else am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+        com.fivecord.util.Alarms.at(am, AlarmManager.RTC_WAKEUP, at, pi);
     }
 
     /** Fires when a reminder is due: one notification, then it's forgotten here (Discord keeps it until you mark it done). */

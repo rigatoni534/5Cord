@@ -49,7 +49,7 @@ public final class QrLoginActivity extends Activity {
         super.attachBaseContext(com.fivecord.util.Look.wrap(base));
     }
 
-    private static final String TAG = "5Cord/QrLogin";
+    private static final String TAG = "12Cord/QrLogin";
     /** Tests point this at a local mock. */
     public static volatile String testUrl;
     private static final String URL = "wss://remote-auth-gateway.discord.gg/?v=2";
@@ -234,7 +234,7 @@ public final class QrLoginActivity extends Activity {
                 }});
             } catch (ApiException e) {
                 String body = e.body != null ? e.body : "";
-                fail(body.contains("captcha") ? "Discord wants a captcha for this login, which 5Cord can't show. Use the Token tab instead."
+                fail(body.contains("captcha") ? "Discord wants a captcha for this login, which 12Cord can't show. Use the Token tab instead."
                         : "Couldn't log in: " + e.userMessage());
             } catch (Exception e) {
                 fail("Couldn't log in: " + e.getMessage());

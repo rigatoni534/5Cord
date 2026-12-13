@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 filled button: full pill, primary -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item>
+        <inset android:insetTop="4dp" android:insetBottom="4dp">
+            <selector>
+                <item android:state_enabled="false"><shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="#1F888888" />
+                    <padding android:left="24dp" android:right="24dp" android:top="10dp" android:bottom="10dp" /></shape></item>
+                <item><shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="@color/m3l_primary" />
+                    <padding android:left="24dp" android:right="24dp" android:top="10dp" android:bottom="10dp" /></shape></item>
+            </selector>
+        </inset>
+    </item>
+</ripple>

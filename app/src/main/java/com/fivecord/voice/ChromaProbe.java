@@ -20,7 +20,7 @@ import java.nio.ByteBuffer;
  * whether it came back red or blue. Done once per encoder and size, then remembered.
  */
 final class ChromaProbe {
-    private static final String TAG = "5Cord/ChromaProbe";
+    private static final String TAG = "12Cord/ChromaProbe";
     // A strong red in BT.601 limited range: Y 81, U (Cb) 90, V (Cr) 240.
     private static final int Y = 81, CB = 90, CR = 240;
 

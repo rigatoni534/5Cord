@@ -93,7 +93,6 @@ public class ScreensTest extends InstrumentationTestCase {
         User.cdn = "http://127.0.0.1:" + server.port;
         shots = new File(app.getFilesDir(), "shots");
         shots.mkdirs();
-        app.prefs.setFloatShot(false); // only testFloatingShot wants the floating button
         com.fivecord.util.Palette.set(app, "discord_dark");
     }
 
@@ -777,46 +776,7 @@ public class ScreensTest extends InstrumentationTestCase {
         settle(1500);
         shot(chat, "98_voice_sent");
 
-        // floating button above popups: open the message menu, tap the button → the sheet is in the picture
-        app.prefs.setFloatShot(true);
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.FloatingShot.update(chat); } });
-        settle(800);
-        final View fab = com.fivecord.ui.FloatingShot.overlayView();
-        assertNotNull("overlay button", fab);
-        inst.runOnMainSync(new Runnable() { @Override public void run() {
-            com.fivecord.ui.BottomSheet sh = new com.fivecord.ui.BottomSheet(chat).title("Message");
-            sh.add(R.drawable.mi_reply, "Reply");
-            sh.add(R.drawable.mi_content_copy, "Copy text");
-            sh.add(R.drawable.mi_push_pin, "Pin message");
-            sh.show(new com.fivecord.ui.BottomSheet.OnPick() { @Override public void onPick(String a) {} });
-        }});
-        settle(1500);
-        com.fivecord.ui.Screenshot.lastPreview = null;
-        tap(fab);
-        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 15000);
-        saveBitmap(com.fivecord.ui.Screenshot.lastBitmap, "99_shot_with_sheet");
-        inst.runOnMainSync(new Runnable() { @Override public void run() {
-            com.fivecord.ui.Screenshot.lastPreview.dismiss();
-            com.fivecord.ui.BottomSheet.lastShown.dismiss();
-        }});
-        settle(800);
-
-        // sensitive: a password on screen → asks first
-        inst.runOnMainSync(new Runnable() { @Override public void run() {
-            EditText pw = new EditText(chat);
-            pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            pw.setText("hunter2");
-            new android.app.AlertDialog.Builder(chat).setTitle("Confirm your password").setView(pw).setPositiveButton("OK", null).show();
-        }});
-        settle(1200);
-        com.fivecord.ui.Screenshot.lastConfirm = null;
-        tap(fab);
-        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastConfirm != null; } }, 15000);
-        settle(800);
-        shotView(com.fivecord.ui.Screenshot.lastConfirm.getWindow().getDecorView(), "100_sensitive_confirm");
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastConfirm.dismiss(); } });
-        app.prefs.setFloatShot(false);
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.FloatingShot.update(chat); chat.finish(); } });
+        inst.runOnMainSync(new Runnable() { @Override public void run() { chat.finish(); } });
         settle(1000);
 
         // roadmap + changelog + "what's new" once after an update
@@ -856,7 +816,6 @@ public class ScreensTest extends InstrumentationTestCase {
         app.api.setToken("test-token");
         app.prefs.setNotificationsEnabled(false);
         app.prefs.setAutoUpdateCheck(false);
-        app.prefs.setFloatShot(false);
         app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
         app.prefs.setCodecAlways(false);
         com.fivecord.codec.Codecs.remove(app);
@@ -1066,7 +1025,6 @@ public class ScreensTest extends InstrumentationTestCase {
         app.api.setToken("test-token");
         app.prefs.setNotificationsEnabled(false);
         app.prefs.setAutoUpdateCheck(false);
-        app.prefs.setFloatShot(false);
         app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
         final Store.ReadyData r = ready();
         final Channel req = ch("300000000000000061", Channel.DM, null, 0, null);
@@ -1230,7 +1188,7 @@ public class ScreensTest extends InstrumentationTestCase {
 
     private Bitmap captureWindows(final Activity a) throws Exception {
         final Bitmap[] out = new Bitmap[1];
-        inst.runOnMainSync(new Runnable() { @Override public void run() { out[0] = com.fivecord.ui.Screenshot.captureForTests(a); } });
+        inst.runOnMainSync(new Runnable() { @Override public void run() { View d = a.getWindow().getDecorView(); out[0] = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888); d.draw(new android.graphics.Canvas(out[0])); } });
         return out[0];
     }
 
@@ -1265,7 +1223,6 @@ public class ScreensTest extends InstrumentationTestCase {
         app.api.setToken("test-token");
         app.prefs.setNotificationsEnabled(false);
         app.prefs.setAutoUpdateCheck(false);
-        app.prefs.setFloatShot(false);
         app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
         server.profileTheme = true;
         final Store.ReadyData r = ready();
@@ -1419,23 +1376,6 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
         settle(1500);
 
-        // in-app picker: a photo put in the gallery shows up and can be picked
-        final Bitmap pic = Bitmap.createBitmap(300, 200, Bitmap.Config.RGB_565);
-        new android.graphics.Canvas(pic).drawColor(Color.rgb(35, 165, 90));
-        // (the test emulator may have no shared storage: then only the empty picker is checked)
-        final boolean stored = android.provider.MediaStore.Images.Media.insertImage(app.getContentResolver(), pic, "5Cord test", "test") != null;
-        final Activity picker = inst.startActivitySync(com.fivecord.ui.MediaPickerActivity.intent(app, 10).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        if (stored) {
-            waitFor(new Check() { @Override public boolean ok() { com.fivecord.ui.MediaPickerActivity p = com.fivecord.ui.MediaPickerActivity.lastShown; return p != null && p.count() > 0; } }, 20000);
-            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.MediaPickerActivity.lastShown.pickForTests(0); } });
-        } else {
-            settle(2500);
-            assertNotNull(findTextContaining(picker.getWindow().getDecorView(), "Other apps"));
-        }
-        settle(1500);
-        shot(picker, "114_media_picker");
-        inst.runOnMainSync(new Runnable() { @Override public void run() { picker.finish(); } });
-        settle(800);
 
         // video: the player says what's in the file, and a screenshot includes the picture
         server.extra = asset("video.mp4");
@@ -1571,35 +1511,6 @@ public class ScreensTest extends InstrumentationTestCase {
         assertTrue(server.posted, server.posted.contains("\"replied_user\":false"));
         settle(1500);
 
-        // screenshots: clean (named and anonymous) and raw
-        final List<Message> few = new ArrayList<>();
-        for (Message m : chat.loadedMessages()) {
-            if (m.id != null && m.id.compareTo("400000000000000055") >= 0 && m.id.compareTo("400000000000000059") <= 0) few.add(m);
-        }
-        String[] names = {"47_shot_clean", "48_shot_anon"};
-        for (int k = 0; k < 2; k++) {
-            final boolean anon = k == 1;
-            com.fivecord.ui.Screenshot.lastPreview = null;
-            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.renderMessages(chat, few, anon); } });
-            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 20000);
-            settle(500);
-            Bitmap b = com.fivecord.ui.Screenshot.lastBitmap;
-            assertTrue("height " + b.getHeight(), b.getHeight() > 200);
-            FileOutputStream fo = new FileOutputStream(new File(shots, names[k] + ".png"));
-            b.compress(Bitmap.CompressFormat.PNG, 100, fo);
-            fo.close();
-            shotView(com.fivecord.ui.Screenshot.lastPreview.getWindow().getDecorView(), names[k] + "_preview");
-            inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
-        }
-        com.fivecord.ui.Screenshot.lastPreview = null;
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.raw(chat); } });
-        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 20000);
-        Bitmap raw = com.fivecord.ui.Screenshot.lastBitmap;
-        assertEquals(chatRoot.getWidth(), raw.getWidth());
-        FileOutputStream fo = new FileOutputStream(new File(shots, "49_shot_raw.png"));
-        raw.compress(Bitmap.CompressFormat.PNG, 100, fo);
-        fo.close();
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
 
         // profile sheet: note + copy ID (developer mode)
         final User alice = new User(); alice.id = ALICE; alice.username = "alice"; alice.globalName = "Alice";
@@ -1616,6 +1527,10 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.ProfileSheet.lastDialog.dismiss(); } });
 
         // bookmark a message, then the bookmarks screen lists it
+        final List<Message> few = new ArrayList<>();
+        for (Message m : chat.loadedMessages()) {
+            if (m.id != null && m.id.compareTo("400000000000000055") >= 0 && m.id.compareTo("400000000000000059") <= 0) few.add(m);
+        }
         Bookmarks bm = new Bookmarks(app);
         for (Message m : bm.list()) bm.toggle(m);
         bm.toggle(few.get(0));
@@ -1638,100 +1553,6 @@ public class ScreensTest extends InstrumentationTestCase {
         inst.runOnMainSync(new Runnable() { @Override public void run() { mentions.finish(); } });
         app.prefs.setCopyIds(false);
     }
-
-    public void testFloatingShot() throws Exception {
-        app.prefs.setToken("test-token");
-        app.api.setToken("test-token");
-        app.prefs.setNotificationsEnabled(false);
-        app.prefs.setAutoUpdateCheck(false);
-        app.prefs.setFloatShot(true);
-        app.prefs.setFloatPos(1f, 0.6f);
-        inst.runOnMainSync(new Runnable() { @Override public void run() {
-            app.store.applyReady(ready());
-            app.store.setState(Store.ConnState.CONNECTED, null);
-        }});
-        final MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        settle(1500);
-        // Android 5: the button is its own window above everything (menus and popups too)
-        final View fab = com.fivecord.ui.FloatingShot.overlayView();
-        assertNotNull("floating button", fab);
-        assertNull("not inside the screen as well", main.getWindow().getDecorView().findViewWithTag(com.fivecord.ui.FloatingShot.TAG));
-        android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        float m = 10 * dm.density;
-        int[] at = new int[2];
-        fab.getLocationOnScreen(at);
-        assertEquals(dm.widthPixels - fab.getWidth() - m, at[0], 2f); // right edge
-        saveBitmap(screen(), "52_floating_button");
-
-        // drag it toward the bottom-left: it snaps into the corner and remembers it
-        float sx = at[0] + fab.getWidth() / 2f, sy = at[1] + fab.getHeight() / 2f;
-        float ex = 60, ey = dm.heightPixels - 70;
-        long t0 = android.os.SystemClock.uptimeMillis();
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, sx, sy, 0));
-        for (int k = 1; k <= 10; k++) {
-            inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + k * 20, android.view.MotionEvent.ACTION_MOVE,
-                    sx + (ex - sx) * k / 10f, sy + (ey - sy) * k / 10f, 0));
-        }
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 220, android.view.MotionEvent.ACTION_UP, ex, ey, 0));
-        settle(1000);
-        assertEquals(0f, app.prefs.floatX());
-        assertEquals(1f, app.prefs.floatY());
-        fab.getLocationOnScreen(at);
-        assertEquals(m, at[0], 2f);
-        assertEquals(dm.heightPixels - fab.getHeight() - m, at[1], 2f);
-        saveBitmap(screen(), "53_floating_button_corner");
-
-        // tap → raw screenshot, without the button in it
-        final float cx = at[0] + fab.getWidth() / 2f, cy = at[1] + fab.getHeight() / 2f;
-        com.fivecord.ui.Screenshot.lastPreview = null;
-        t0 = android.os.SystemClock.uptimeMillis();
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, cx, cy, 0));
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
-        waitFor(new Check() { @Override public boolean ok() { return com.fivecord.ui.Screenshot.lastPreview != null; } }, 10000);
-        Bitmap raw = com.fivecord.ui.Screenshot.lastBitmap;
-        int px = raw.getPixel((int) cx, (int) cy);
-        assertTrue("button left out: " + Integer.toHexString(px), Color.blue(px) < 150);
-        assertEquals(View.VISIBLE, fab.getVisibility());
-        saveBitmap(raw, "54_floating_raw");
-        inst.runOnMainSync(new Runnable() { @Override public void run() { com.fivecord.ui.Screenshot.lastPreview.dismiss(); } });
-        settle(500);
-
-        // long-press hides it
-        t0 = android.os.SystemClock.uptimeMillis();
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, cx, cy, 0));
-        Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 400);
-        inst.sendPointerSync(android.view.MotionEvent.obtain(t0, t0 + 1000, android.view.MotionEvent.ACTION_UP, cx, cy, 0));
-        settle(500);
-        assertFalse(app.prefs.floatShot());
-        assertNull(com.fivecord.ui.FloatingShot.overlayView());
-        inst.runOnMainSync(new Runnable() { @Override public void run() { main.finish(); } });
-
-        // Settings → Appearance brings it back
-        final Activity look = inst.startActivitySync(SettingsActivity.page(app, "appearance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        settle(1500);
-        final View lr = look.getWindow().getDecorView();
-        assertNull(com.fivecord.ui.FloatingShot.overlayView());
-        final android.widget.Switch sw = (android.widget.Switch) lr.findViewWithTag("switch:Floating screenshot button");
-        assertNotNull(sw);
-        assertFalse(sw.isChecked());
-        inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
-        settle(800);
-        assertTrue(app.prefs.floatShot());
-        assertNotNull(com.fivecord.ui.FloatingShot.overlayView());
-        shot(look, "55_floating_setting");
-        inst.runOnMainSync(new Runnable() { @Override public void run() { sw.performClick(); } });
-        settle(500);
-        assertFalse(app.prefs.floatShot());
-        assertNull(com.fivecord.ui.FloatingShot.overlayView());
-        inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
-    }
-
-    /** The real screen, overlay windows included (shell screencap through UiAutomation). */
-    private Bitmap screen() throws Exception {
-        return inst.getUiAutomation().takeScreenshot();
-    }
-
-    // ---- themes -------------------------------------------------------------------------
 
     public void testThemes() throws Exception {
         app.prefs.setToken("test-token");
@@ -1767,12 +1588,11 @@ public class ScreensTest extends InstrumentationTestCase {
             }
 
             // settings: theme cards, icon picker, custom editor, color picker
-            com.fivecord.util.Palette.set(app, "touchwiz_light");
+            com.fivecord.util.Palette.set(app, "material_you_light");
             final Activity look = inst.startActivitySync(SettingsActivity.page(app, "appearance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             settle(1500);
             View lr = look.getWindow().getDecorView();
             for (String id : com.fivecord.util.Palette.IDS) assertNotNull("card " + id, lr.findViewWithTag("theme_" + id));
-            assertNotNull(lr.findViewWithTag("icon_TouchWiz"));
             shot(look, (n++) + "_theme_settings");
             inst.runOnMainSync(new Runnable() { @Override public void run() { look.finish(); } });
             final Activity custom = inst.startActivitySync(SettingsActivity.page(app, "custom_theme").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -1797,15 +1617,7 @@ public class ScreensTest extends InstrumentationTestCase {
             settle(2500);
             inst.runOnMainSync(new Runnable() { @Override public void run() { custom.finish(); } });
 
-            // app icon switching
-            assertEquals("Classic", com.fivecord.ui.LauncherIcon.current(app));
-            com.fivecord.ui.LauncherIcon.set(app, "TouchWiz");
-            assertEquals("TouchWiz", com.fivecord.ui.LauncherIcon.current(app));
-            Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
-            assertNotNull(launch);
-            assertTrue(launch.getComponent().getClassName(), launch.getComponent().getClassName().endsWith("LauncherTouchWiz"));
         } finally {
-            com.fivecord.ui.LauncherIcon.set(app, "Classic");
             com.fivecord.util.Palette.set(app, "discord_dark");
         }
     }

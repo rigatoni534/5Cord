@@ -271,7 +271,7 @@ public final class ServerActivity extends PageActivity {
         note("Level 1 at 2 boosts · level 2 at 7 · level 3 at 14.");
         header(tier == 0 ? "PERKS (UNLOCKED AT LEVEL 1)" : "PERKS AT LEVEL " + tier);
         for (String p : perks(Math.max(1, tier))) row(R.drawable.mi_check, tier == 0 ? Palette.c(R.color.text_muted) : Palette.get().success, p, null);
-        note("Boosting is a Nitro purchase, so 5Cord only shows boosts; boost from Discord's app.");
+        note("Boosting is a Nitro purchase, so 12Cord only shows boosts; boost from Discord's app.");
 
         header("MORE");
         link(R.drawable.mi_event, "Events", "What's coming up, and mark yourself interested", page(this, EVENTS, guild.id)).setTag("info_events");
@@ -758,7 +758,7 @@ public final class ServerActivity extends PageActivity {
             }
             @Override public void onError(ApiException e) {
                 String msg = e.body != null && e.body.contains("captcha")
-                        ? "Discord wants a captcha to join this server, which 5Cord can't show. Join with an invite link instead."
+                        ? "Discord wants a captcha to join this server, which 12Cord can't show. Join with an invite link instead."
                         : Moderation.message(e);
                 android.widget.Toast.makeText(ServerActivity.this, msg, android.widget.Toast.LENGTH_LONG).show();
             }

@@ -293,7 +293,7 @@ public final class Actions {
                 @Override public void onResult(String b) { toast(act, "Joined!"); }
                 @Override public void onError(ApiException e) {
                     String msg = e.body != null && e.body.contains("captcha")
-                            ? "Discord wants a captcha for this join, which 5Cord can't show. Join once from a browser, then it appears here."
+                            ? "Discord wants a captcha for this join, which 12Cord can't show. Join once from a browser, then it appears here."
                             : e.userMessage();
                     Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
                 }

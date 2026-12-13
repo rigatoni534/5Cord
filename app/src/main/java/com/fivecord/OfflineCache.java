@@ -23,7 +23,7 @@ import java.util.zip.GZIPOutputStream;
  * shows something without a connection. Nothing here is sent anywhere.
  */
 public final class OfflineCache {
-    private static final String TAG = "5Cord/Offline";
+    private static final String TAG = "12Cord/Offline";
     private static final Charset UTF8 = Charset.forName("UTF-8");
     /** Channels whose latest messages are kept. */
     private static final int MAX_CHANNELS = 60;

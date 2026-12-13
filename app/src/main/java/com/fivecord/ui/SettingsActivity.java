@@ -132,7 +132,7 @@ public final class SettingsActivity extends Activity {
         }).setTag("account_security");
         header("SECURITY");
         note("Your token is stored privately on this phone. Anyone with it can use your account: never share it. "
-                + "Changing your password here keeps 5Cord logged in and logs out your other devices.");
+                + "Changing your password here keeps 12Cord logged in and logs out your other devices.");
         View out = button(R.drawable.mi_logout, "Log out of this account", null, new View.OnClickListener() {
             @Override public void onClick(View v) { confirmLogout(); }
         });
@@ -182,7 +182,7 @@ public final class SettingsActivity extends Activity {
             if (!on && sw[0].isChecked()) sw[0].setChecked(false); else sendFriendFlags(sw[0].isChecked(), sw[1].isChecked(), on);
         }});
         header("THIS PHONE");
-        toggle("Show when I'm typing", "5Cord option: turn off to read and write without the \"is typing…\" indicator.",
+        toggle("Show when I'm typing", "12Cord option: turn off to read and write without the \"is typing…\" indicator.",
                 prefs.sendTyping(), new Toggle() { @Override public void set(boolean on) { prefs.setSendTyping(on); } });
     }
 
@@ -217,9 +217,6 @@ public final class SettingsActivity extends Activity {
         button(R.drawable.mi_palette, "Custom colors", "Your own accent, app bar and background colors", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(page(SettingsActivity.this, CUSTOM_THEME)); }
         }).setTag("custom_colors");
-        header("APP ICON");
-        iconPicker();
-        note("Changing the icon can take your launcher a moment. If the home screen shortcut disappears, add it again from the app drawer.");
         header("MESSAGES");
         toggle("Compact mode", "Fits more messages on screen: no profile pictures in chats, tighter rows.", prefs.compact(), new Toggle() {
             @Override public void set(boolean on) { prefs.setCompact(on); }
@@ -227,27 +224,6 @@ public final class SettingsActivity extends Activity {
         toggle("Show profile pictures", "In the DM list and in chats.", prefs.dmAvatars(), new Toggle() {
             @Override public void set(boolean on) { prefs.setDmAvatars(on); }
         });
-        header("SCREENSHOTS");
-        toggle("Floating screenshot button", "A round button above everything, menus and popups included. Drag it to any edge or corner; tap it to take a screenshot (5Cord asks first if a password, token or login code is showing). Long-press it to hide it.", prefs.floatShot(), new Toggle() {
-            @Override public void set(boolean on) {
-                prefs.setFloatShot(on);
-                FloatingShot.update(SettingsActivity.this);
-            }
-        });
-        if (!FloatingShot.overlayAllowed(this)) {
-            // Android 6+: floating above menus needs "Display over other apps"
-            button(R.drawable.mi_open_in_new, "Show it above menus and popups", "Allow \"Display over other apps\" for 5Cord. Without it the button stays inside each screen.",
-                    new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            try {
-                                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        android.net.Uri.parse("package:" + getPackageName())));
-                            } catch (Exception e) {
-                                Toast.makeText(SettingsActivity.this, "Open Android Settings → Apps → 5Cord to allow it", Toast.LENGTH_LONG).show();
-                            }
-                        }
-                    });
-        }
         header("TEXT");
         final int[] sizes = { 85, 100, 115, 130 };
         final String[] names = { "Small", "Normal", "Large", "Huge" };
@@ -310,49 +286,6 @@ public final class SettingsActivity extends Activity {
             final android.widget.HorizontalScrollView fhs = hs;
             hs.post(new Runnable() { @Override public void run() { fhs.scrollTo(Math.max(0, sel.getLeft() - dp(40)), 0); } });
         }
-    }
-
-    /** App icon styles; tapping one switches the launcher icon. */
-    private void iconPicker() {
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        String cur = LauncherIcon.current(this);
-        com.fivecord.util.Palette p = com.fivecord.util.Palette.get();
-        for (int i = 0; i < LauncherIcon.IDS.length; i++) {
-            final String id = LauncherIcon.IDS[i];
-            boolean on = id.equals(cur);
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setPadding(0, dp(6), 0, dp(6));
-            cell.setTag("icon_" + id);
-            ImageView iv = new ImageView(this);
-            iv.setImageResource(LauncherIcon.ICONS[i]);
-            if (on) {
-                GradientDrawable ring = new GradientDrawable();
-                ring.setShape(GradientDrawable.OVAL);
-                ring.setStroke(dp(2), p.accent);
-                iv.setBackground(ring);
-            }
-            iv.setPadding(dp(4), dp(4), dp(4), dp(4));
-            cell.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
-            TextView t = new TextView(this);
-            t.setText(LauncherIcon.LABELS[i]);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            t.setTextColor(on ? p.accentLight : p.textMuted);
-            cell.addView(t);
-            cell.setBackground(com.fivecord.util.Palette.drawable(R.drawable.row_bg));
-            cell.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (id.equals(LauncherIcon.current(SettingsActivity.this))) return;
-                    LauncherIcon.set(SettingsActivity.this, id);
-                    Toast.makeText(SettingsActivity.this, "App icon changed", Toast.LENGTH_SHORT).show();
-                    recreate();
-                }
-            });
-            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        }
-        col.addView(row);
     }
 
     /** Custom theme: base, accent, app bar and background, with a live preview. */
@@ -431,7 +364,7 @@ public final class SettingsActivity extends Activity {
             @Override public void set(boolean on) { prefs.setReplyPing(on); }
         });
         header("TYPING");
-        toggle("Show when I'm typing", "5Cord option: turn off to hide the \"is typing…\" indicator from others.", prefs.sendTyping(), new Toggle() {
+        toggle("Show when I'm typing", "12Cord option: turn off to hide the \"is typing…\" indicator from others.", prefs.sendTyping(), new Toggle() {
             @Override public void set(boolean on) { prefs.setSendTyping(on); }
         });
     }
@@ -443,7 +376,23 @@ public final class SettingsActivity extends Activity {
             @Override public void set(boolean on) { prefs.setNotificationsEnabled(on); app.syncService(); }
         });
         note("Do Not Disturb status silences pop-ups, like on Discord. Mute servers and channels from their long-press menu.");
-        header("5CORD EXTRAS");
+        // Android 12–14 ask the user for each of these; show only what's still missing.
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            button(R.drawable.mi_notifications, "Allow notifications", "Android is blocking 12Cord's notifications", new View.OnClickListener() {
+                @Override public void onClick(View v) { com.fivecord.util.SystemPerms.notifications(SettingsActivity.this, true); }
+            }).setTag("allow_notifications");
+        }
+        if (!((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms()) {
+            button(R.drawable.mi_schedule, "Allow alarms & reminders", "So reminders and the background connection run on time", new View.OnClickListener() {
+                @Override public void onClick(View v) { com.fivecord.util.SystemPerms.exactAlarms(SettingsActivity.this); }
+            }).setTag("allow_alarms");
+        }
+        if (!((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName())) {
+            button(R.drawable.mi_flash_on, "Don't optimize battery", "Without this, Android may cut the background connection when the phone sleeps", new View.OnClickListener() {
+                @Override public void onClick(View v) { com.fivecord.util.SystemPerms.battery(SettingsActivity.this); }
+            }).setTag("allow_battery");
+        }
+        header("12CORD EXTRAS");
         final View[] quietRow = new View[1];
         toggle("Quiet hours", "Notifications still arrive, but without sound or vibration during these hours.", prefs.quietHours(), new Toggle() {
             @Override public void set(boolean on) { prefs.setQuietHours(on); quietRow[0].setEnabled(on); quietRow[0].setAlpha(on ? 1f : 0.4f); }
@@ -562,7 +511,7 @@ public final class SettingsActivity extends Activity {
                 }
                 new AlertDialog.Builder(SettingsActivity.this).setTitle("Download codec pack?")
                         .setMessage("Plays videos this phone can't by itself: " + com.fivecord.codec.Codecs.CODECS + ".\n\n"
-                                + MessageExtras.size(com.fivecord.codec.Codecs.PACK_SIZE) + " from the 5Cord download page, checked against this version of 5Cord before it's used. "
+                                + MessageExtras.size(com.fivecord.codec.Codecs.PACK_SIZE) + " from the 12Cord download page, checked against this version of 12Cord before it's used. "
                                 + "Built from FFmpeg (LGPL 2.1) and dav1d (BSD); the source is in the 5Cord repository.")
                         .setPositiveButton("Download", new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int w) { downloadCodecs((TextView) r.findViewWithTag("summary")); }
@@ -633,13 +582,13 @@ public final class SettingsActivity extends Activity {
 
     private void about() {
         getActionBar().setTitle("About & Updates");
-        note("5Cord " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
-                + "Unofficial lightweight Discord client for old Android phones. Not made by or affiliated with Discord. "
+        note("12Cord " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
+                + "Unofficial lightweight Discord client for Android 12 and later (the Material You follow-up to 5Cord). Not made by or affiliated with Discord. "
                 + "Using a third-party client is against Discord's terms and could get an account limited.");
         toggle("Check for updates on start", null, prefs.autoUpdateCheck(), new Toggle() {
             @Override public void set(boolean on) { prefs.setAutoUpdateCheck(on); }
         });
-        button(R.drawable.mi_refresh, "Check for updates now", "From the 5Cord download page", new View.OnClickListener() {
+        button(R.drawable.mi_refresh, "Check for updates now", "From the 12Cord download page", new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         });
         button(R.drawable.mi_new_releases, "What's new", "Everything that changed, version by version", new View.OnClickListener() {

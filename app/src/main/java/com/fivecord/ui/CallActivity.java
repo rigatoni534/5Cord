@@ -141,7 +141,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Call
         min.setScaleType(ImageView.ScaleType.CENTER);
         min.setImageDrawable(Icons.get(this, R.drawable.mi_expand_more, p.textBright, 28));
         min.setBackground(Palette.round(0, dp(22)));
-        min.setContentDescription("Back to 5Cord (the call keeps going)");
+        min.setContentDescription("Back to 12Cord (the call keeps going)");
         min.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { minimize(); } });
         top.addView(min, new LinearLayout.LayoutParams(dp(44), dp(44)));
         LinearLayout names = new LinearLayout(this);

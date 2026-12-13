@@ -56,12 +56,12 @@ public final class Notifier {
         Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return builder(CH_SERVICE)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("5Cord")
+                .setContentTitle("12Cord")
                 .setContentText(text)
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setPriority(Notification.PRIORITY_MIN)
-                .setContentIntent(PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT))
+                .setContentIntent(PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                 .build();
     }
 
@@ -109,7 +109,7 @@ public final class Notifier {
 
         Intent open = ChatActivity.intent(ctx, m.channelId, m.guildId, c != null ? c.title() : title);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(ctx, m.channelId.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = PendingIntent.getActivity(ctx, m.channelId.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.InboxStyle style = new Notification.InboxStyle();
         for (String s : l) style.addLine(s);
         Notification.Builder nb = builder(CH_MESSAGES);
@@ -149,7 +149,7 @@ public final class Notifier {
             if (Build.VERSION.SDK_INT >= 24) {
                 Intent ri = new Intent(ctx, NotifyActions.class).setAction(NotifyActions.ACTION_REPLY)
                         .putExtra(NotifyActions.EXTRA_CHANNEL, channelId);
-                PendingIntent rp = PendingIntent.getBroadcast(ctx, rc, ri, PendingIntent.FLAG_UPDATE_CURRENT);
+                PendingIntent rp = PendingIntent.getBroadcast(ctx, rc, ri, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                 android.app.RemoteInput in = new android.app.RemoteInput.Builder(NotifyActions.KEY_TEXT).setLabel("Reply to " + title).build();
                 nb.addAction(new Notification.Action.Builder(R.drawable.mi_reply, "Reply", rp).addRemoteInput(in).build());
             } else {
@@ -157,11 +157,11 @@ public final class Notifier {
                         .putExtra(NotifyActions.EXTRA_CHANNEL, channelId).putExtra("guild_id", guildId)
                         .putExtra(com.fivecord.ui.QuickReplyActivity.EXTRA_TITLE, title)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY);
-                nb.addAction(R.drawable.mi_reply, "Reply", PendingIntent.getActivity(ctx, rc, qi, PendingIntent.FLAG_UPDATE_CURRENT));
+                nb.addAction(R.drawable.mi_reply, "Reply", PendingIntent.getActivity(ctx, rc, qi, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             }
         }
         Intent mi = new Intent(ctx, NotifyActions.class).setAction(NotifyActions.ACTION_READ).putExtra(NotifyActions.EXTRA_CHANNEL, channelId);
-        nb.addAction(R.drawable.mi_mark_chat_read, "Mark as read", PendingIntent.getBroadcast(ctx, rc + 1, mi, PendingIntent.FLAG_UPDATE_CURRENT));
+        nb.addAction(R.drawable.mi_mark_chat_read, "Mark as read", PendingIntent.getBroadcast(ctx, rc + 1, mi, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
     }
 
     /** A message reminder ("Remind me") is due. Opens the message when tapped. */
@@ -170,7 +170,7 @@ public final class Notifier {
         Intent open = ChatActivity.intent(ctx, it.channelId, it.guildId, it.title != null ? it.title : "Reminder");
         open.putExtra(ChatActivity.EXTRA_JUMP, it.messageId);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(ctx, ("r" + it.messageId).hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = PendingIntent.getActivity(ctx, ("r" + it.messageId).hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String title = "Reminder" + (it.title != null ? " \u00B7 " + it.title : "");
         Notification n = builder(CH_MESSAGES)
                 .setSmallIcon(R.drawable.ic_notification)

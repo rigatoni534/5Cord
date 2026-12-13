@@ -36,7 +36,7 @@ import java.util.Set;
  * Nothing here acts on its own: every join, ring or hang-up is a button the user pressed.
  */
 public final class Calls {
-    private static final String TAG = "5Cord/Calls";
+    private static final String TAG = "12Cord/Calls";
     private static final long RING_TIMEOUT_MS = 60_000;
 
     public enum State { IDLE, INCOMING, OUTGOING, CONNECTING, CONNECTED }

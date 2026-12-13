@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * "Share to 5Cord" from other apps: pick a DM or channel, then the chat opens with the
+ * "Share to 12Cord" from other apps: pick a DM or channel, then the chat opens with the
  * shared text in the message box and the shared files attached, ready to review and send.
  * Nothing is sent without pressing Send.
  */

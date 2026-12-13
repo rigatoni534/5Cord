@@ -1400,10 +1400,10 @@ public final class ChatActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == REQ_MIC && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoice();
-        else if (code == REQ_MIC) Toast.makeText(this, "5Cord needs the microphone to record voice messages", Toast.LENGTH_LONG).show();
+        else if (code == REQ_MIC) Toast.makeText(this, "12Cord needs the microphone to record voice messages", Toast.LENGTH_LONG).show();
         if (code == REQ_CALL_MIC) {
             boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if (!ok) Toast.makeText(this, "5Cord needs the microphone for calls", Toast.LENGTH_LONG).show();
+            if (!ok) Toast.makeText(this, "12Cord needs the microphone for calls", Toast.LENGTH_LONG).show();
             else startCall();
         }
     }
@@ -1600,12 +1600,27 @@ public final class ChatActivity extends Activity {
                 }
                 if ("Take photo".equals(it)) takePhoto();
                 else if ("File".equals(it)) pick(true);
-                else { // 5Cord's own gallery grid
-                    try { startActivityForResult(MediaPickerActivity.intent(ChatActivity.this, MAX_FILES - pending.size() - preparingCount), REQ_PICK); }
-                    catch (Exception e) { pick(false); }
-                }
+                else pickMedia(MAX_FILES - pending.size() - preparingCount);
             }
         });
+    }
+
+    /** Android's photo picker (no storage permission; the app only sees what you pick). */
+    private void pickMedia(int max) {
+        if (photoPickerAvailable()) {
+            Intent i = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
+            if (max > 1) i.putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX,
+                    Math.min(max, android.provider.MediaStore.getPickImagesMaxLimit()));
+            try { startActivityForResult(i, REQ_PICK); return; } catch (Exception ignored) {}
+        }
+        pick(false);
+    }
+
+    /** Android 13+, or Android 12 with the photo picker from a Google Play system update. */
+    @android.annotation.SuppressLint("NewApi")
+    static boolean photoPickerAvailable() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) return true;
+        return android.os.ext.SdkExtensions.getExtensionVersion(android.os.Build.VERSION_CODES.R) >= 2;
     }
 
     private void pick(boolean anyFile) {
@@ -1924,7 +1939,6 @@ public final class ChatActivity extends Activity {
         sheet.add(R.drawable.mi_schedule, reminder != null ? "Reminder: " + TimeFmt.reminder(reminder.due) : "Remind me");
         sheet.add(R.drawable.mi_translate, "Translate");
         if (m.editedTimestamp != null) sheet.add(R.drawable.mi_history, "Edit history");
-        sheet.add(R.drawable.mi_screenshot, "Screenshot");
         if (app.prefs.copyIds()) sheet.add(R.drawable.mi_content_copy, "Copy message ID");
         if (canSend && !m.isSystem()) sheet.add(R.drawable.mi_smart_button, "Apps");
         if (mine && !m.isSystem()) sheet.add(R.drawable.mi_edit, "Edit");
@@ -1961,8 +1975,7 @@ public final class ChatActivity extends Activity {
                     m.guildId = m.guildId != null ? m.guildId : guildId;
                     boolean on = new com.fivecord.Bookmarks(ChatActivity.this).toggle(m);
                     Toast.makeText(ChatActivity.this, on ? "Bookmarked (find it under Bookmarks on the main screen)" : "Bookmark removed", Toast.LENGTH_SHORT).show();
-                } else if (a.equals("Screenshot")) Screenshot.start(ChatActivity.this, m);
-                else if (a.equals("Remind me") || a.startsWith("Reminder: ")) remindMenu(m, reminder != null);
+                } else if (a.equals("Remind me") || a.startsWith("Reminder: ")) remindMenu(m, reminder != null);
                 else if (a.equals("Translate")) Actions.translate(ChatActivity.this, m.content);
                 else if (a.equals("Edit history")) showEditHistory(m);
                 else if (a.equals("Apps")) SlashCommands.apps(ChatActivity.this, SlashCommands.MESSAGE_CMD, guildId, channelId, m.id);
@@ -2005,7 +2018,7 @@ public final class ChatActivity extends Activity {
         List<String[]> h = store.editHistory(m.id);
         StringBuilder sb = new StringBuilder();
         sb.append("Last edited ").append(TimeFmt.full(this, TimeFmt.parseIso(m.editedTimestamp))).append("\n\n");
-        if (h.isEmpty()) sb.append("5Cord didn't see the earlier versions. Discord doesn't keep them, so 5Cord remembers edits made while the chat is open.");
+        if (h.isEmpty()) sb.append("12Cord didn't see the earlier versions. Discord doesn't keep them, so 12Cord remembers edits made while the chat is open.");
         else {
             for (int i = 0; i < h.size(); i++) {
                 String[] v = h.get(i);
@@ -2077,7 +2090,6 @@ public final class ChatActivity extends Activity {
         }
         if (c != null) m.add(0, MENU_MUTE, 0, c.muted ? "Unmute" : "Mute");
         m.add(0, MENU_UNREAD, 0, "Jump to first unread");
-        m.add(0, MENU_SHOT, 0, "Screenshot");
         if (canPoll()) m.add(0, MENU_POLL, 0, "Create poll");
         return true;
     }
@@ -2182,7 +2194,6 @@ public final class ChatActivity extends Activity {
             return true;
         }
         if (id == MENU_UNREAD) { jumpToUnread(); return true; }
-        if (id == MENU_SHOT) { Screenshot.start(this, null); return true; }
         if (id == MENU_POLL) { Polls.create(this, channelId); return true; }
         if (id == MENU_CALL) { startCall(); return true; }
         if (id == R.id.action_pins) { SearchActivity.openPins(this, channelId, guildId, REQ_FIND); return true; }

@@ -23,7 +23,7 @@ import java.util.List;
  */
 @SuppressWarnings("deprecation")   // android.hardware.Camera: Camera2 is "legacy" on a Galaxy S4 anyway
 public final class VideoSender {
-    private static final String TAG = "5Cord/VideoTx";
+    private static final String TAG = "12Cord/VideoTx";
     public static final int BITRATE = 800_000, FPS = 20;
     private static final int KEY_INTERVAL_S = 3;
 

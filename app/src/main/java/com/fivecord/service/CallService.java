@@ -28,7 +28,8 @@ public final class CallService extends Service {
     private String shownKey;
 
     public static void start(Context c) {
-        c.startService(new Intent(c, CallService.class));
+        try { c.startForegroundService(new Intent(c, CallService.class)); }
+        catch (Exception e) { android.util.Log.w("12Cord", "call service start refused: " + e); }
     }
 
     public static void stop(Context c) {
@@ -82,19 +83,29 @@ public final class CallService extends Service {
                 + "|" + calls.participants().size();
         if (!key.equals(shownKey)) {
             shownKey = key;
-            startForeground(CALL_ID, build(calls));
+            startForeground(CALL_ID, build(calls), types());
         }
         return START_NOT_STICKY;
     }
 
-    @SuppressWarnings("deprecation")
+    /** Android 14: a call's service says it uses the microphone (and the camera, if allowed). */
+    private int types() {
+        int t = 0;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            t |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            t |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+        // ringing before the microphone is allowed: a phone-call service (MANAGE_OWN_CALLS)
+        return t != 0 ? t : android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
+    }
+
+    /** Android 12's call notification (CallStyle): big Answer / Decline, or Hang up and the call time. */
     private Notification build(Calls calls) {
         boolean ringing = calls.state() == Calls.State.INCOMING;
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(this, ringing ? CH_RING : CH_CALL)
-                : new Notification.Builder(this);
+        Notification.Builder b = new Notification.Builder(this, ringing ? CH_RING : CH_CALL);
         String name = calls.title();
-        PendingIntent screen = PendingIntent.getActivity(this, 0, calls.screen(), PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent screen = PendingIntent.getActivity(this, 0, calls.screen(), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        android.app.Person caller = new android.app.Person.Builder().setName(name).setImportant(true).build();
         b.setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(name)
                 .setContentIntent(screen)
@@ -103,10 +114,8 @@ public final class CallService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC);
         if (ringing) {
             b.setContentText(calls.isGroup() ? "Incoming group call" : "Incoming voice call")
-                    .setPriority(Notification.PRIORITY_MAX)
                     .setFullScreenIntent(screen, true)
-                    .addAction(R.drawable.mi_call_end, "Decline", action(A_DECLINE))
-                    .addAction(R.drawable.mi_call, "Accept", action(A_ACCEPT));
+                    .setStyle(Notification.CallStyle.forIncomingCall(caller, action(A_DECLINE), action(A_ACCEPT)));
         } else {
             int n = calls.participants().size();
             String what = calls.state() == Calls.State.CONNECTED
@@ -115,21 +124,18 @@ public final class CallService extends Service {
             if (calls.deafened()) what += " · deafened";
             else if (calls.muted()) what += " · muted";
             b.setContentText(what)
-                    .setPriority(Notification.PRIORITY_DEFAULT)
                     .setUsesChronometer(calls.state() == Calls.State.CONNECTED)
                     .setWhen(calls.talkingSince() > 0 ? calls.talkingSince() : System.currentTimeMillis())
-                    .addAction(calls.muted() ? R.drawable.mi_mic : R.drawable.mi_mic_off,
-                            calls.muted() ? "Unmute" : "Mute", action(A_MUTE))
-                    .addAction(calls.deafened() ? R.drawable.mi_headset : R.drawable.mi_headset_off,
-                            calls.deafened() ? "Undeafen" : "Deafen", action(A_DEAFEN))
-                    .addAction(R.drawable.mi_call_end, "Hang up", action(A_HANGUP));
+                    .setStyle(Notification.CallStyle.forOngoingCall(caller, action(A_HANGUP)))
+                    .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,
+                            calls.muted() ? R.drawable.mi_mic : R.drawable.mi_mic_off), calls.muted() ? "Unmute" : "Mute", action(A_MUTE)).build());
         }
         return b.build();
     }
 
     private PendingIntent action(String a) {
         Intent i = new Intent(this, CallService.class).setAction(a);
-        return PendingIntent.getService(this, a.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getService(this, a.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     @Override public void onDestroy() {

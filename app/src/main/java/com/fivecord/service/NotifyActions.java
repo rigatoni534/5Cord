@@ -21,7 +21,7 @@ import org.json.JSONObject;
  * or in a small popup on older phones) and Mark as read. Each is one request the user asked for.
  */
 public final class NotifyActions extends BroadcastReceiver {
-    public static final String ACTION_REPLY = "com.fivecord.REPLY", ACTION_READ = "com.fivecord.MARK_READ";
+    public static final String ACTION_REPLY = "com.twelvecord.REPLY", ACTION_READ = "com.twelvecord.MARK_READ";
     public static final String EXTRA_CHANNEL = "channel_id", KEY_TEXT = "reply_text";
 
     @Override public void onReceive(Context ctx, Intent i) {

@@ -71,7 +71,7 @@ final class Sudo {
         }
         if (backup) types.add("backup");
         if (types.isEmpty()) {
-            Toast.makeText(act, "Discord wants a security key for this, which 5Cord can't use", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Discord wants a security key for this, which 12Cord can't use", Toast.LENGTH_LONG).show();
             v.cancelled();
             return;
         }
@@ -119,7 +119,6 @@ final class Sudo {
         e.setInputType(pw ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : type.equals("backup") ? InputType.TYPE_CLASS_TEXT : InputType.TYPE_CLASS_NUMBER);
         e.setHint(pw ? "Password" : type.equals("backup") ? "8-character backup code" : "6-digit code");
-        Windows.markSensitive(e);
         LinearLayout box = new LinearLayout(act);
         float d = act.getResources().getDisplayMetrics().density;
         box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);

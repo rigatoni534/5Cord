@@ -40,6 +40,7 @@ public final class Updater {
     static final class Release {
         String version, notes, apkUrl, sha256, htmlUrl;
         long size;
+        int versionCode;
     }
 
     private Updater() {}
@@ -48,7 +49,7 @@ public final class Updater {
         File dir = new File(ctx.getCacheDir(), "update");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
-        return new File(dir, "5cord-update.apk");
+        return new File(dir, "12cord-update.apk");
     }
 
     public static void autoCheck(Activity a) {
@@ -96,7 +97,9 @@ public final class Updater {
                     if (manual) Toast.makeText(a, fe, Toast.LENGTH_LONG).show();
                     return;
                 }
-                if (fr.apkUrl == null || compare(fr.version, BuildConfig.VERSION_NAME) <= 0) {
+                boolean newer = fr.versionCode > 0 ? fr.versionCode > BuildConfig.VERSION_CODE
+                        : compare(fr.version, BuildConfig.VERSION_NAME) > 0;
+                if (fr.apkUrl == null || !newer) {
                     if (manual) Toast.makeText(a, "You're on the latest version (" + BuildConfig.VERSION_NAME + ").", Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -109,7 +112,8 @@ public final class Updater {
     /** update.json: {"version", "versionCode", "apk", "sha256", "size", "notes"}. */
     static Release parsePage(JSONObject o) {
         Release r = new Release();
-        r.version = o.optString("version", "0");
+        r.version = o.optString("name", o.optString("version", "0"));
+        r.versionCode = o.optInt("versionCode", 0);
         r.notes = o.optString("notes", "");
         String apk = o.optString("apk", null);
         if (apk != null && !apk.startsWith("http")) {
@@ -272,7 +276,7 @@ public final class Updater {
         PackageInfo self = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
         if (apk.signatures != null && apk.signatures.length > 0 && self.signatures != null
                 && !sameSigs(apk.signatures, self.signatures)) {
-            throw new Exception("The update is signed with a different key. Uninstall 5Cord and install the new APK manually.");
+            throw new Exception("The update is signed with a different key. Uninstall 12Cord and install the new APK manually.");
         }
     }
 

@@ -21,7 +21,7 @@ public final class ClientBadges {
         List<Badge> out = new ArrayList<>();
         if (u == null || u.username == null) return out;
         String name = u.username.toLowerCase(Locale.ROOT);
-        if (name.equals("ri.gatoni")) out.add(new Badge("5Cord Creator", R.mipmap.ic_launcher));
+        if (name.equals("ri.gatoni")) out.add(new Badge("12Cord Creator", R.mipmap.ic_launcher));
         return out;
     }
 }

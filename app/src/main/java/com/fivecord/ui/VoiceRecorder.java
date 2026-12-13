@@ -27,7 +27,7 @@ import java.util.List;
  * written here.
  */
 public final class VoiceRecorder {
-    private static final String TAG = "5Cord/VoiceRec";
+    private static final String TAG = "12Cord/VoiceRec";
     /** Opus takes 8/12/16/24/48 kHz input; 16 kHz is "wideband" speech and cheap to encode on an S4. */
     static final int RATE = 16000;
     private static final int FRAME = RATE / 50;          // 20 ms
@@ -246,7 +246,7 @@ public final class VoiceRecorder {
             page(list(h.toByteArray()), 0, 2);
             ByteArrayOutputStream t = new ByteArrayOutputStream();
             t.write("OpusTags".getBytes("US-ASCII"));
-            byte[] vendor = "5Cord (Concentus)".getBytes("UTF-8");
+            byte[] vendor = "12Cord (Concentus)".getBytes("UTF-8");
             le32(t, vendor.length);
             t.write(vendor);
             le32(t, 0);

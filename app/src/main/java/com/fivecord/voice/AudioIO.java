@@ -16,7 +16,7 @@ import android.util.Log;
  * clock rather than timers.
  */
 public final class AudioIO {
-    private static final String TAG = "5Cord/AudioIO";
+    private static final String TAG = "12Cord/AudioIO";
     private static final int HANGOVER_FRAMES = 20;    // keep sending 400 ms after the voice stops
 
     private final AudioManager am;

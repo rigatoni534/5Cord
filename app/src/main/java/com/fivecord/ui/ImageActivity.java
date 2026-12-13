@@ -75,7 +75,7 @@ public final class ImageActivity extends Activity {
         chrome.action(R.drawable.mi_save_alt, "Save to gallery", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (bitmap == null) return;
-                Screenshot.save(ImageActivity.this, bitmap);
+                com.fivecord.util.Gallery.save(ImageActivity.this, bitmap);
             }
         });
         chrome.action(R.drawable.mi_share, "Share", new View.OnClickListener() {

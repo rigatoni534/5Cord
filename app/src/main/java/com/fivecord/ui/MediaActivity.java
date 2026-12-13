@@ -290,7 +290,7 @@ public final class MediaActivity extends Activity {
         if (pr.why != null) pb.append(" error=").append(pr.why);
         pb.append(" size=").append(file.length());
         probe = pb.toString();
-        android.util.Log.i("5Cord/Video", probe);
+        android.util.Log.i("12Cord/Video", probe);
         // a video whose picture Android doesn't even list (AV1 in MKV on Android 5) can't be shown either
         boolean phoneCant = phoneCant(pr) || (withSound && pr.videoMime == null);
         useNative = Codecs.supported() && Codecs.installed(this) && (phoneCant || App.get(this).prefs.codecAlways());
@@ -356,25 +356,6 @@ public final class MediaActivity extends Activity {
             });
             view = sv;
         }
-        // screenshots: the frame being shown (from the codec pack, or taken from the file)
-        view.setTag(R.id.tag_frame, new Windows.FrameSource() {
-            @Override public android.graphics.Bitmap frame() {
-                NativePlayer np = nplayer;
-                if (np != null) return np.grab();
-                MediaPlayer mp = player;
-                if (mp == null || pr.unsafe) return null;
-                long us = mp.getCurrentPosition() * 1000L;
-                android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
-                try {
-                    r.setDataSource(file.getPath());
-                    return r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                } catch (Exception e) {
-                    return null;
-                } finally {
-                    try { r.release(); } catch (Exception ignored) {}
-                }
-            }
-        });
         video = view;
         view.setTag("viewer_video");
         root.addView(view, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -424,7 +405,7 @@ public final class MediaActivity extends Activity {
                 nplayer = fnp;
                 fnp.setSurface(s, w, h);
                 probe += " native=" + fnp.info();
-                android.util.Log.i("5Cord/Video", "codec pack: " + fnp.info());
+                android.util.Log.i("12Cord/Video", "codec pack: " + fnp.info());
                 if (fnp.hasVideo()) fitVideo(fnp.width(), fnp.height());
                 fnp.start(withSound);
                 nativeStarted = true;
@@ -604,7 +585,7 @@ public final class MediaActivity extends Activity {
                         + ") can't play on this phone", android.widget.Toast.LENGTH_LONG).show();
             }
         } catch (Exception e) {
-            android.util.Log.w("5Cord/Video", "tracks", e);
+            android.util.Log.w("12Cord/Video", "tracks", e);
         }
     }
 

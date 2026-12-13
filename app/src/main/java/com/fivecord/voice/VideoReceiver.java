@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * surface comes back, so the picture starts clean.
  */
 public final class VideoReceiver {
-    private static final String TAG = "5Cord/VideoRx";
+    private static final String TAG = "12Cord/VideoRx";
 
     public interface Listener {
         /** Picture size (after cropping) and rotation in degrees clockwise, for laying out. */

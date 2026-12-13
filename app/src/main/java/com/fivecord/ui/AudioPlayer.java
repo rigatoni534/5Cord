@@ -49,7 +49,7 @@ import okhttp3.Response;
  * and fed to the platform Opus decoder (MediaCodec, Android 5+) and an AudioTrack.
  */
 public final class AudioPlayer {
-    private static final String TAG = "5Cord/Audio";
+    private static final String TAG = "12Cord/Audio";
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** Test hooks: the newest playback position and any failure. */
     public static volatile long testPosMs;

@@ -127,7 +127,7 @@ public final class Codecs {
                     out.close();
                 }
                 if (!ZIP_SHA256.equals(hex(md.digest())))
-                    throw new IOException("The downloaded codec pack didn't match this version of 5Cord, so it wasn't installed.");
+                    throw new IOException("The downloaded codec pack didn't match this version of 12Cord, so it wasn't installed.");
             } finally {
                 r.close();
             }
