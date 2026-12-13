@@ -1554,6 +1554,59 @@ public class ScreensTest extends InstrumentationTestCase {
         app.prefs.setCopyIds(false);
     }
 
+    // ---- 12Cord: accounts from 5Cord, Material You ----------------------------------------
+
+    public void testImportFrom5Cord() throws Exception {
+        app.prefs.setToken(null);
+        app.api.setToken(null);
+        app.prefs.setAccounts(new org.json.JSONArray());
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        String accounts = "[{\"id\":\"" + ME + "\",\"username\":\"tester\",\"token\":\"test-token\"}]";
+        try {
+            // anyone but 5Cord is refused
+            com.fivecord.ui.ImportActivity.allowedCallerForTests = null;
+            final Activity no = inst.startActivitySync(new Intent(app, com.fivecord.ui.ImportActivity.class)
+                    .putExtra("accounts", accounts).putExtra("token", "test-token").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitFor(new Check() { @Override public boolean ok() { return no.isFinishing() || no.isDestroyed(); } }, 10000);
+            assertNull(app.prefs.token());
+            assertEquals(0, app.prefs.accounts().length());
+
+            // from 5Cord: asks first, then moves the account and logs in
+            com.fivecord.ui.ImportActivity.allowedCallerForTests = "";
+            com.fivecord.ui.ImportActivity.lastDialog = null;
+            final Activity yes = inst.startActivitySync(new Intent(app, com.fivecord.ui.ImportActivity.class)
+                    .putExtra("accounts", accounts).putExtra("token", "test-token").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitFor(new Check() { @Override public boolean ok() { android.app.AlertDialog d = com.fivecord.ui.ImportActivity.lastDialog; return d != null && d.isShowing(); } }, 20000);
+            settle(1500);
+            shotView(com.fivecord.ui.ImportActivity.lastDialog.getWindow().getDecorView(), "120_import_from_5cord");
+            assertNull(app.prefs.token());
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                com.fivecord.ui.ImportActivity.lastDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            }});
+            waitFor(new Check() { @Override public boolean ok() { return "test-token".equals(app.prefs.token()); } }, 20000);
+            assertEquals(1, app.prefs.accounts().length());
+            settle(3000);
+        } finally {
+            com.fivecord.ui.ImportActivity.allowedCallerForTests = null;
+        }
+    }
+
+    public void testMaterialYou() throws Exception {
+        com.fivecord.util.Palette.set(app, "material_you");
+        com.fivecord.util.Palette p = com.fivecord.util.Palette.get();
+        assertEquals("material_you", p.id);
+        assertTrue(p.dynamic);
+        // the roles come from the system palette
+        boolean night = (app.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int expect = app.getColor(night ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600);
+        assertEquals(Integer.toHexString(expect), Integer.toHexString(p.accent));
+        com.fivecord.util.Palette.set(app, "material_you_dark");
+        assertEquals(Integer.toHexString(app.getColor(android.R.color.system_accent1_200)), Integer.toHexString(com.fivecord.util.Palette.get().accent));
+        com.fivecord.util.Palette.set(app, "discord_dark");
+        assertFalse(com.fivecord.util.Palette.get().dynamic);
+    }
+
     public void testThemes() throws Exception {
         app.prefs.setToken("test-token");
         app.api.setToken("test-token");

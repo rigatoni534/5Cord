@@ -46,15 +46,11 @@ public final class ThemeChrome {
         w.setStatusBarColor(p.statusBar);
         w.setNavigationBarColor(p.navBar);
         w.setNavigationBarDividerColor(0);
+        // before setContentView there is no decor view yet (getInsetsController would crash):
+        // onResumed sets the icon colors then
+        if (w.peekDecorView() == null) return;
         android.view.WindowInsetsController c = w.getInsetsController();
-        if (c == null) {
-            final Window fw = w;
-            final Palette fp = p;
-            w.getDecorView().post(new Runnable() { @Override public void run() {
-                android.view.WindowInsetsController c2 = fw.getInsetsController();
-                if (c2 != null) appearance(c2, fp);
-            }});
-        } else appearance(c, p);
+        if (c != null) appearance(c, p);
     }
 
     private static void appearance(android.view.WindowInsetsController c, Palette p) {

@@ -1,4 +1,4 @@
-# 5Cord roadmap
+# 12Cord roadmap
 
 <!-- The app reads this file (Settings → About → Roadmap) and works out the percentages itself.
      Marks: [x] done · [~] partly done (counts half) · [ ] planned · [-] not planned (left out of the %).
@@ -27,7 +27,7 @@
 - [x] Blocked users' messages hidden
 - [x] Message requests and spam folder (accept, ignore, ignore all)
 - [x] Super reactions (see, add and remove)
-- [x] "(edited)" label with edit time, and edit history (5Cord keeps edits it sees)
+- [x] "(edited)" label with edit time, and edit history (12Cord keeps edits it sees)
 - [x] Message reminders ("Remind me", synced with Discord, with a notification on time)
 - [x] Translate messages (Google Translate app, or the website after asking)
 
@@ -82,7 +82,7 @@
 - [x] Server profiles (shown, and editable: nickname, picture, pronouns, About me)
 - [x] Profile themes (Nitro gradients)
 - [x] Profile effects and avatar decorations (shown as still pictures)
-- [x] Badges (plus 5Cord's own)
+- [x] Badges (plus 12Cord's own)
 
 ## Bots and apps
 - [x] Buttons, select menus, forms (modals)
@@ -109,7 +109,7 @@
 
 ## Notifications
 - [x] DM and mention notifications (background connection)
-- [x] Keyword alerts and quiet hours (5Cord extras)
+- [x] Keyword alerts and quiet hours (12Cord extras)
 - [x] Do Not Disturb silences notifications
 - [x] Reply from the notification
 - [x] Per-server notification levels (all / mentions / nothing)
@@ -118,7 +118,7 @@
 - [x] Email and password login with 2FA, or token
 - [x] Several accounts
 - [x] Privacy & Safety basics (who can DM you or send requests)
-- [x] Themes, custom colors, app icon styles, text size, compact mode
+- [x] Themes (Material You from your wallpaper), custom colors, themed icon, text size, compact mode
 - [x] Developer mode (copy IDs)
 - [x] QR code login
 - [x] Change email, password or 2FA settings (authenticator app; security keys aren't supported)
@@ -131,4 +131,4 @@
 - [-] Quests and ads
 - [-] Activities (games inside voice channels)
 - [-] Custom typing indicator effects (emojis and animation)
-- [-] Webview-based features (captcha, hCaptcha login) on Android 5
+- [-] Webview-based features (captcha, hCaptcha login)

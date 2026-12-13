@@ -1,15 +1,35 @@
-# 5Cord
+# 12Cord
 
-A small, native (Java + XML Views) Discord client for old phones, built for a
-**Samsung Galaxy S4 on Android 5.0.1 (API 21)**, which the official app no
-longer supports.
+12Cord is the follow-up to 5Cord: a small, native (Java + XML Views) Discord
+client, rebuilt for **Android 12 and later** with **Material You / Material
+Design 3**. It has the same Discord connection, login and features as 5Cord
+4.0, without the workarounds Android 5 needed.
 
 > ⚠️ Third-party clients are against Discord's Terms of Service. Your token
 > grants full access to your account. Use at your own risk.
 
-**Download:** grab `5Cord.apk` from the
-[latest release](https://github.com/rigatoni534/5Cord/releases/latest)
-or from the [download page](https://rigatoni534.github.io/5Cord/).
+**Download:** `12Cord.apk` from the
+[download page](https://rigatoni534.github.io/5Cord/12cord/). 12Cord updates
+itself from there. It installs next to 5Cord (package `com.twelvecord`), and
+5Cord X can move your saved accounts over (**Get 12Cord → Move accounts**).
+
+**What's different from 5Cord**
+- Material You colors from your wallpaper (light/dark follows the system), plus
+  Discord Dark/Light, AMOLED and custom themes. Material 3 dialogs, menus,
+  switches, buttons, text fields, top bar and server tiles.
+- Adaptive app icon with a monochrome layer for themed icons.
+- minSdk 31 / targetSdk 34: foreground-service types, the notification
+  permission, immutable PendingIntents, exact-alarm fallback, the system
+  photo picker, MediaStore saving without storage permission, the default
+  network callback and call-style notifications.
+- Android's own TLS and certificate store (no bundled Conscrypt or roots).
+  Certificate verification is never disabled.
+- No screenshot tools, no in-app media picker and no switchable icons.
+- Rate limits are respected exactly as in 5Cord: the client reads Discord's
+  rate-limit headers and waits out 429 `retry_after`. No automation and no
+  self-bot features.
+
+The rest of this file describes the features 12Cord shares with 5Cord.
 
 ## What it does
 

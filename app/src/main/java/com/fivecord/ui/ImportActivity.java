@@ -66,8 +66,9 @@ public class ImportActivity extends Activity {
     }
 
     private boolean trusted(String caller) {
+        String test = allowedCallerForTests; // tests start this without a result, so with no caller ("")
+        if (test != null && test.equals(caller == null ? "" : caller)) return true;
         if (caller == null) return false;
-        if (caller.equals(allowedCallerForTests)) return true;
         if (!FIVECORD.equals(caller)) return false;
         // same signing key as 12Cord
         return getPackageManager().checkSignatures(getPackageName(), caller) == PackageManager.SIGNATURE_MATCH;
