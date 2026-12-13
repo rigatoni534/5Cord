@@ -173,75 +173,7 @@ public final class StatusSheet {
     }
 
     static void customDialog(final Activity act) {
-        final App app = App.get(act);
-        final Store store = app.store;
-        float d = act.getResources().getDisplayMetrics().density;
-        LinearLayout col = new LinearLayout(act);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
-
-        LinearLayout row = new LinearLayout(act);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        final Button emojiBtn = new Button(act, null, android.R.attr.borderlessButtonStyle);
-        final String[] emoji = { store.myCustomEmoji };
-        emojiBtn.setText(emoji[0] != null ? emoji[0] : "");
-        emojiBtn.setTextSize(22);
-        if (emoji[0] == null) emojiBtn.setCompoundDrawables(com.fivecord.util.Icons.get(act, R.drawable.mi_emoji_emotions,
-                com.fivecord.util.Palette.c(R.color.text_muted), 24), null, null, null);
-        emojiBtn.setContentDescription("Pick an emoji");
-        row.addView(emojiBtn, new LinearLayout.LayoutParams((int) (56 * d), (int) (56 * d)));
-        final EditText text = new EditText(act);
-        text.setHint("What's on your mind?");
-        text.setSingleLine(true);
-        text.setFilters(new InputFilter[] { new InputFilter.LengthFilter(128) });
-        if (store.myCustomText != null) { text.setText(store.myCustomText); text.setSelection(text.length()); }
-        row.addView(text, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        col.addView(row);
-
-        TextView clearLabel = new TextView(act);
-        clearLabel.setText("Clear after");
-        clearLabel.setTextColor(com.fivecord.util.Palette.c(R.color.text_muted));
-        clearLabel.setPadding(0, (int) (12 * d), 0, 0);
-        col.addView(clearLabel);
-        final Spinner after = new Spinner(act);
-        final String[] choices = { "Today", "4 hours", "1 hour", "30 minutes", "Don't clear" };
-        ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_spinner_item, choices);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        after.setAdapter(ad);
-        after.setSelection(4);
-        col.addView(after);
-
-        emojiBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                new EmojiPicker(act, null, false, new EmojiPicker.Listener() {
-                    @Override public void onEmoji(Emoji e) {
-                        if (e.isCustom()) {
-                            Toast.makeText(act, "Pick a standard emoji for your status.", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        emoji[0] = e.name;
-                        emojiBtn.setCompoundDrawables(null, null, null, null);
-                        emojiBtn.setText(e.name);
-                    }
-                    @Override public void onSticker(Sticker s) {}
-                }).show();
-            }
-        });
-
-        M3Dialog dlg = new M3Dialog.Builder(act)
-                .setTitle("Set a custom status")
-                .setView(col)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface di, int w) {
-                        String t = text.getText().toString().trim();
-                        String tx = t.isEmpty() ? null : t;
-                        long exp = expiry(after.getSelectedItemPosition());
-                        setCustom(act, tx, emoji[0], tx == null && emoji[0] == null ? 0 : exp);
-                    }
-                }).create();
-        dlg.show();
-        lastDialog = dlg;
+        CustomStatusDialog.show(act);
     }
 
     /** Matches the order of the "Clear after" choices. */

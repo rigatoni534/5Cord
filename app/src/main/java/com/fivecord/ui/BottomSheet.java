@@ -45,7 +45,7 @@ public final class BottomSheet {
         float d = act.getResources().getDisplayMetrics().density;
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setColor(com.fivecord.util.Palette.c(R.color.bg_dark));
-        float r = 16 * d;
+        float r = 28 * d; // M3 bottom sheet corners, like the Compose sheets
         g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         return g;
     }
