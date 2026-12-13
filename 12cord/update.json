@@ -1,10 +1,10 @@
 {
-  "version": "2.0.0",
-  "name": "2.0.0",
-  "versionCode": 2,
+  "version": "2.0.1",
+  "name": "2.0.1",
+  "versionCode": 3,
   "apk": "12Cord.apk",
-  "sha256": "fcc85f21b9464acd524a8b91277ed046b1ea678e6ac4bee52015e66d3bef5ba1",
-  "size": 9726436,
-  "notes": "12Cord's biggest update: a new home, a setup flow, usage stats, Liquid Glass, widgets, Activities and a 64-bit build. If you're updating from 1.0.0, run Setup (You → Setup) to try the new options.\n- Home. Servers and Messages are now one Home tab: your direct messages sit at the top of the server rail. Inbox moved to the right, and the You tab shows your profile picture with your status (online, idle, do not disturb, invisible).\n- No more \"Listening for notifications\" notification. 12Cord checks for new messages in the background with Android's job scheduler instead of a permanent foreground service. You'll get fewer notifications for the app itself, and use less battery.\n- Setup. A guided setup on first install: sign in, choose your look, Liquid Glass, chat effects, notifications and usage stats.\n- Usage stats. Messages sent, reactions, time in calls, data uploaded, time in the app and days active, with a week chart. Stats stay on your phone; turn them off or reset them in You → Your stats.\n- Liquid Glass. An optional frosted, refracting glass tab bar and surfaces, with clarity and rainbow-edge settings (Settings → Appearance).\n- Chat effects. Custom typing indicators (dots, morphing shape, wave, pulse) and name effects (gradient, rainbow, shimmer, glow), for you or everyone.\n- Widgets. Recent messages, Quick DM and Quick call widgets for your home screen.\n- Activities. Start Discord Activities in DMs and voice channels, run in 12Cord.\n- In-app browser. Links open inside 12Cord (you can turn this off in Settings).\n- New profiles in Material 3 Expressive: a shaped avatar frame, badges, big action buttons and cards for About me, roles, mutuals, notes and connections.\n- One design everywhere. Friends, Mentions, Bookmarks, Reminders, the quick switcher, custom status and every menu and context menu now use the same Material 3 Expressive components.\n- New icons. Material Symbols Rounded: filled when on, outlined when off.\n- Gestures. Android's predictive back, and swipe right in a chat to go back to the server list or your messages.\n- New app icon. A shaped chat bubble with a sparkle, with themed icon colors on Android 12 and later.\n- A better updater. Updates download and install inside the app with progress, and check the file before installing.\n- 64-bit. 12Cord now includes native code for 64-bit phones (arm64-v8a) as well as 32-bit, and the codec pack has a 64-bit version.",
+  "sha256": "5ee2ec2832c75f0683dc20f7a6aa50e0cc1771a700ea917fa648bf6e197f5ff8",
+  "size": 10595534,
+  "notes": "- Fixed 12Cord closing right after it opens. A library behind the new widgets was broken by the release build's code shrinking.\n- Fixed the filled versions of icons (selected tabs and switches) missing from the release build.",
   "page": "https://rigatoni534.github.io/5Cord/12cord/"
 }
