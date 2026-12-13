@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material Icons by Google, Apache License 2.0 -->
+<!-- Material Symbols Rounded (Apache 2.0), fetched by tools/fetch_symbols.py -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M 12 14 c 1.66 0 2.99 -1.34 2.99 -3 L 15 5 c 0 -1.66 -1.34 -3 -3 -3 S 9 3.34 9 5 v 6 c 0 1.66 1.34 3 3 3 z m 5.3 -3 c 0 3 -2.54 5.1 -5.3 5.1 S 6.7 14 6.7 11 H 5 c 0 3.41 2.72 6.23 6 6.72 V 21 h 2 v -3.28 c 3.28 -0.48 6 -3.3 6 -6.72 h -1.7 z" />
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="960" android:viewportHeight="960"
+    android:tint="?android:attr/colorControlNormal">
+  <group android:translateY="960">
+    <path android:fillColor="@android:color/white" android:pathData="M395-435q-35-35-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35q-50 0-85-35Zm85-205Zm-40 480v-83q-92-13-157.5-78T203-479q-2-17 9-29t28-12q17 0 28.5 11.5T284-480q14 70 69.5 115T480-320q72 0 127-45.5T676-480q4-17 15.5-28.5T720-520q17 0 28 12t9 29q-14 91-79 157t-158 79v83q0 17-11.5 28.5T480-120q-17 0-28.5-11.5T440-160Zm68.5-331.5Q520-503 520-520v-240q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v240q0 17 11.5 28.5T480-480q17 0 28.5-11.5Z"/>
+  </group>
 </vector>

@@ -70,18 +70,53 @@ public final class Palette {
     /** Read the chosen theme from settings. Call at startup and whenever it changes. */
     public static void load(Context c) {
         appCtx = c.getApplicationContext();
-        SharedPreferences sp = c.getSharedPreferences("fivecord", Context.MODE_PRIVATE);
-        cur = byId(currentId(c), sp);
+        cur = com.fivecord.ui.theme.TwelveColors.palette(appCtx);
     }
 
     /** Material You follows the wallpaper and dark mode: re-read it when a screen opens. */
     public static void refreshDynamic(Context c) {
         Palette p = cur;
-        if (p == null || p.dynamic) load(c);
+        if (p == null || p.dynamic || !p.light != dark(c)) load(c);
+    }
+
+
+    private static boolean dark(Context c) {
+        return (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** The current Compose color scheme's roles, for the Java side (see TwelveColors.palette). */
+    public static Palette fromScheme(String id, boolean light, boolean dynamic,
+                                     int primary, int onPrimary, int primaryContainer, int onPrimaryContainer,
+                                     int secondaryContainer, int onSecondaryContainer, int tertiary,
+                                     int surface, int lowest, int low, int container, int high, int highest,
+                                     int onSurface, int onSurfaceVariant, int outline, int outlineVariant,
+                                     int error, int errorContainer) {
+        Palette p = new Palette(id, dynamic ? "Material You" : "Your colors");
+        p.light = light; p.dynamic = dynamic;
+        p.bg = surface; p.bgDark = low; p.bgDarker = container; p.bgDarkest = lowest;
+        p.surfaceHigh = high; p.surfaceHighest = highest;
+        p.text = onSurface; p.textBright = onSurface; p.textMuted = onSurfaceVariant; p.subtle = onSurfaceVariant;
+        p.accent = primary; p.onAccent = onPrimary; p.accentLight = primaryContainer;
+        p.container = primaryContainer; p.onContainer = onPrimaryContainer;
+        p.secondaryContainer = secondaryContainer; p.onSecondaryContainer = onSecondaryContainer; p.secondary = secondaryContainer;
+        p.tertiary = tertiary; p.outline = outline; p.outlineVariant = outlineVariant;
+        p.link = primary; p.danger = error; p.success = light ? 0xFF146C2E : 0xFF6DD58C;
+        p.pressed = alpha(onSurface, light ? 0x14 : 0x1F); p.ripple = alpha(onSurface, light ? 0x1F : 0x29); p.selected = secondaryContainer;
+        p.warningBg = errorContainer; p.mentionRow = alpha(tertiary, 0x1F); p.mentionBar = tertiary;
+        p.mentionBg = alpha(primary, 0x33); p.mentionFg = light ? onPrimaryContainer : primary;
+        p.spoilerBg = highest; p.quote = outlineVariant; p.reactMeText = onSecondaryContainer;
+        p.appBar = surface; p.appBar2 = 0; p.appBarLine = 0; p.appBarText = onSurface; p.appBarSub = onSurfaceVariant;
+        p.statusBar = surface; p.navBar = surface;
+        p.codeBg = high; p.embedBg = container;
+        p.reactBg = container; p.reactPressed = highest; p.reactMeBg = secondaryContainer; p.reactText = onSurfaceVariant;
+        p.unreadPill = onSurface;
+        return p;
     }
 
     public static void set(Context c, String id) {
-        c.getSharedPreferences("fivecord", Context.MODE_PRIVATE).edit().putString("theme", id).apply();
+        // old preset ids (tests, migration): becomes the matching new theme settings
+        c.getSharedPreferences("fivecord", Context.MODE_PRIVATE).edit().putString("theme", id).remove("theme_mode").apply();
         load(c);
     }
 
