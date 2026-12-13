@@ -20,12 +20,16 @@ for s in sections:
         lines = [l for l in body.strip().splitlines() if not re.match(r"^\*[^*].*\*$", l.strip())]
         notes = re.sub(r"\*\*(.+?)\*\*", r"\1", "\n".join(lines)).strip()
 data = open(apk, "rb").read()
+name = props["VERSION_NAME"]
+# 5Cord 4.0.0 and older compare "version" as dotted numbers: "X" must read as 10 there.
+version = name if name[:1].isdigit() else re.sub(r"^X", "10", name) + " (" + name + ")"
 print(json.dumps({
-    "version": props["VERSION_NAME"],
+    "version": version,
+    "name": name,
     "versionCode": int(props["VERSION_CODE"]),
-    "apk": "5Cord.apk",
+    "apk": os.environ.get("APK_NAME", "5Cord.apk"),
     "sha256": hashlib.sha256(data).hexdigest(),
     "size": len(data),
     "notes": notes,
-    "page": "https://rigatoni534.github.io/5Cord/",
+    "page": os.environ.get("PAGE_URL", "https://rigatoni534.github.io/5Cord/"),
 }, indent=2, ensure_ascii=False))
