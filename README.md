@@ -1,5 +1,7 @@
 # 5Cord
 
+> **5Cord X is the final 5Cord with new features.** On Android 12 and later, use **12Cord** instead (branch [`12Cord`](https://github.com/rigatoni534/5Cord/tree/12Cord), download at <https://rigatoni534.github.io/5Cord/12cord/>). 5Cord X suggests it, and can move your accounts over.
+
 A small, native (Java + XML Views) Discord client for old phones, built for a
 **Samsung Galaxy S4 on Android 5.0.1 (API 21)**, which the official app no
 longer supports.

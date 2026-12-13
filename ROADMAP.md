@@ -4,7 +4,7 @@
      Marks: [x] done · [~] partly done (counts half) · [ ] planned · [-] not planned (left out of the %).
      The goal: everything Discord does, minus what's marked "not planned". -->
 
-**Goal:** feature-complete with Discord, except the things marked *not planned*.
+**Goal:** feature-complete with Discord, except the things marked *not planned*. 5Cord X reached it and is the final 5Cord with new features; what comes next is in 12Cord (Android 12 and later).
 
 ## Messages
 - [x] Read, send, reply, edit and delete

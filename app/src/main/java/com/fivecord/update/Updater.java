@@ -40,9 +40,16 @@ public final class Updater {
     static final class Release {
         String version, notes, apkUrl, sha256, htmlUrl;
         long size;
+        int versionCode;
+        /** Another app to install (12Cord): its package name, and where to save the APK. Null = update 5Cord itself. */
+        String otherPackage;
+        File otherFile;
     }
 
     private Updater() {}
+
+    /** Test hook: the last download error shown. */
+    public static volatile String lastError;
 
     public static File apkFile(Context ctx) {
         File dir = new File(ctx.getCacheDir(), "update");
@@ -96,7 +103,9 @@ public final class Updater {
                     if (manual) Toast.makeText(a, fe, Toast.LENGTH_LONG).show();
                     return;
                 }
-                if (fr.apkUrl == null || compare(fr.version, BuildConfig.VERSION_NAME) <= 0) {
+                boolean newer = fr.versionCode > 0 ? fr.versionCode > BuildConfig.VERSION_CODE
+                        : compare(fr.version, BuildConfig.VERSION_NAME) > 0;
+                if (fr.apkUrl == null || !newer) {
                     if (manual) Toast.makeText(a, "You're on the latest version (" + BuildConfig.VERSION_NAME + ").", Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -107,13 +116,16 @@ public final class Updater {
     }
 
     /** update.json: {"version", "versionCode", "apk", "sha256", "size", "notes"}. */
-    static Release parsePage(JSONObject o) {
+    static Release parsePage(JSONObject o) { return parsePage(o, BuildConfig.UPDATE_URL); }
+
+    static Release parsePage(JSONObject o, String pageUrl) {
         Release r = new Release();
-        r.version = o.optString("version", "0");
+        r.version = o.optString("name", o.optString("version", "0"));
+        r.versionCode = o.optInt("versionCode", 0);
         r.notes = o.optString("notes", "");
         String apk = o.optString("apk", null);
         if (apk != null && !apk.startsWith("http")) {
-            String base = BuildConfig.UPDATE_URL.substring(0, BuildConfig.UPDATE_URL.lastIndexOf('/') + 1);
+            String base = pageUrl.substring(0, pageUrl.lastIndexOf('/') + 1);
             apk = base + apk;
         }
         r.apkUrl = apk;
@@ -174,7 +186,7 @@ public final class Updater {
     }
 
     @SuppressWarnings("deprecation")
-    private static void download(final Activity a, final Release r) {
+    static void download(final Activity a, final Release r) {
         final ProgressDialog pd = new ProgressDialog(a);
         pd.setTitle("Downloading " + r.version);
         pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
@@ -186,7 +198,7 @@ public final class Updater {
             @Override public void onCancel(DialogInterface d) { cancelled[0] = true; }
         });
         new Thread(new Runnable() { @Override public void run() {
-            final File out = apkFile(a);
+            final File out = r.otherFile != null ? r.otherFile : apkFile(a);
             String err = null;
             for (int attempt = 0; attempt < 2; attempt++) {
             err = null;
@@ -229,7 +241,7 @@ public final class Updater {
                     throw new ChecksumException("The download doesn't match this update (the download page may still be "
                             + "updating). Try again in a few minutes.");
                 }
-                verifyApk(a, out);
+                verifyApk(a, out, r.otherPackage);
                 // Pre-Nougat installers read the file directly: make it readable for them.
                 //noinspection ResultOfMethodCallIgnored
                 out.getParentFile().setExecutable(true, false);
@@ -252,27 +264,30 @@ public final class Updater {
                 try { pd.dismiss(); } catch (Exception ignored) {}
                 if (fe != null) {
                     if (!"cancelled".equals(fe)) {
-                        new AlertDialog.Builder(a).setTitle("Update failed").setMessage(fe)
+                        lastError = fe;
+                        new AlertDialog.Builder(a).setTitle(r.otherPackage != null ? "Download failed" : "Update failed").setMessage(fe)
                                 .setPositiveButton("OK", null).show();
                     }
                     return;
                 }
-                install(a, out);
+                install(a, out, r.otherFile != null ? ApkProvider.otherUri(a) : ApkProvider.uri(a));
             }});
         }}, "update-download").start();
     }
 
     @SuppressWarnings("deprecation")
-    private static void verifyApk(Context ctx, File f) throws Exception {
+    private static void verifyApk(Context ctx, File f, String otherPackage) throws Exception {
         PackageManager pm = ctx.getPackageManager();
         PackageInfo apk = pm.getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNATURES);
         if (apk == null) throw new Exception("downloaded file is not a valid APK");
-        if (!ctx.getPackageName().equals(apk.packageName)) throw new Exception("APK is for a different app (" + apk.packageName + ")");
-        if (apk.versionCode <= BuildConfig.VERSION_CODE) throw new Exception("APK is not newer than the installed version");
+        String want = otherPackage != null ? otherPackage : ctx.getPackageName();
+        if (!want.equals(apk.packageName)) throw new Exception("APK is for a different app (" + apk.packageName + ")");
+        if (otherPackage == null && apk.versionCode <= BuildConfig.VERSION_CODE) throw new Exception("APK is not newer than the installed version");
         PackageInfo self = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
         if (apk.signatures != null && apk.signatures.length > 0 && self.signatures != null
                 && !sameSigs(apk.signatures, self.signatures)) {
-            throw new Exception("The update is signed with a different key. Uninstall 5Cord and install the new APK manually.");
+            throw new Exception(otherPackage != null ? "The download is signed with a different key than 5Cord, so it isn't installed."
+                    : "The update is signed with a different key. Uninstall 5Cord and install the new APK manually.");
         }
     }
 
@@ -285,11 +300,11 @@ public final class Updater {
         return Arrays.equals(x, y);
     }
 
-    private static void install(Activity a, File f) {
+    private static void install(Activity a, File f, Uri contentUri) {
         Intent i;
         if (Build.VERSION.SDK_INT >= 24) {
             i = new Intent(Intent.ACTION_INSTALL_PACKAGE);
-            i.setData(ApkProvider.uri(a));
+            i.setData(contentUri);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } else {
             i = new Intent(Intent.ACTION_VIEW);
@@ -303,7 +318,7 @@ public final class Updater {
         }
     }
 
-    private static String hex(byte[] b) {
+    static String hex(byte[] b) {
         StringBuilder sb = new StringBuilder();
         for (byte x : b) sb.append(String.format("%02x", x));
         return sb.toString();

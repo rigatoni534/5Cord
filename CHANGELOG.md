@@ -3,6 +3,12 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## X
+*December 13, 2026*
+**5Cord X is the final 5Cord with new features.** It keeps working on Android 5 to 11, and it may still get fixes if Discord changes something that breaks it, but new features now go into **12Cord**, the new version for Android 12 and later.
+- **12Cord.** On Android 12 or newer, 5Cord suggests 12Cord: a fresh version with Material You (colors from your wallpaper, light and dark following the system), a modern Material Design 3 look, and the way newer Android works (notification permission, the photo picker, background limits). **Download 12Cord** gets it from the download page with the same checks as 5Cord's own updates, and **Move accounts** hands your saved accounts to 12Cord so you don't log in again. It's also in **Settings → About & Updates → Get 12Cord**.
+- Updates now compare build numbers, so a version called "X" still counts as newer.
+
 ## 4.0.0
 *December 12, 2026*
 Everything on the roadmap is done: 5Cord now does what Discord's own apps do, apart from the few things marked "not planned".

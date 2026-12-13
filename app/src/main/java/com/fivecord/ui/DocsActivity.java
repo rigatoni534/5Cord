@@ -90,13 +90,13 @@ public final class DocsActivity extends Activity {
     }
 
     /** Once after each update: what's new in this version. Call from the main screen. */
-    public static void showWhatsNewOnce(final Activity act) {
+    public static android.app.Dialog showWhatsNewOnce(final Activity act) {
         App app = App.get(act);
         String seen = app.prefs.lastSeenVersion();
         app.prefs.setLastSeenVersion(BuildConfig.VERSION_NAME);
-        if (seen == null || seen.equals(BuildConfig.VERSION_NAME)) return; // first install, or nothing new
+        if (seen == null || seen.equals(BuildConfig.VERSION_NAME)) return null; // first install, or nothing new
         List<Docs.Release> rel = Docs.changelog(Docs.read(act, "CHANGELOG.md"));
-        if (rel.isEmpty() || !rel.get(0).version.equals(BuildConfig.VERSION_NAME)) return;
+        if (rel.isEmpty() || !rel.get(0).version.equals(BuildConfig.VERSION_NAME)) return null;
         Markdown md = new Markdown(act, app.store);
         float d = act.getResources().getDisplayMetrics().density;
         TextView t = new TextView(act);
@@ -112,6 +112,7 @@ public final class DocsActivity extends Activity {
                 .setNeutralButton("Roadmap", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface di, int w) { open(act, ROADMAP); }
                 }).show();
+        return lastWhatsNew;
     }
 
     /** Test hook. */

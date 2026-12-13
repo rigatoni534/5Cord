@@ -126,7 +126,16 @@ public final class MainActivity extends Activity {
         });
         app.connectIfLoggedIn();
         if (b == null) Updater.autoCheck(this);
-        if (b == null) DocsActivity.showWhatsNewOnce(this);
+        if (b == null) {
+            android.app.Dialog wn = DocsActivity.showWhatsNewOnce(this);
+            // On Android 12+, suggest 12Cord (after "What's new", if that's showing).
+            if (wn == null) com.fivecord.update.Get12Cord.maybePrompt(this);
+            else wn.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(android.content.DialogInterface d) {
+                    if (!isFinishing()) com.fivecord.update.Get12Cord.maybePrompt(MainActivity.this);
+                }
+            });
+        }
     }
 
     @Override protected void onNewIntent(Intent i) {

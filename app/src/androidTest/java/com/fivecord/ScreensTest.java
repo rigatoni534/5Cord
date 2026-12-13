@@ -3275,6 +3275,104 @@ public class ScreensTest extends InstrumentationTestCase {
     }
 
     /** 4.0: log in by scanning a QR code with a phone that's already logged in (remote auth). */
+    /** X: on Android 12+ 5Cord suggests 12Cord, downloads it with the update checks, and stops asking when told. */
+    public void testGet12Cord() throws Exception {
+        app.prefs.setToken("test-token");
+        app.api.setToken("test-token");
+        app.prefs.setNotificationsEnabled(false);
+        app.prefs.setAutoUpdateCheck(false);
+        app.prefs.setLastSeenVersion(com.fivecord.BuildConfig.VERSION_NAME);
+        android.content.SharedPreferences sp = app.getSharedPreferences("fivecord", android.content.Context.MODE_PRIVATE);
+        sp.edit().remove("twelve_never").remove("twelve_last").commit();
+        server.finaleMode = true;
+        // the "12Cord" APK here is the test APK: the right checks must turn it down (wrong package)
+        java.io.InputStream tin = new java.io.FileInputStream(inst.getContext().getPackageCodePath());
+        java.io.ByteArrayOutputStream tbo = new java.io.ByteArrayOutputStream();
+        byte[] tbuf = new byte[65536];
+        for (int n; (n = tin.read(tbuf)) > 0; ) tbo.write(tbuf, 0, n);
+        tin.close();
+        server.twelveApk = tbo.toByteArray();
+        com.fivecord.update.Updater.lastError = null;
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        StringBuilder hx = new StringBuilder();
+        for (byte x : md.digest(server.twelveApk)) hx.append(String.format("%02x", x));
+        server.twelveSha = hx.toString();
+        com.fivecord.update.Get12Cord.updateUrl = "http://127.0.0.1:" + server.port + "/12cord/update.json";
+        inst.runOnMainSync(new Runnable() { @Override public void run() {
+            app.store.applyReady(ready());
+            app.store.setState(Store.ConnState.CONNECTED, null);
+        }});
+        try {
+            // Android 5: no suggestion
+            com.fivecord.update.Get12Cord.sdkForTests = 21;
+            com.fivecord.update.Get12Cord.lastDialog = null;
+            MainActivity main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            assertNull("no prompt on Android 5", com.fivecord.update.Get12Cord.lastDialog);
+            main.finish();
+            settle(1000);
+
+            // Android 12: suggested once
+            com.fivecord.update.Get12Cord.sdkForTests = 31;
+            main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            final android.app.AlertDialog d = com.fivecord.update.Get12Cord.lastDialog;
+            assertNotNull("prompt on Android 12", d);
+            assertTrue(d.isShowing());
+            shot(main, "80_get_12cord");
+            final String[] btn = new String[1];
+            inst.runOnMainSync(new Runnable() { @Override public void run() {
+                btn[0] = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).getText().toString();
+            }});
+            assertEquals("Download 12Cord", btn[0]);
+
+            // Download: fetched from the page, checksum OK, then refused for being another app's APK
+            inst.runOnMainSync(new Runnable() { @Override public void run() { d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); } });
+            waitFin("12cord apk");
+            waitFor(new Check() { @Override public boolean ok() { return com.fivecord.update.Updater.lastError != null; } }, 60000);
+            assertTrue(com.fivecord.update.Updater.lastError, com.fivecord.update.Updater.lastError.contains("different app (com.fivecord.test)"));
+            settle(500);
+            shot(main, "80b_12cord_checked");
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            main.finish();
+            settle(1000);
+
+            // not again right away; and "Don't ask again" sticks
+            com.fivecord.update.Get12Cord.lastDialog = null;
+            main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            assertNull("not every launch", com.fivecord.update.Get12Cord.lastDialog);
+            main.finish();
+            sp.edit().remove("twelve_last").commit();
+            main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            final android.app.AlertDialog d2 = com.fivecord.update.Get12Cord.lastDialog;
+            assertNotNull(d2);
+            inst.runOnMainSync(new Runnable() { @Override public void run() { d2.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick(); } });
+            assertTrue(sp.getBoolean("twelve_never", false));
+            main.finish();
+            sp.edit().remove("twelve_last").commit();
+            com.fivecord.update.Get12Cord.lastDialog = null;
+            main = (MainActivity) inst.startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(2000);
+            assertNull("never again", com.fivecord.update.Get12Cord.lastDialog);
+            main.finish();
+
+            // still in About
+            final Activity about = inst.startActivitySync(SettingsActivity.page(app, "about").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            settle(1500);
+            assertNotNull(about.getWindow().getDecorView().findViewWithTag("about_12cord"));
+            assertNotNull(findTextContaining(about.getWindow().getDecorView(), "final 5Cord with new features"));
+            shot(about, "81_about_x");
+            about.finish();
+        } finally {
+            com.fivecord.update.Get12Cord.sdkForTests = 0;
+            com.fivecord.update.Get12Cord.updateUrl = com.fivecord.update.Get12Cord.PAGE + "update.json";
+            server.finaleMode = false;
+            sp.edit().remove("twelve_never").remove("twelve_last").commit();
+        }
+    }
+
     public void testQrLogin() throws Exception {
         app.prefs.setToken(null);
         app.api.setToken(null);
@@ -4612,6 +4710,9 @@ public class ScreensTest extends InstrumentationTestCase {
         final List<String> finCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         final ThreadLocal<String> mfaAuth = new ThreadLocal<>();
         final ThreadLocal<Integer> finCode = new ThreadLocal<>();
+        byte[] twelveApk = new byte[0];
+        String twelveSha = "";
+
         String finCall(String needle) { for (String x : finCalls) if (x.contains(needle)) return x; return null; }
 
         private byte[] finale(String method, String path, String body) throws Exception {
@@ -4622,6 +4723,12 @@ public class ScreensTest extends InstrumentationTestCase {
             if (p.startsWith("/avatar-decoration-presets/")) { finCalls.add("deco " + p); return png; }
             if (q.startsWith("/guilds/") && q.contains("/users/") && q.contains("/avatars/") && !path.startsWith("/api/")) { finCalls.add("guild avatar " + p); return png; }
             if (p.startsWith("/soundboard-sounds/")) { finCalls.add("sound file " + p); return ogg; }
+            if (q.equals("/12cord/update.json")) {
+                finCalls.add("12cord page");
+                return new JSONObject().put("version", "1.0.0").put("versionCode", 1).put("apk", "12Cord.apk")
+                        .put("sha256", twelveSha).put("size", twelveApk.length).toString().getBytes("UTF-8");
+            }
+            if (q.equals("/12cord/12Cord.apk")) { finCalls.add("12cord apk"); return twelveApk; }
             if (!path.startsWith("/api/")) return null;
             if (q.equals("/user-profile-effects")) {
                 return new JSONObject().put("profile_effect_configs", new JSONArray().put(new JSONObject().put("id", "1139323098643333120")

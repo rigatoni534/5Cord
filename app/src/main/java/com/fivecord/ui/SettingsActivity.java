@@ -636,6 +636,13 @@ public final class SettingsActivity extends Activity {
         note("5Cord " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
                 + "Unofficial lightweight Discord client for old Android phones. Not made by or affiliated with Discord. "
                 + "Using a third-party client is against Discord's terms and could get an account limited.");
+        note("5Cord X is the final 5Cord with new features. It keeps working on Android 5 to 11, but new features "
+                + "only go into 12Cord, the version for Android 12 and later.");
+        if (com.fivecord.update.Get12Cord.newAndroid()) {
+            button(R.drawable.mi_new_releases, "Get 12Cord", "The new version for Android 12 and later", new View.OnClickListener() {
+                @Override public void onClick(View v) { com.fivecord.update.Get12Cord.show(SettingsActivity.this, false); }
+            }).setTag("about_12cord");
+        }
         toggle("Check for updates on start", null, prefs.autoUpdateCheck(), new Toggle() {
             @Override public void set(boolean on) { prefs.setAutoUpdateCheck(on); }
         });
