@@ -58,6 +58,12 @@ public final class LinkTouch implements View.OnTouchListener {
     /** discord.com/channels/... and invite links open inside 5Cord; everything else in a browser. */
     public static void open(Context ctx, String url) {
         if (ctx instanceof android.app.Activity && url != null && openInApp((android.app.Activity) ctx, url)) return;
+        // 12Cord's in-app browser for web links (Settings → Appearance → Open links in 12Cord)
+        if (url != null && (url.startsWith("https://") || url.startsWith("http://"))
+                && ctx.getSharedPreferences("fivecord", Context.MODE_PRIVATE).getBoolean("in_app_browser", true)) {
+            com.fivecord.web.WebPageActivity.open(ctx, url);
+            return;
+        }
         openExternal(ctx, url);
     }
 

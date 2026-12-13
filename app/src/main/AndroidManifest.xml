@@ -96,6 +96,8 @@
         <activity android:name=".ui.AccountActivity" />
         <activity android:name=".ui.QrLoginActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".ui.ThreadsActivity" />
+        <activity android:name=".web.WebPageActivity" android:theme="@style/Theme.Twelve" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".web.ActivityHostActivity" android:theme="@style/Theme.Twelve" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:hardwareAccelerated="true" />
         <activity android:name=".setup.SetupActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".stats.StatsActivity" android:theme="@style/Theme.Twelve" />
         <activity android:name=".ui.FriendsActivity" android:theme="@style/Theme.Twelve" android:windowSoftInputMode="adjustResize" />

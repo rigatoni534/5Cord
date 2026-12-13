@@ -2250,6 +2250,7 @@ class ChatActivity : TwelveActivity() {
         if (c != null) items.add(SheetItem(if (c.muted) "Unmute" else "Mute", if (c.muted) R.drawable.mi_notifications else R.drawable.mi_notifications_off, key = "mute"))
         items.add(SheetItem("Jump to first unread", R.drawable.mi_mark_chat_unread))
         if (canPoll()) items.add(SheetItem("Create poll", R.drawable.mi_poll))
+        if (c != null && (c.isPrivate || c.isVoice)) items.add(SheetItem("Activities", R.drawable.mi_sports_esports))
         items.add(SheetItem("Refresh", R.drawable.mi_refresh))
         sheet.show(placeTitle(), items) {
             when (it.key) {
@@ -2264,6 +2265,7 @@ class ChatActivity : TwelveActivity() {
                 "mute" -> c?.let { ch -> Actions.mute(this, ch.guildId, ch.id, ch.muted, if (ch.isPrivate) ch.title() else "#" + ch.name); chromeRev++ }
                 "Jump to first unread" -> jumpToUnread()
                 "Create poll" -> Polls.create(this, channelId)
+                "Activities" -> com.fivecord.web.ActivityHostActivity.pick(this, channelId, guildId)
                 "Refresh" -> loadInitial()
             }
         }

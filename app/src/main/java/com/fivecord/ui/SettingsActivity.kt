@@ -714,8 +714,11 @@ class SettingsActivity : TwelveActivity() {
             var avatars by remember { mutableStateOf(prefs.dmAvatars()) }
             SwitchRow(GroupPosition.First, "Compact mode", "Fits more messages on screen: no profile pictures in chats, tighter rows.",
                 R.drawable.mi_format_size, compact, modifier = Modifier.testTag("switch:Compact mode")) { compact = it; prefs.setCompact(it) }
-            SwitchRow(GroupPosition.Last, "Show profile pictures", "In the DM list and in chats.", R.drawable.mi_account_circle, avatars,
+            SwitchRow(GroupPosition.Middle, "Show profile pictures", "In the DM list and in chats.", R.drawable.mi_account_circle, avatars,
                 modifier = Modifier.testTag("switch:Show profile pictures")) { avatars = it; prefs.setDmAvatars(it) }
+            var inApp by remember { mutableStateOf(prefs.sp().getBoolean("in_app_browser", true)) }
+            SwitchRow(GroupPosition.Last, "Open links in 12Cord", "Web links open in 12Cord's own browser instead of another app.", R.drawable.mi_language, inApp,
+                modifier = Modifier.testTag("switch:in_app_browser")) { inApp = it; prefs.sp().edit().putBoolean("in_app_browser", it).apply() }
 
             SectionHeader("Text")
             Group(GroupPosition.Single) {
