@@ -3,6 +3,26 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 2.0.0
+*December 13, 2026*
+12Cord's biggest update: a new home, a setup flow, usage stats, Liquid Glass, widgets, Activities and a 64-bit build. **If you're updating from 1.0.0, run Setup (You → Setup) to try the new options.**
+- **Home.** Servers and Messages are now one **Home** tab: your direct messages sit at the top of the server rail. **Inbox** moved to the right, and the **You** tab shows your profile picture with your status (online, idle, do not disturb, invisible).
+- **No more "Listening for notifications" notification.** 12Cord checks for new messages in the background with Android's job scheduler instead of a permanent foreground service. You'll get fewer notifications for the app itself, and use less battery.
+- **Setup.** A guided setup on first install: sign in, choose your look, Liquid Glass, chat effects, notifications and usage stats.
+- **Usage stats.** Messages sent, reactions, time in calls, data uploaded, time in the app and days active, with a week chart. Stats stay on your phone; turn them off or reset them in **You → Your stats**.
+- **Liquid Glass.** An optional frosted, refracting glass tab bar and surfaces, with clarity and rainbow-edge settings (**Settings → Appearance**).
+- **Chat effects.** Custom typing indicators (dots, morphing shape, wave, pulse) and name effects (gradient, rainbow, shimmer, glow), for you or everyone.
+- **Widgets.** Recent messages, Quick DM and Quick call widgets for your home screen.
+- **Activities.** Start Discord Activities in DMs and voice channels, run in 12Cord.
+- **In-app browser.** Links open inside 12Cord (you can turn this off in Settings).
+- **New profiles** in Material 3 Expressive: a shaped avatar frame, badges, big action buttons and cards for About me, roles, mutuals, notes and connections.
+- **One design everywhere.** Friends, Mentions, Bookmarks, Reminders, the quick switcher, custom status and every menu and context menu now use the same Material 3 Expressive components.
+- **New icons.** Material Symbols Rounded: filled when on, outlined when off.
+- **Gestures.** Android's predictive back, and swipe right in a chat to go back to the server list or your messages.
+- **New app icon.** A shaped chat bubble with a sparkle, with themed icon colors on Android 12 and later.
+- **A better updater.** Updates download and install inside the app with progress, and check the file before installing.
+- **64-bit.** 12Cord now includes native code for 64-bit phones (arm64-v8a) as well as 32-bit, and the codec pack has a 64-bit version.
+
 ## 1.0.0
 *December 13, 2026*
 12Cord is 5Cord rebuilt from the ground up for Android 12 and later. It has the same login, the same Discord connection and the features of 5Cord 4.0, with a completely new interface in **Material 3 Expressive**, the design language of modern Android.
