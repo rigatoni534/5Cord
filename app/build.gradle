@@ -108,6 +108,9 @@ dependencies {
     // Home-screen widgets
     implementation 'androidx.glance:glance-appwidget:1.2.0'
     implementation 'androidx.glance:glance-material3:1.2.0'
+    // Glance pulls in WorkManager 2.7.1, whose old Room code builds its database by reflection;
+    // R8 strips that constructor and every launch crashes. Use a current WorkManager.
+    implementation 'androidx.work:work-runtime:2.10.5'
 
     androidTestImplementation platform(libs.androidx.compose.bom)
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'

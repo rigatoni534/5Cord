@@ -23,3 +23,6 @@
 
 # Voice calls: libfivevoice.so binds to these native methods by name
 -keep class com.fivecord.voice.VoiceNative { native <methods>; }
+
+# Room builds databases (WorkManager's included) with Class.newInstance(): keep their no-arg constructors.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }

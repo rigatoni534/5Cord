@@ -3,6 +3,11 @@
 <!-- The app shows this file (Settings → About → What's new, and once after each update).
      Newest version first. Each version starts with "## <version>". -->
 
+## 2.0.1
+*December 13, 2026*
+- Fixed 12Cord closing right after it opens. A library behind the new widgets was broken by the release build's code shrinking.
+- Fixed the filled versions of icons (selected tabs and switches) missing from the release build.
+
 ## 2.0.0
 *December 13, 2026*
 12Cord's biggest update: a new home, a setup flow, usage stats, Liquid Glass, widgets, Activities and a 64-bit build. **If you're updating from 1.0.0, run Setup (You → Setup) to try the new options.**

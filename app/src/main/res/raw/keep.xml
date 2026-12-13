@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled icons are looked up by name (Kit.kt filled()), so the resource shrinker can't see them. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/*_fill" />
