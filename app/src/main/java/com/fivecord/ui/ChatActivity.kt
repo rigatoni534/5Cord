@@ -684,9 +684,9 @@ class ChatActivity : TwelveActivity() {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clickable(enabled = m.author != null) { ProfileSheet.show(this@ChatActivity, m.author, guildId) }) {
                             val color = if (m.author == null) 0 else store.roleColor(guildId, m.author.id, m.memberRoles)
-                            Text(store.displayName(guildId, m.author, m.nick), style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (color != 0) Color(color) else scheme.onSurface, modifier = Modifier.weight(1f, fill = false).testTag("author"))
+                            EffectName(store.displayName(guildId, m.author, m.nick), if (color != 0) Color(color) else scheme.onSurface,
+                                MaterialTheme.typography.titleSmall, Modifier.weight(1f, fill = false).testTag("author"),
+                                mine = store.me != null && m.author?.id == store.me.id)
                             if (m.author?.bot == true) {
                                 Spacer(Modifier.width(6.dp))
                                 Surface(color = scheme.primary, shape = RoundedCornerShape(6.dp)) {
@@ -866,7 +866,7 @@ class ChatActivity : TwelveActivity() {
         AnimatedVisibility(who.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).testTag("typing"),
                 verticalAlignment = Alignment.CenterVertically) {
-                TypingDots()
+                TypingIndicator()
                 Spacer(Modifier.width(8.dp))
                 for (t in who.take(2)) {
                     Avatar(t.user?.avatarOrDefault(64), size = 20.dp, fallback = t.name, modifier = Modifier.padding(end = 2.dp))

@@ -550,6 +550,8 @@ class LoginActivity : TwelveActivity() {
     }
 
     private fun openMain() {
+        // Signed in from setup: go back to setup's next step.
+        if (intent.getBooleanExtra(EXTRA_FROM_SETUP, false)) { finish(); return }
         val i = Intent(this, MainActivity::class.java)
         if (addMode) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         startActivity(i)
@@ -563,6 +565,8 @@ class LoginActivity : TwelveActivity() {
         const val EXTRA_REASON = "reason"
         /** Adding another account while logged in (multiple accounts). */
         const val EXTRA_ADD_ACCOUNT = "add_account"
+        /** Opened from the setup flow's sign-in step. */
+        const val EXTRA_FROM_SETUP = "from_setup"
 
         /** For tests. */
         @JvmField @Volatile var lastCreated: LoginActivity? = null

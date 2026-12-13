@@ -664,6 +664,51 @@ class SettingsActivity : TwelveActivity() {
                     "contrast") { set(s.copy(contrast = levels[it])) }
             }
 
+            SectionHeader("Liquid glass")
+            SwitchRow(if (s.glass) GroupPosition.First else GroupPosition.Single, "Liquid glass",
+                "Bars, cards and the tab bar turn to glass that bends and blurs colorful shapes behind them", R.drawable.mi_auto_awesome, s.glass,
+                modifier = Modifier.testTag("switch:Liquid glass")) { set(s.copy(glass = it)) }
+            if (s.glass) {
+                Group(GroupPosition.Middle) {
+                    Text("Clarity", style = MaterialTheme.typography.titleMedium)
+                    Text(if (s.glassClarity < 0.34f) "Frosted" else if (s.glassClarity < 0.67f) "Balanced" else "Nearly clear",
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    androidx.compose.material3.Slider(s.glassClarity, { set(s.copy(glassClarity = it)) }, modifier = Modifier.testTag("glass_clarity"))
+                }
+                SwitchRow(GroupPosition.Last, "Rainbow edges", "Colorful fringes where the glass bends light", R.drawable.mi_looks, s.glassRainbow) {
+                    set(s.copy(glassRainbow = it))
+                }
+            }
+
+            SectionHeader("Chat effects")
+            Effects.ensure()
+            Group(GroupPosition.First) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Typing indicator", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TypingIndicator(Effects.typing)
+                }
+                Text(Effects.typing.hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (e in Effects.Typing.entries) FilterChip(selected = e == Effects.typing, onClick = { Effects.typing = e; Effects.save(this@SettingsActivity) },
+                        label = { Text(e.label) }, leadingIcon = if (e == Effects.typing) ({ Sym(R.drawable.mi_check, size = 18.dp) }) else null,
+                        modifier = Modifier.testTag("fx_typing_" + e.name))
+                }
+            }
+            Group(GroupPosition.Middle) {
+                Text("Name effect", style = MaterialTheme.typography.titleMedium)
+                EffectName(app.store.me?.displayName() ?: "Your name", scheme.primary, MaterialTheme.typography.headlineSmall, mine = true, effect = Effects.name)
+                Text(Effects.name.hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (e in Effects.Name.entries) FilterChip(selected = e == Effects.name, onClick = { Effects.name = e; Effects.save(this@SettingsActivity) },
+                        label = { Text(e.label) }, leadingIcon = if (e == Effects.name) ({ Sym(R.drawable.mi_check, size = 18.dp) }) else null,
+                        modifier = Modifier.testTag("fx_name_" + e.name))
+                }
+            }
+            SwitchRow(GroupPosition.Last, "On everyone's names", "Off: only your own name gets the effect. Only you see it either way.",
+                R.drawable.mi_group, Effects.nameEveryone) { Effects.nameEveryone = it; Effects.save(this@SettingsActivity) }
+
             SectionHeader("Messages")
             var compact by remember { mutableStateOf(prefs.compact()) }
             var avatars by remember { mutableStateOf(prefs.dmAvatars()) }

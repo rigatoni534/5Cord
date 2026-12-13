@@ -151,12 +151,21 @@ class MainActivity : TwelveActivity() {
     private val sheet = SheetHost()
     private var selectedGuild by mutableStateOf<String?>(null)
     private var tab by mutableStateOf(Tab.Home)
+    private var suggestSetup by mutableStateOf(false)
 
     override fun beforeContent(savedInstanceState: Bundle?): Boolean {
         if (!app.loggedIn()) {
-            startActivity(Intent(this, LoginActivity::class.java))
+            // First install: setup (welcome, sign in, look, effects…); after that, straight to sign-in.
+            val first = !com.fivecord.setup.SetupActivity.done(this)
+            startActivity(Intent(this, if (first) com.fivecord.setup.SetupActivity::class.java else LoginActivity::class.java))
             finish()
             return false
+        }
+        // Updating from 1.0: suggest going through the new setup, once.
+        val sp = getSharedPreferences("fivecord", MODE_PRIVATE)
+        if (savedInstanceState == null && !com.fivecord.setup.SetupActivity.done(this) && !sp.getBoolean("setup_suggested", false)) {
+            sp.edit().putBoolean("setup_suggested", true).apply()
+            suggestSetup = true
         }
         selectedGuild = app.prefs.lastGuild() ?: DMS
         intent.getStringExtra(EXTRA_GUILD)?.let { selectedGuild = it; tab = Tab.Home }
@@ -226,6 +235,17 @@ class MainActivity : TwelveActivity() {
         }
         ActionSheet(sheet)
         com.fivecord.update.UpdatePopup()
+        if (suggestSetup) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { suggestSetup = false },
+            icon = { Sym(R.drawable.mi_celebration) },
+            title = { Text("Welcome to 12Cord 2.0") },
+            text = { Text("Home now holds your servers and DMs, and there's liquid glass, chat effects, widgets and usage stats. " +
+                "Go through setup to pick what you like? You can find it any time in You → Setup.") },
+            confirmButton = { androidx.compose.material3.Button(onClick = {
+                suggestSetup = false; startActivity(Intent(this, com.fivecord.setup.SetupActivity::class.java))
+            }) { Text("Go through setup") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { suggestSetup = false; com.fivecord.setup.SetupActivity.markDone(this) }) { Text("Not now") } },
+        )
     }
 
     @Composable
@@ -935,6 +955,13 @@ class MainActivity : TwelveActivity() {
                     { startActivity(Intent(this@MainActivity, BookmarksActivity::class.java)) },
                 Triple(R.drawable.mi_schedule, "Reminders", "Remind me later") to
                     { startActivity(Intent(this@MainActivity, SavedActivity::class.java)) },
+                Triple(R.drawable.mi_insights, "Your stats", "%,d messages · %s in calls · %s uploaded".format(
+                    com.fivecord.stats.Stats.get(com.fivecord.stats.Stats.MESSAGES),
+                    com.fivecord.stats.Stats.duration(com.fivecord.stats.Stats.get(com.fivecord.stats.Stats.CALL_MS)),
+                    com.fivecord.stats.Stats.bytes(com.fivecord.stats.Stats.get(com.fivecord.stats.Stats.BYTES)))) to
+                    { startActivity(Intent(this@MainActivity, com.fivecord.stats.StatsActivity::class.java)) },
+                Triple(R.drawable.mi_rocket_launch, "Setup", "Go through 12Cord's setup again") to
+                    { startActivity(Intent(this@MainActivity, com.fivecord.setup.SetupActivity::class.java)) },
             )
             itemsIndexed(mine) { i, (info, open) ->
                 CategoryRow(positionOf(i, mine.size), info.first, CategoryShapes[(i + 3) % CategoryShapes.size], info.second,

@@ -94,12 +94,25 @@ public final class Api {
                     RequestBody rb = body != null ? RequestBody.create(JSON, body.toString())
                             : method.equals("POST") || method.equals("PATCH") || method.equals("PUT") ? RequestBody.create(JSON, "{}") : null;
                     final String r = execute(method, path, rb, token, false, reason, headers);
+                    count(method, path, body);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
                 }
             }
         });
+    }
+
+    private static final Pattern SEND = Pattern.compile("^/channels/\\d+/messages$");
+
+    /** Usage stats (on this phone only): messages you sent and reactions you added. */
+    private static void count(String method, String path, JSONObject body) {
+        try {
+            if ("POST".equals(method) && SEND.matcher(path).matches())
+                com.fivecord.stats.Stats.messageSent(body != null ? body.optString("content", "").length() : 0);
+            else if ("PUT".equals(method) && path.contains("/reactions/") && path.contains("/@me"))
+                com.fivecord.stats.Stats.reaction();
+        } catch (Throwable ignored) {}
     }
 
     // ---- synchronous core (worker threads only) ------------------------
@@ -150,6 +163,7 @@ public final class Api {
                     final int code = r.code();
                     r.close();
                     if (code / 100 != 2) throw new ApiException(code, 0, "Upload failed (HTTP " + code + ")");
+                    com.fivecord.stats.Stats.uploaded(1, file.length());
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(""); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });
@@ -179,6 +193,10 @@ public final class Api {
                         mb.addFormDataPart("files[" + i + "]", ascii, rb);
                     }
                     final String r = execute("POST", path, mb.build(), token, true, null, null);
+                    count("POST", path, payload);
+                    long bytes = 0;
+                    for (Part p : parts) bytes += p.file != null ? p.file.length() : p.data != null ? p.data.length : 0;
+                    com.fivecord.stats.Stats.uploaded(parts.size(), bytes);
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onResult(r); } });
                 } catch (final ApiException e) {
                     if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onError(e); } });

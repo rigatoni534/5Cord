@@ -45,6 +45,8 @@ public final class App extends Application {
     private static final long BACKGROUND_DISCONNECT_MS = 60_000;
 
     public static App get() { return instance; }
+    public static Handler main() { return instance.main; }
+    private long foregroundAt;
     public static App get(Context c) { return (App) c.getApplicationContext(); }
 
     @Override public void onCreate() {
@@ -149,11 +151,15 @@ public final class App extends Application {
     }};
 
     private void onForeground() {
+        foregroundAt = android.os.SystemClock.elapsedRealtime();
+        com.fivecord.stats.Stats.opened();
         main.removeCallbacks(pauseRunnable);
         connectIfLoggedIn();
     }
 
     private void onBackground() {
+        if (foregroundAt > 0) com.fivecord.stats.Stats.appTime(android.os.SystemClock.elapsedRealtime() - foregroundAt);
+        foregroundAt = 0;
         if (!serviceRunning && !com.fivecord.service.CallService.running()) main.postDelayed(pauseRunnable, BACKGROUND_DISCONNECT_MS);
     }
 

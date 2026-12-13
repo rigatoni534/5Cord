@@ -120,6 +120,12 @@ public final class Calls {
     /** -1 not yet known, 0 transport encryption only, 1+ end-to-end encrypted (DAVE). */
     public int daveVersion() { return daveVersion; }
     public long talkingSince() { return talkingSince; }
+
+    /** The call stopped (or went back to ringing): count its time for usage stats. */
+    private void endTalking() {
+        if (talkingSince != 0) com.fivecord.stats.Stats.callEnded(System.currentTimeMillis() - talkingSince);
+        talkingSince = 0;
+    }
     public String endReason() { return endReason; }
 
     public boolean isGroup() {
@@ -988,7 +994,7 @@ public final class Calls {
         rang = false;
         connStatus = null;
         daveVersion = -1;
-        talkingSince = 0;
+        endTalking();
         endReason = null;
         CallService.start(ctx);
         changed();
@@ -1042,7 +1048,7 @@ public final class Calls {
         endReason = null;
         daveVersion = -1;
         connStatus = null;
-        talkingSince = 0;
+        endTalking();
         startRinging();
         CallService.start(ctx);
         main.postDelayed(ringTimeout, RING_TIMEOUT_MS);
@@ -1068,7 +1074,7 @@ public final class Calls {
             if (talkingSince == 0) talkingSince = System.currentTimeMillis();
         } else if (!others && state == State.CONNECTED) {
             state = State.OUTGOING;
-            talkingSince = 0;
+            endTalking();
         }
     }
 
@@ -1179,7 +1185,7 @@ public final class Calls {
         wantRing = rang = false;
         sessionId = voiceToken = endpoint = null;
         connStatus = null;
-        talkingSince = 0;
+        endTalking();
         changed();
         CallService.stop(ctx);
     }
