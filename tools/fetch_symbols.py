@@ -17,7 +17,7 @@ RENAME = {
     "people": "group", "hourglass_empty": "hourglass_empty", "do_not_disturb_on": "do_not_disturb_on",
     "headset": "headphones", "headset_off": "headset_off", "add_reaction": "add_reaction",
 }
-EXTRA = ["home", "filter_list", "shield_person", "bookmark_remove", "person_remove", "block", "call", "videocam", "more_vert", "widgets", "bar_chart", "rocket_launch", "auto_awesome", "sports_esports", "language", "insights", "upload", "timer", "inbox", "chat_bubble", "dns", "explore", "mood", "keyboard_arrow_right", "arrow_forward",
+EXTRA = ["home", "edit_note", "filter_list", "shield_person", "bookmark_remove", "person_remove", "block", "call", "videocam", "more_vert", "widgets", "bar_chart", "rocket_launch", "auto_awesome", "sports_esports", "language", "insights", "upload", "timer", "inbox", "chat_bubble", "dns", "explore", "mood", "keyboard_arrow_right", "arrow_forward",
          "light_mode", "dark_mode", "brightness_auto", "format_paint", "contrast", "text_fields", "dashboard_customize",
          "deployed_code", "lightbulb", "verified", "star_shine", "celebration", "waving_hand", "help",
          "accessibility_new", "data_usage", "wallpaper", "colors", "format_size", "touch_app", "language",
